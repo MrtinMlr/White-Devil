@@ -18,7 +18,7 @@ export function heroPose(P, T) {
   if (P.dead) return { ...base, mode: 'dead' };
   if (P.rollT !== undefined) return { ...base, mode: 'roll', rollP: clamp01(P.rollT / T.rollTime) };
   if (P.atkT !== undefined) {
-    const a = T.atk[P.combo];
+    const a = P.atkKind==='heavy'?T.heavy:P.atkKind==='air'?T.air:P.atkKind==='plunge'?T.plunge:T.atk[P.combo];
     const seg = P.atkT < a.ant ? 'ant' : P.atkT < a.ant + a.act ? 'act' : 'rec';
     const p = seg === 'ant' ? P.atkT / a.ant
             : seg === 'act' ? (P.atkT - a.ant) / a.act
@@ -361,6 +361,55 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     px(g, sx - 2, topY - 2, 4, 4, '#ffffff');
     if (wind) for (let i = 0; i < 5; i++) { const a = t * 7 + i * 1.26; // spiralling charge
       px(g, sx + Math.cos(a) * (10 + charge * 8), topY + Math.sin(a) * 8, 2, 2, '#c99aff'); }
+  }
+  else if (type === 'brute') {
+    const wind = st === 'windup', act = st === 'active', stag = st === 'stagger';
+    const bob = Math.sin(t * 2.4 + x * 0.01) * 1.2, lean = wind ? -7 : act ? 10 : stag ? -5 : 3;
+    const hipY = y - 30 + bob, shY = y - 52 + bob, shX = X(lean);
+    poly(g, [[shX - dir*10, shY], [X(-26), y - 4], [X(-8), y - 10], [X(6), shY + 18]], F('#2c2438'));
+    limb(g, x, hipY, X(14), y - 3, 11, F('#3a3049'), F('#17131f'), F('#5a4a6e'));
+    limb(g, x, hipY, X(-14), y - 3, 11, F('#2c2438'), F('#17131f'));
+    boot(g, X(14), y - 2, dir, F('#241a30'), F('#17131f'));
+    boot(g, X(-14), y - 2, dir, F('#241a30'), F('#17131f'));
+    poly(g, [[shX - 17, shY], [shX + 17, shY], [x + 12, hipY + 2], [x - 12, hipY + 2]], F('#55466a'));
+    poly(g, [[shX - 17, shY], [shX, shY], [x - 2, hipY], [x - 12, hipY + 2]], F('#77688f'));
+    for (let i = 0; i < 3; i++) px(g, shX - 13, shY + 8 + i * 7, 26, 2, F('#2c2438'));
+    px(g, x - 13, hipY - 2, 26, 5, F('#241a30')); px(g, x - 3, hipY - 2, 6, 5, F('#c49a3f'));
+    const hx = shX + dir * 3, hy = shY - 10;
+    px(g, hx - 8, hy - 8, 16, 15, F('#6e5f4c')); px(g, hx - 8, hy - 8, 16, 4, F('#9a8870'));
+    px(g, hx - 6, hy + 1, 12, 5, F('#17131f'));
+    px(g, hx + dir * 1, hy + 2, 3, 3, '#ffb040'); px(g, hx - dir * 5, hy + 2, 2, 3, '#ffb040');
+    poly(g, [[hx - 8, hy - 6], [hx - 15, hy - 16], [hx - 5, hy - 2]], F('#b8ab90'));
+    poly(g, [[hx + 8, hy - 6], [hx + 15, hy - 16], [hx + 5, hy - 2]], F('#b8ab90'));
+    const ang = wind ? mix(0.5, -2.7, easeOut(clamp01(stT / 0.85)))
+              : act ? 1.3 : stag ? 0.9 : 0.55 + Math.sin(t * 2.4) * 0.08;
+    const handX = X(wind ? 4 : 18), handY = shY + (wind ? -12 : 12);
+    limb(g, shX + dir * 12, shY + 5, handX, handY, 9, F('#55466a'), F('#17131f'));
+    drawSword(g, handX, handY, dir, ang, 46, -70, act ? 1.3 : 0);
+    if (wind) glowDither(g, handX + Math.sin(ang) * dir * 44, handY - Math.cos(ang) * 44,
+                         12, '255,176,64', 0.4 + 0.3 * Math.sin(t * 22));
+  }
+  else if (type === 'wraith') {
+    const wind = st === 'windup', act = st === 'active', stag = st === 'stagger';
+    const bob = Math.sin(t * 3.4 + x * 0.02) * 2.4, cy = y - 26 + bob;
+    const flap = Math.sin(t * (act ? 16 : 8)) * (act ? 10 : 7);
+    poly(g, [[x, cy - 8], [X(-30), cy - 18 - flap], [X(-22), cy - 2], [X(-30), cy + 4], [x - dir*4, cy + 6]], F('#241a38'));
+    poly(g, [[x, cy - 8], [X(-24), cy - 14 - flap], [X(-16), cy]], F('#4a3570'));
+    const hem = []; for (let i = 0; i <= 4; i++)
+      hem.push([x - 12 + i * 6, cy + 26 - Math.abs(Math.sin(t * 5 + i * 1.9)) * 7]);
+    poly(g, [[x - 10, cy - 14], [x + 10, cy - 14], ...hem.reverse()], F('#33234f'));
+    poly(g, [[x - 10, cy - 14], [x - 2, cy - 14], [x - 6, cy + 20], [x - 12, cy + 18]], F('#4a3570'));
+    const hy = cy - 20;
+    poly(g, [[x - 9, hy + 9], [x - 6, hy - 7], [x, hy - 13], [x + 6, hy - 7], [x + 9, hy + 9]], F('#1a1230'));
+    px(g, x - 5, hy - 4, 10, 10, F('#0d0a18'));
+    px(g, x + dir * 1, hy, 3, 3, '#7fd4ff'); px(g, x - dir * 4, hy, 2, 3, '#7fd4ff');
+    glowDither(g, x, hy + 1, 10, '127,212,255', wind ? 0.7 : 0.35);
+    const ang = wind ? mix(0.6, -2.2, easeOut(clamp01(stT / 0.6))) : act ? 1.2 : 0.6;
+    const handX = X(act ? 16 : 11), handY = cy + (wind ? -8 : 4);
+    limb(g, X(6), cy - 8, handX, handY, 4, F('#4a3570'), F('#17131f'));
+    drawSword(g, handX, handY, dir, ang, 30, 60, act ? 1.2 : 0);
+    if (stag) for (let i = 0; i < 3; i++)
+      px(g, x - 10 + i * 9, hy - 16 + Math.sin(t * 9 + i * 2.1) * 2, 3, 3, '#ffe9a8');
   }
   else { // boss — Gate Guardian, ~84px
     const bob = Math.sin(t * 1.8) * 1.6;

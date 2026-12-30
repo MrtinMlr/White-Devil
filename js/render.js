@@ -69,7 +69,7 @@ export function draw(){
    ctx.lineTo(rx+150,H);ctx.lineTo(rx+40,H);ctx.fill()}}
  drawWorld();
  G.enemies.forEach(e=>{if(e.dead||Math.abs(e.x-G.cam.x-W/2)>W/2+90)return;
-  drawEnemySprite(ctx,e.type==='cult'?'cultist':'husk',e.x-G.cam.x,e.y-G.cam.y+40,
+  drawEnemySprite(ctx,e.type==='cult'?'cultist':e.type,e.x-G.cam.x,e.y-G.cam.y+(e.type==='brute'?50:e.type==='wraith'?34:40),
    e.dir,G.time,e.hurt>0.08,e);
   if(e.hp<e.maxhp){const x=e.x-G.cam.x,y=e.y-G.cam.y;
    px(ctx,x-16,y-14,32,5,'#0a0605');px(ctx,x-15,y-13,30*clamp(e.hp/e.maxhp,0,1),3,'#c81e1e')}});

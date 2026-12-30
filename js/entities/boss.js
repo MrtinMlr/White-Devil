@@ -7,6 +7,8 @@ import { hurtPlayer } from './player.js';
 export function updateBoss(e,dt){const dx=P.x-e.x,adx=Math.abs(dx),dy=Math.abs(P.y-e.y);
  const setSt=s=>{e.state=s;e.st=0;e.hitDone=false};
 {if(!e.awake){collide(e,dt);return}
+  if(e.state==='stagger'){e.st+=dt;e.vx=approach(e.vx,0,2400*dt);collide(e,dt);
+   if(e.st>=1.7){setSt('idle');e.poise=e.maxPoise;e.cd=0.7}return}
   e.phase=e.hp<e.maxhp*0.35?3:e.hp<e.maxhp*0.65?2:1;
   const spd=e.phase===3?185:e.phase===2?152:135;
   const tele=e.phase===3?0.45:e.phase===2?0.55:0.65;

@@ -71,3 +71,20 @@ Martin phone test → publish approval → more worlds/NPCs/upgrades, recorded m
   v4-portrait.png, v4-settings.png, v4-death.png, v4-combat.png and hero
   close-ups v4-hero-{idle,run,jump,attack,roll,block,heal,angel,devil}.png.
 - Not pushed/deployed. Next: Martin phone test, then publish approval.
+
+## v5 audit-fix (2026-12-30)
+External audit claims checked against code: all 7 critical claims TRUE
+(top-only collision, raw JSON.parse Continue, thin save, projectile no
+ground collision, rect sword hitbox, pointerleave touch release, 900px
+enemy culling). Extra bug found: loop.js called hurtPlayer without import
+(projectile hit = crash). All fixed. Phase-2 slice added: heavy charge
+attack, air attack + plunge, wall slide/jump, perfect dodge, parry counter,
+poise/stagger (enemies+boss), brute + wraith archetypes, morality abilities,
+touch button size/opacity settings, HUD DOM caching.
+QA headless Chromium: 61fps; combo kills; heavy 46->6 + stagger; projectile
+hit 100->88 no crash; side wall stops at x=1051 wall=1; projectile dies on
+ground; corrupt save+settings boot to menu with Continue disabled; valid
+save Continue restores x/mor/souls/hp/flasks/dead enemies/choice; boss
+windup; death->respawn; mash no crash; phone landscape buttons 74x74 round;
+portrait rotate prompt. Zero page errors (font CDN tunnel only in sandbox).
+Not pushed; Martin approves publishing.

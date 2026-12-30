@@ -5,7 +5,7 @@ import { audio,sfx,AudioSys,setVolumes } from '../audio.js';
 import { WORLD,GY,shrines,reset } from '../world/level.js';
 import { burst,addShake } from '../systems/particles.js';
 import { toast } from './hud.js';
-import { saveProgress,hasSave,saveSettings } from '../systems/save.js';
+import { saveProgress,hasSave,saveSettings,loadSave,clearSave } from '../systems/save.js';
 import { shiftMorality,MORALITY } from '../systems/morality.js';
 // Menu / settings / pause / choice / death / ending panels (Hollow Knight style).
 const panels=['menu','settings','extras','pause','choice','over','end'];
@@ -17,14 +17,22 @@ export function show(id){panels.forEach(p=>$(p).classList.toggle('hidden',p!==id
  $('pauseBtn').classList.toggle('hidden',G.state!=='play');
  $('continueBtn').disabled=!hasSave();
  updateTouch()}
+export function applyTouchVars(){const t=$('touch');
+ t.style.setProperty('--btnScale',G.S.btnSize/100);
+ t.style.setProperty('--btnOp',G.S.btnOp/100)}
 export function updateTouch(){const coarse=matchMedia('(pointer:coarse)').matches;
  $('touch').classList.toggle('on',
   G.state==='play'&&(G.S.touch==='on'||(G.S.touch==='auto'&&coarse)))}
 export function startGame(continueSave){audio();
- if(continueSave&&hasSave()){const sv=JSON.parse(localStorage.getItem('wd-save'));
-  reset(false);P.spawn=sv.spawn;P.x=sv.spawn;P.mor=sv.mor||0;P.souls=sv.souls||0;
+ const sv=continueSave?loadSave():null;
+ if(sv){reset(false);P.spawn=P.safeX=sv.spawn;P.x=sv.spawn;P.mor=sv.mor;
+  P.souls=sv.souls;P.hp=sv.hp;P.flasks=sv.flasks;G.deaths=sv.deaths;
+  G.playTime=sv.time;G.firstKill=sv.firstKill;
   if(sv.choice&&G.wounded)G.wounded.done=true;
-  shrines.forEach(s=>s.lit=s.x<=sv.spawn);G.cam.x=clamp(P.x-W/2,0,WORLD-W)}
+  sv.dead.forEach(i=>{if(G.enemies[i])G.enemies[i].dead=true});
+  if(sv.bossDead&&G.boss){G.boss.dead=true;G.bossDead=true}
+  shrines.forEach((s,i)=>s.lit=!!sv.shrines[i]||s.x<=sv.spawn);
+  G.cam.x=clamp(P.x-W/2,0,WORLD-W)}
  else reset(true);
  G.state='play';show(null);toast(I18N[G.lang].hint);sfx.ui()}
 export function pauseGame(){G.state='pause';show('pause')}
@@ -35,7 +43,9 @@ export function bind(){$('sMusic').value=G.S.music;$('sSfx').value=G.S.sfx;
  $('sMusicVal').textContent=G.S.music;$('sSfxVal').textContent=G.S.sfx;
  $('sShake').classList.toggle('on',!!G.S.shake);
  $('sShake').setAttribute('aria-checked',!!G.S.shake);
- $('sParts').value=G.S.parts;$('sTouch').value=G.S.touch;$('sQual').value=G.S.qual}
+ $('sParts').value=G.S.parts;$('sTouch').value=G.S.touch;$('sQual').value=G.S.qual;
+ $('sBtnSize').value=G.S.btnSize;$('sBtnSizeVal').textContent=G.S.btnSize;
+ $('sBtnOp').value=G.S.btnOp;$('sBtnOpVal').textContent=G.S.btnOp;applyTouchVars()}
 export function initMenu(){
 bind();
 $('flasks').innerHTML='<div class="flask"></div>'.repeat(3);
@@ -90,6 +100,10 @@ $('sShake').onclick=()=>{G.S.shake=!G.S.shake;bind();saveSettings();audio();sfx.
 $('sParts').onchange=e=>{G.S.parts=+e.target.value;saveSettings()};
 $('sTouch').onchange=e=>{G.S.touch=e.target.value;saveSettings();updateTouch()};
 $('sQual').onchange=e=>{G.S.qual=+e.target.value;saveSettings()};
+$('sBtnSize').oninput=e=>{G.S.btnSize=+e.target.value;
+ $('sBtnSizeVal').textContent=G.S.btnSize;applyTouchVars();saveSettings()};
+$('sBtnOp').oninput=e=>{G.S.btnOp=+e.target.value;
+ $('sBtnOpVal').textContent=G.S.btnOp;applyTouchVars();saveSettings()};
 $('sLang').onchange=e=>{G.lang=e.target.value;
  localStorage.setItem('wd-lang',G.lang);applyLang()};
 document.querySelectorAll('.mi,.goldBtn').forEach(b=>

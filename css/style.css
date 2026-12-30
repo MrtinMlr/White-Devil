@@ -61,7 +61,7 @@ h1.title .blood{color:#d42a2a;text-shadow:0 0 24px rgba(220,40,40,.85),0 3px 0 #
 .card{position:relative;width:min(480px,94vw);max-height:94%;overflow:auto;padding:22px 28px 18px;
  background:linear-gradient(180deg,rgba(20,16,30,.96),rgba(8,7,14,.97));
  border:1px solid var(--gold-lo);outline:1px solid #241c10;outline-offset:5px;
- box-shadow:0 26px 64px #000d,inset 0 0 40px rgba(0,0,0,.55)}
+ box-shadow:0 26px 64px #000d,inset 0 0 40px rgba(0,0,0,.55);max-height:96%;overflow-y:auto;scrollbar-width:thin}
 .card::before,.card::after{content:'◆';position:absolute;color:var(--gold);font-size:12px;
  text-shadow:0 0 8px rgba(232,200,119,.8)}
 .card::before{top:7px;inset-inline-start:9px}.card::after{bottom:7px;inset-inline-end:9px}
@@ -231,7 +231,7 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
 #bossbar .bar::after{content:'◆';position:absolute;left:50%;top:50%;z-index:4;
  transform:translate(-50%,-50%);font-size:11px;color:var(--gold-hi);
  text-shadow:0 0 8px rgba(232,200,119,.95)}
-#touch{position:absolute;inset:0;z-index:7;display:none;direction:ltr;pointer-events:none}
+#touch{position:absolute;inset:0;z-index:7;display:none;direction:ltr;pointer-events:none;--btnScale:1;--btnOp:.92}
 #touch.on{display:block}
 #stick{position:absolute;left:calc(24px + env(safe-area-inset-left));
  bottom:calc(28px + env(safe-area-inset-bottom));width:132px;aspect-ratio:1;border-radius:50%;
@@ -246,7 +246,7 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
  background:radial-gradient(circle at 40% 32%,#5a4d78,#1a1428 74%);
  border:2px solid rgba(240,212,138,.85);
  box-shadow:0 5px 14px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,240,200,.4)}
-.tbtn{position:absolute;aspect-ratio:1;border-radius:50%;pointer-events:auto;touch-action:none;
+.tbtn{position:absolute;aspect-ratio:1;opacity:var(--btnOp);scale:var(--btnScale);border-radius:50%;pointer-events:auto;touch-action:none;
  user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center;
  background:radial-gradient(circle at 50% 34%,rgba(74,60,98,.55),rgba(13,10,22,.66) 78%);
  border:2px solid rgba(224,164,88,.92);
@@ -287,4 +287,8 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
  .card{padding:14px 22px 10px}.row{padding:7px 2px}}
 @media(pointer:coarse){.keys{display:none}}
 @media(prefers-reduced-motion:reduce){h1.title,#rotate .phone,.bigDeath,#hud.low #medal{animation:none}}
-</style></head><body>
+
+#stick{opacity:var(--btnOp);scale:var(--btnScale);transform-origin:bottom left}
+#settings .card{padding:12px 26px 10px}
+#settings .row{padding:6px 2px}
+#settings .flourish{width:150px}

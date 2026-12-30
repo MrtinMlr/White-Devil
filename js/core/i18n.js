@@ -21,7 +21,9 @@ fa:{subtitle:'شیطان سپید',tag:'انسانی که آرام‌آرام ش
  hint:'با شمشیر راهت را باز کن',healed:'جرعه‌ای از خون مقدس',firstBlood:'اولین خون… روح گرفتی',
  endAngel:'تو با قلبی روشن از دروازه گذشتی. بال‌ها در راه‌اند…',
  endDevil:'تو با شاخ و آتش از دروازه گذشتی. شیطان سپید متولد شد…',
- endMid:'تو هنوز انسانی… اما تا کی؟',approach:'E : نزدیک شو',noFlask:'فلاسک خالی است',parry:'دفع حمله!'},
+ endMid:'تو هنوز انسانی… اما تا کی؟',approach:'E : نزدیک شو',noFlask:'فلاسک خالی است',parry:'دفع حمله!',
+ btnSize:'اندازه دکمه‌های لمسی',btnOp:'شفافیت دکمه‌های لمسی',
+ stagger:'دشمن گیج شد!',perfectDodge:'جاخالی کامل!',counter:'ضدحمله!'},
 en:{subtitle:'SHEYTAN-E SEPID',tag:'A man slowly becoming a devil… or an angel. The choice is yours.',
  continue:'Continue',newGame:'New Game',settings:'Settings',extras:'Extras',boss:'GATE GUARDIAN',
  keys:'Move ←→ / A D • Jump Space • Attack J • Roll K • Block L • Heal Q • Interact E • Pause Esc • Fullscreen F',
@@ -41,7 +43,9 @@ en:{subtitle:'SHEYTAN-E SEPID',tag:'A man slowly becoming a devil… or an angel
  hint:'Carve your way through',healed:'A draught of holy blood',firstBlood:'First blood… souls taken',
  endAngel:'You crossed with a bright heart. Wings are coming…',
  endDevil:'You crossed with horns and fire. The White Devil is born…',
- endMid:'Still human… but for how long?',approach:'E : approach',noFlask:'Flask is empty',parry:'Parried!'}};
+ endMid:'Still human… but for how long?',approach:'E : approach',noFlask:'Flask is empty',parry:'Parried!',
+ btnSize:'Touch button size',btnOp:'Touch button opacity',
+ stagger:'Staggered!',perfectDodge:'Perfect dodge!',counter:'Counter!'}};
 export function applyLang(){document.documentElement.lang=G.lang;
  document.documentElement.dir=G.lang==='fa'?'rtl':'ltr';
  document.querySelectorAll('[data-i]').forEach(e=>{const k=e.dataset.i;

@@ -1,4 +1,4 @@
-// White Devil | شیطان سپید v4 — entry point. No build step, ES modules.
+// White Devil | شیطان سپید v5 — entry point. No build step, ES modules.
 // Run over http(s) (GitHub Pages or a local server); file:// blocks modules.
 import { G, P } from './core/state.js';
 import { $, clamp, W } from './core/utils.js';
@@ -38,7 +38,8 @@ window.render_game_to_text = () => JSON.stringify({
   state: G.state,
   player: { x: Math.round(P.x), y: Math.round(P.y), hp: P.hp, st: Math.round(P.st),
     mor: P.mor, souls: P.souls, flasks: P.flasks, dir: P.dir, onGround: P.onG,
-    attacking: P.atkT !== undefined, rolling: P.rollT !== undefined, dead: !!P.dead },
+    attacking: P.atkT !== undefined, atkKind: P.atkKind || null,
+    charging: P.chargeT !== undefined, rolling: P.rollT !== undefined, dead: !!P.dead },
   enemies: G.enemies.filter(e => !e.dead).map(e => ({ type: e.type, x: Math.round(e.x), hp: e.hp, state: e.state })),
   boss: G.boss ? { hp: G.boss.hp, awake: G.boss.awake, dead: G.boss.dead, phase: G.boss.phase, state: G.boss.state } : null,
   woundedDone: G.wounded ? G.wounded.done : null,

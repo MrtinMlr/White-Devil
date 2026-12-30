@@ -1,7 +1,8 @@
 import { G,P } from '../core/state.js';
 import { W,H,clamp,lerp,rnd } from '../core/utils.js';
 import { WORLD } from '../world/level.js';
-import { updatePlayer } from '../entities/player.js';
+import { updatePlayer,hurtPlayer } from '../entities/player.js';
+import { pointHitsPlatform } from './physics.js';
 import { updateEnemy } from '../entities/enemies.js';
 import { setMusicIntensity } from '../audio.js';
 import { burst,POOL } from '../systems/particles.js';
@@ -10,16 +11,19 @@ import { latchInputs } from '../input.js';
 import { draw } from '../render.js';
 // Fixed 60Hz simulation step, camera, weather, particles (performance-optimization: pooling+culling).
 export function update(dt){G.time+=dt;
- if(G.state==='play'){updatePlayer(dt);
-  G.enemies.forEach(e=>{if(Math.abs(e.x-P.x)<900)updateEnemy(e,dt)}); // culling
+ if(G.state==='play'){G.playTime=(G.playTime||0)+dt;updatePlayer(dt);
+  G.enemies.forEach(e=>{if(Math.abs(e.x-P.x)<980)updateEnemy(e,dt);
+   else if(!e.dead){e.cd=Math.max(0,e.cd-dt);e.hurt=Math.max(0,e.hurt-dt);
+     if(e.state!=='idle'&&e.state!=='sleep'){e.state='idle';e.st=0;e.vx=0}}});
   if(G.boss)updateEnemy(G.boss,dt);
   if(G.combatT>0){G.combatT-=dt;if(!G.boss||!G.boss.awake||G.bossDead)
     setMusicIntensity(G.combatT>0?1:0)}
   G.projectiles=G.projectiles.filter(p=>{p.t+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=90*dt;
    if(rnd()<.65)burst(p.x,p.y,1,'#b060ff',8,0.28,0,2);
+   if(pointHitsPlatform(p.x,p.y)){burst(p.x,p.y,10,'#b060ff',90,0.4,60,2);return false}
    if(Math.abs(p.x-P.x)<16&&p.y>P.y&&p.y<P.y+44){
      hurtPlayer(12,false,p.x-p.vx*0.02);return false}
-   return p.t<4});
+   return p.t<4&&p.y<440});
   const tx=clamp(P.x-W/2+P.dir*46,0,WORLD-W);
   G.cam.x=lerp(G.cam.x,tx,1-Math.pow(0.0018,dt));
   G.cam.y=lerp(G.cam.y,clamp(P.y-238,-46,26),1-Math.pow(0.004,dt));
