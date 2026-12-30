@@ -231,37 +231,64 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
 #bossbar .bar::after{content:'◆';position:absolute;left:50%;top:50%;z-index:4;
  transform:translate(-50%,-50%);font-size:11px;color:var(--gold-hi);
  text-shadow:0 0 8px rgba(232,200,119,.95)}
+/* Touch v7.2 (Martin: right side too transparent, too many, cluttered):
+   4 solid primary buttons in a thumb diamond + 3 smaller secondary in an
+   arc + 2 mini contextual chips. Opacity setting now fades the button
+   BODY only (color-mix alpha), never the icon, so buttons stay readable
+   at any setting without washing out. Cluster top ~170px (was ~275px),
+   footprint ~300px wide with far less visual weight. */
 #touch{position:absolute;inset:0;z-index:7;display:none;direction:ltr;pointer-events:none;--btnScale:1;--btnOp:.92}
 #touch.on{display:block}
-#stick{position:absolute;left:calc(24px + env(safe-area-inset-left));
- bottom:calc(28px + env(safe-area-inset-bottom));width:132px;aspect-ratio:1;border-radius:50%;
- border:2px solid rgba(224,190,120,.45);pointer-events:auto;touch-action:none;
- background:radial-gradient(circle,transparent 55%,rgba(18,14,28,.4) 82%,rgba(10,8,18,.55));
- box-shadow:inset 0 0 22px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.5)}
-#stick::before{content:'';position:absolute;inset:13px;border-radius:50%;border:1px solid rgba(224,190,120,.25)}
+#stick{position:absolute;left:calc(20px + env(safe-area-inset-left));
+ bottom:calc(22px + env(safe-area-inset-bottom));width:118px;aspect-ratio:1;border-radius:50%;
+ border:2px solid rgba(224,190,120,.5);pointer-events:auto;touch-action:none;
+ background:radial-gradient(circle,transparent 52%,rgba(18,14,28,.34) 82%,rgba(10,8,18,.48));
+ box-shadow:inset 0 0 22px rgba(0,0,0,.5),0 4px 14px rgba(0,0,0,.45)}
+#stick::before{content:'';position:absolute;inset:12px;border-radius:50%;border:1px solid rgba(224,190,120,.28)}
 #stick::after{content:'◆';position:absolute;top:-7px;left:50%;transform:translateX(-50%);
- font-size:10px;color:rgba(240,212,138,.8)}
-#knob{position:absolute;left:50%;top:50%;width:54px;aspect-ratio:1;border-radius:50%;
+ font-size:10px;color:rgba(240,212,138,.85)}
+#knob{position:absolute;left:50%;top:50%;width:50px;aspect-ratio:1;border-radius:50%;
  transform:translate(-50%,-50%);
- background:radial-gradient(circle at 40% 32%,#5a4d78,#1a1428 74%);
- border:2px solid rgba(240,212,138,.85);
- box-shadow:0 5px 14px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,240,200,.4)}
-.tbtn{position:absolute;aspect-ratio:1;opacity:var(--btnOp);scale:var(--btnScale);border-radius:50%;pointer-events:auto;touch-action:none;
+ background:radial-gradient(circle at 40% 32%,#6a5a8c,#1a1428 74%);
+ border:2px solid rgba(240,212,138,.95);
+ box-shadow:0 5px 14px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,240,200,.45)}
+.tbtn{position:absolute;aspect-ratio:1;scale:var(--btnScale);border-radius:50%;pointer-events:auto;touch-action:none;
  user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center;
- background:radial-gradient(circle at 50% 34%,rgba(74,60,98,.55),rgba(13,10,22,.66) 78%);
- border:2px solid rgba(224,164,88,.92);
- box-shadow:0 3px 11px rgba(0,0,0,.65),inset 0 0 15px rgba(0,0,0,.55),inset 0 0 0 4px rgba(224,164,88,.14);
+ background:radial-gradient(circle at 50% 32%,
+  color-mix(in srgb,#4a3c62 calc(var(--btnOp)*88%),transparent),
+  color-mix(in srgb,#0d0a16 calc(var(--btnOp)*94%),transparent) 78%);
+ border:2px solid rgba(232,180,100,.95);
+ box-shadow:0 3px 11px rgba(0,0,0,.6),inset 0 0 14px rgba(0,0,0,.5),inset 0 0 0 4px rgba(224,164,88,.13);
  transition:transform .07s,background .07s}
-.tbtn svg{width:57%;height:57%;color:#f0b264;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8))}
+.tbtn svg{width:56%;height:56%;color:#ffc978;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.9))}
 .tbtn:active,.tbtn.held{transform:scale(.93);
- background:radial-gradient(circle,rgba(170,36,54,.66),rgba(42,10,18,.74) 78%)}
-.tbtn:active svg,.tbtn.held svg{color:#ffd9a8}
-#bJump{right:calc(20px + env(safe-area-inset-right));bottom:30px;width:94px}
-#bAtk{right:calc(98px + env(safe-area-inset-right));bottom:112px;width:86px}
-#bRoll{right:calc(122px + env(safe-area-inset-right));bottom:24px;width:68px}
-#bHeal{right:calc(32px + env(safe-area-inset-right));bottom:146px;width:62px}
-#bBlock{right:calc(106px + env(safe-area-inset-right));bottom:212px;width:62px}
-#bAct{right:calc(192px + env(safe-area-inset-right));bottom:84px;width:56px}
+ background:radial-gradient(circle,rgba(190,42,62,.82),rgba(42,10,18,.9) 78%)}
+.tbtn:active svg,.tbtn.held svg{color:#ffe2b0}
+.tbtn:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+/* secondary: smaller, body more transparent, icon still full strength */
+.tbtn.secondary{border-width:1.5px;border-color:rgba(232,180,100,.72);
+ background:radial-gradient(circle at 50% 32%,
+  color-mix(in srgb,#4a3c62 calc(var(--btnOp)*52%),transparent),
+  color-mix(in srgb,#0d0a16 calc(var(--btnOp)*62%),transparent) 78%)}
+.tbtn.secondary svg{width:60%;color:#f0b264}
+/* mini contextual: smallest chips, quietest body */
+.tbtn.mini{border-width:1.5px;border-color:rgba(232,180,100,.55);
+ background:radial-gradient(circle at 50% 32%,
+  color-mix(in srgb,#4a3c62 calc(var(--btnOp)*38%),transparent),
+  color-mix(in srgb,#0d0a16 calc(var(--btnOp)*48%),transparent) 78%)}
+.tbtn.mini svg{width:62%;color:#e8c088}
+/* primary thumb diamond, bottom-right */
+#bAtk{right:calc(14px + env(safe-area-inset-right));bottom:76px;width:80px}
+#bJump{right:calc(102px + env(safe-area-inset-right));bottom:12px;width:72px}
+#bRoll{right:calc(16px + env(safe-area-inset-right));bottom:4px;width:64px}
+#bBlock{right:calc(108px + env(safe-area-inset-right));bottom:94px;width:62px}
+/* secondary arc */
+#bHeal{right:calc(184px + env(safe-area-inset-right));bottom:116px;width:50px}
+#bDash{right:calc(194px + env(safe-area-inset-right));bottom:58px;width:50px}
+#bSkill{right:calc(184px + env(safe-area-inset-right));bottom:4px;width:50px}
+/* mini contextual chips */
+#bAct{right:calc(248px + env(safe-area-inset-right));bottom:96px;width:44px}
+#bStance{right:calc(250px + env(safe-area-inset-right));bottom:42px;width:44px}
 #rotate{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;
  justify-content:center;gap:17px;text-align:center;padding:26px;
  background:radial-gradient(ellipse at 50% 34%,#1d1630,#05060df5 78%)}
@@ -279,16 +306,18 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
  #medal{width:52px;height:52px}#bars{padding-top:5px}#hp{height:13px}#flasks{margin-top:4px}
  .hicon,#pauseBtn{width:34px;height:34px}#pauseBtn{top:52px}
  #souls{height:33px;font-size:18px;min-width:106px}
- #stick{width:112px;bottom:18px}#knob{width:46px}
- #bJump{width:80px;bottom:20px}#bAtk{width:74px;right:86px;bottom:98px}
- #bRoll{width:60px;right:108px;bottom:16px}#bHeal{width:55px;bottom:124px}
- #bBlock{width:55px;right:94px;bottom:184px}#bAct{width:50px;right:168px;bottom:72px}
+ #stick{width:104px;bottom:14px}#knob{width:44px}
+ #bAtk{width:72px;bottom:68px}#bJump{width:65px;right:92px;bottom:10px}
+ #bRoll{width:58px;bottom:2px}#bBlock{width:56px;right:97px;bottom:84px}
+ #bHeal{width:46px;right:166px;bottom:104px}#bDash{width:46px;right:175px;bottom:52px}
+ #bSkill{width:46px;right:166px;bottom:2px}
+ #bAct{width:42px;right:224px;bottom:86px}#bStance{width:42px;right:226px;bottom:36px}
  .mi{padding-top:5px;padding-bottom:5px}.keys{display:none}
  .card{padding:14px 22px 10px}.row{padding:7px 2px}}
 @media(pointer:coarse){.keys{display:none}}
 @media(prefers-reduced-motion:reduce){h1.title,#rotate .phone,.bigDeath,#hud.low #medal{animation:none}}
 
-#stick{opacity:var(--btnOp);scale:var(--btnScale);transform-origin:bottom left}
+#stick{scale:var(--btnScale);transform-origin:bottom left}
 #settings .card{padding:12px 26px 10px}
 #settings .row{padding:6px 2px}
 #settings .flourish{width:150px}
@@ -490,5 +519,4 @@ html[dir=rtl] .secHead::after{background:linear-gradient(-90deg,rgba(201,164,74,
 #rankLetter{font-family:var(--serif);font-size:17px;color:var(--gold-hi);text-shadow:0 0 10px rgba(240,212,138,.8);min-width:30px}
 #rankBar{width:74px;height:5px;display:inline-block}
 #rankBar i{background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi))}
-#bDash{right:calc(196px + env(safe-area-inset-right));bottom:150px;width:56px}
-@media(max-height:430px){#bDash{width:50px;right:168px;bottom:128px}#focus{height:5px}}
+@media(max-height:430px){#focus{height:5px}}

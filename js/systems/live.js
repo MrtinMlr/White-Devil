@@ -7,7 +7,11 @@ import { toast } from '../ui/hud.js';
 import { handleQuestEvent, pollQuests, QUEST_BY_ID } from './quests.js';
 import { validateExtras, statsSnapshot, evaluateAchievements,
   ACHIEVEMENT_BY_ID, gainFocus, decayFocus, gainMastery, masteryXpGain,
-  rankEventScore, decayRank, FOCUS_MAX, recordDeath, recordEcho } from './extras.js';
+  rankEventScore, decayRank, FOCUS_MAX, recordDeath, recordEcho,
+  evaluateChallengeEvent, dailySeed, recordDailyBest, CHALLENGE_BY_ID,
+  dailyModifierEffects, formatTime } from './extras.js';
+import { RELICS, ITEMS } from './progression.js';
+import { saveProgress } from './save.js';
 
 export const extras = () => {
   const pr = G.progress;
@@ -65,9 +69,20 @@ function rankFeed(event, moveId) {
   const ex = extras();
   if (G.rank.score > ex.bestRankScore) ex.bestRankScore = G.rank.score;
 }
+const dailyFx = () =>
+  dailyModifierEffects(extras().challengeMods?.mods || []);
+const gainFocusDaily = (focus, event) => {
+  const before = focus, after = gainFocus(focus, event);
+  return before + (after - before) * dailyFx().focusGainMul; // silent_bells
+};
 export function combatHit(enemyType, moveId = 'hit') {
   const ex = extras();
-  ex.focus = Math.min(focusMax(), gainFocus(ex.focus, 'hit'));
+  // fists_only audit trail: every weapon that lands a hit (event-based).
+  const cm = ex.challengeMods;
+  if (cm?.challenge) { cm.current = cm.current || {};
+    cm.current.weaponsUsed = [...new Set([...(cm.current.weaponsUsed || []),
+      G.progress?.weapon || 'longsword'])]; }
+  ex.focus = Math.min(focusMax(), gainFocusDaily(ex.focus, 'hit'));
   ex.mastery = gainMastery(ex.mastery, G.progress?.weapon || 'longsword',
     masteryXpGain('hit', enemyType)).mastery;
   rankFeed('hit', moveId);
@@ -75,7 +90,7 @@ export function combatHit(enemyType, moveId = 'hit') {
 export function combatKill(enemyType, { boss = false } = {}) {
   const ex = extras();
   ex.counters.kills++;
-  ex.focus = Math.min(focusMax(), gainFocus(ex.focus, 'kill'));
+  ex.focus = Math.min(focusMax(), gainFocusDaily(ex.focus, 'kill'));
   ex.mastery = gainMastery(ex.mastery, G.progress?.weapon || 'longsword',
     masteryXpGain('kill', enemyType)).mastery;
   rankFeed(boss ? 'finisher' : 'kill', boss ? 'bossKill' : 'kill');
@@ -84,14 +99,92 @@ export function combatKill(enemyType, { boss = false } = {}) {
 export function combatParry() {
   const ex = extras();
   ex.counters.parries++;
-  ex.focus = Math.min(focusMax(), gainFocus(ex.focus, 'parry'));
+  ex.focus = Math.min(focusMax(), gainFocusDaily(ex.focus, 'parry'));
   rankFeed('parry', 'parry');
   checkAchievements();
 }
-export function combatHurt() {
+// audit4 #10: damage/flask tracking is EVENT-fed (actual HP lost after
+// block/armor, flask actually drunk) — never HP polling, so a heal
+// between polls can no longer mask a hit.
+export function combatHurt(amount = 0) {
   const ex = extras();
-  ex.focus = Math.min(focusMax(), gainFocus(ex.focus, 'hurt'));
+  if (!ex.challengeMods) ex.challengeMods = {};
+  const cm = ex.challengeMods;
+  { cm.current = cm.current || {};
+    cm.current.damageTaken = (cm.current.damageTaken || 0) +
+      Math.max(0, +amount || 0); }
+  ex.focus = Math.min(focusMax(), gainFocusDaily(ex.focus, 'hurt'));
   G.rank = { score: (G.rank?.score || 0) * 0.55, recent: [] };
+}
+export function flaskUsed() {
+  const ex = extras();
+  if (!ex.challengeMods) ex.challengeMods = {};
+  const cm = ex.challengeMods;
+  { cm.current = cm.current || {};
+    cm.current.flasksUsed = (cm.current.flasksUsed || 0) + 1; }
+  rankFeed('flask', 'flask');
+}
+// audit4 #1/#2: objective events complete challenges. Emitters:
+// player.js boss_killed, level.js region_completed (gate exit),
+// menu.js arena_wave_cleared/arena_completed, menu showEnding
+// run_completed. No event -> no reward, whatever the counters say.
+export function challengeEvent(ev) {
+  const pr = G.progress; if (!pr) return null;
+  const ex = extras(), cm = ex.challengeMods;
+  if (!cm?.challenge) return null;
+  const r = evaluateChallengeEvent(cm,
+    { date: dailySeed().key, region: G.region, ...ev },
+    { kills: ex.counters.kills, deaths: G.deaths || 0,
+      damageTaken: cm.current?.damageTaken || 0,
+      flasksUsed: cm.current?.flasksUsed || 0,
+      rankScore: G.rank?.score || 0, weapon: pr.weapon,
+      weaponsUsed: cm.current?.weaponsUsed || [],
+      equippedRelics: pr.relics || [], playTime: G.playTime || 0 });
+  const name = CHALLENGE_BY_ID[cm.challenge]?.name[G.lang] || cm.challenge;
+  if (!r.met) {
+    if (r.reason === 'wrong-region')
+      toast((fa() ? 'چالش این منطقه نیست: ' : 'Challenge region is ') +
+        r.needRegion);
+    else if (r.reason === 'daily-expired') {
+      ex.challengeMods = null; restoreChallengeWeapon(ex, cm);
+      toast(fa() ? 'چالش روزانه منقضی شد' : 'Daily challenge expired');
+      saveProgress(); }
+    return r;
+  }
+  // Objective reached: the attempt ends here, win or lose.
+  ex.challengeMods = null; restoreChallengeWeapon(ex, cm);
+  if (!r.ok) {
+    toast((fa() ? 'چالش شکست خورد: ' : 'Challenge failed: ') + name +
+      ' (' + (r.failed || []).join(', ') + ')');
+    saveProgress(); return r;
+  }
+  const reward = r.reward || {};
+  if (reward.souls) P.souls += reward.souls;
+  if (reward.relic && RELICS[reward.relic] &&
+      !pr.relicsOwned.includes(reward.relic)) {
+    pr.relicsOwned.push(reward.relic);
+    toast('◆ ' + RELICS[reward.relic].name[G.lang]); }
+  if (reward.item && ITEMS[reward.item])
+    pr.items[reward.item] = Math.min(ITEMS[reward.item].stack,
+      (pr.items[reward.item] || 0) + 1);
+  if (!ex.challengesDone.includes(cm.challenge))
+    ex.challengesDone.push(cm.challenge);
+  ex.challengeWins = ex.challengeWins || {};
+  ex.challengeWins[cm.challenge] = (ex.challengeWins[cm.challenge] || 0) + 1;
+  ex.counters.challengeWins = (ex.counters.challengeWins || 0) + 1;
+  if (cm.daily) {
+    const elapsed = Math.max(1, (G.playTime || 0) - cm.startedPlayTime);
+    ex.dailyBest = recordDailyBest(ex.dailyBest, cm.daily, elapsed).dailyBest;
+    toast((fa() ? 'چالش روزانه تمام شد! ' : 'Daily complete! ') +
+      formatTime(elapsed));
+  } else toast((fa() ? 'چالش تمام شد: ' : 'Challenge complete: ') + name +
+    (reward.souls ? ` · +${reward.souls}` : ''));
+  checkAchievements(); saveProgress();
+  return r;
+}
+function restoreChallengeWeapon(ex, cm) {
+  if (cm.prevWeapon && G.progress?.weapon === 'none')
+    G.progress.weapon = cm.prevWeapon;
 }
 // Per-frame extras tick (play state): focus/rank decay out of combat.
 export function tickExtras(dt) {

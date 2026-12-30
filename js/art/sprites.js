@@ -11,40 +11,69 @@ const easeIn = t => t * t * t;
 const easeIO = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp01 = v => clampN(v, 0, 1);
-
-export function heroPose(P, T) {
-  const base = { vx: P.vx, vy: P.vy, runPh: P.runPh, landT: P.landT, landV: P.landV || 0,
-                 hurt: P.hurt, block: !!P.block, healT: P.healT, deadT: P.deadT || 0 };
-  if (P.dead) return { ...base, mode: 'dead' };
-  if (P.rollT !== undefined) return { ...base, mode: 'roll', rollP: clamp01(P.rollT / T.rollTime) };
-  if (P.atkT !== undefined) {
-    const a = P.atkKind==='heavy'?T.heavy:P.atkKind==='air'?T.air:P.atkKind==='plunge'?T.plunge:T.atk[P.combo];
-    const seg = P.atkT < a.ant ? 'ant' : P.atkT < a.ant + a.act ? 'act' : 'rec';
-    const p = seg === 'ant' ? P.atkT / a.ant
-            : seg === 'act' ? (P.atkT - a.ant) / a.act
-            : clamp01((P.atkT - a.ant - a.act) / a.rec);
-    return { ...base, mode: 'attack', combo: P.combo, seg, p: clamp01(p) };
+// v7.2 perf: reused scratch points for robe hems / cloak (was fresh
+// arrays of [x,y] pairs per actor per frame). Sequential use only.
+const _pts = [];
+function pts(n) { while (_pts.length < n) _pts.push([0, 0]); _pts.length = n; return _pts; }
+function robePoly(g, x, topY, halfW, hemX, hemDx, hemN, hemY, amp, t, freq, phase, col) {
+  const P = pts(hemN + 3);
+  P[0][0] = x - halfW; P[0][1] = topY;
+  P[1][0] = x + halfW; P[1][1] = topY;
+  for (let i = 0; i <= hemN; i++) {
+    const q = P[2 + (hemN - i)];
+    q[0] = hemX + i * hemDx;
+    q[1] = hemY - Math.abs(Math.sin(t * freq + i * phase)) * amp;
   }
-  if (P.healT > 0) return { ...base, mode: 'heal', healP: 1 - P.healT / 0.75 };
-  if (P.hurt > 0.10) return { ...base, mode: 'hurt' };
-  if (P.block) return { ...base, mode: 'block' };
-  if (!P.onG) return { ...base, mode: P.vy < -60 ? 'jump' : P.vy > 140 ? 'fall' : 'apex' };
-  if (Math.abs(P.vx) > 36) return { ...base, mode: 'run' };
-  return { ...base, mode: 'idle' };
+  poly(g, P, col);
 }
 
+const _pose = {};
+export function heroPose(P, T) {
+  const o = _pose;
+  o.vx = P.vx; o.vy = P.vy; o.runPh = P.runPh; o.landT = P.landT;
+  o.landV = P.landV || 0; o.hurt = P.hurt; o.block = !!P.block;
+  o.healT = P.healT; o.deadT = P.deadT || 0;
+  o.rollP = 0; o.combo = 0; o.seg = null; o.p = 0; o.healP = 0;
+  if (P.dead) o.mode = 'dead';
+  else if (P.rollT !== undefined) { o.mode = 'roll'; o.rollP = clamp01(P.rollT / T.rollTime); }
+  else if (P.atkT !== undefined) {
+    const a = P.atkKind==='heavy'?T.heavy:P.atkKind==='air'?T.air:P.atkKind==='plunge'?T.plunge:T.atk[P.combo];
+    o.mode = 'attack'; o.combo = P.combo;
+    o.seg = P.atkT < a.ant ? 'ant' : P.atkT < a.ant + a.act ? 'act' : 'rec';
+    o.p = clamp01(o.seg === 'ant' ? P.atkT / a.ant
+            : o.seg === 'act' ? (P.atkT - a.ant) / a.act
+            : clamp01((P.atkT - a.ant - a.act) / a.rec));
+  }
+  else if (P.healT > 0) { o.mode = 'heal'; o.healP = 1 - P.healT / 0.75; }
+  else if (P.hurt > 0.10) o.mode = 'hurt';
+  else if (P.block) o.mode = 'block';
+  else if (!P.onG) o.mode = P.vy < -60 ? 'jump' : P.vy > 140 ? 'fall' : 'apex';
+  else if (Math.abs(P.vx) > 36) o.mode = 'run';
+  else o.mode = 'idle';
+  return o;
+}
+
+const _W = '#ffffff';
+const PALETTES = {
+  flash: { ink: _W, cloak: _W, cloakD: _W, cloakL: _W, hood: _W, armor: _W,
+    armorD: _W, armorL: _W, sash: _W, skin: _W, hair: _W, eye: '#ff5040',
+    gold: _W, boot: _W, leg: _W },
+  devil: { ink: '#140a10', cloak: '#5a1622', cloakD: '#380d16', cloakL: '#7d2434',
+    hood: '#2b1420', armor: '#4a3a44', armorD: '#2e222c', armorL: '#7a5f6e',
+    sash: '#d82438', skin: '#caa27e', hair: '#e8e2da', eye: '#ff3040',
+    gold: '#c49a3f', boot: '#241418', leg: '#2c1e26' },
+  angel: { ink: '#1c1a24', cloak: '#e9e2cc', cloakD: '#b8ab8a', cloakL: '#fffaf0',
+    hood: '#d8cdb0', armor: '#c9d4e2', armorD: '#7d92a8', armorL: '#f4f8ff',
+    sash: '#c9a44a', skin: '#dcb08a', hair: '#ffffff', eye: '#7fd4ff',
+    gold: '#e8c877', boot: '#4a3a28', leg: '#6a5f4a' },
+  human: { ink: '#14101c', cloak: '#a8b0bc', cloakD: '#5d6675', cloakL: '#eef1f4',
+    hood: '#333e4a', armor: '#7d8ea3', armorD: '#45536a', armorL: '#c3d2e2',
+    sash: '#b01e2e', skin: '#d9a878', hair: '#f2f4f6', eye: '#ffb040',
+    gold: '#e8c877', boot: '#241a12', leg: '#3c3542' },
+};
 function heroPalette(mor, flash) {
-  if (flash) { const w = '#ffffff'; return { ink: w, cloak: w, cloakD: w, cloakL: w, hood: w,
-    armor: w, armorD: w, armorL: w, sash: w, skin: w, hair: w, eye: '#ff5040', gold: w, boot: w, leg: w }; }
-  if (mor < -25) return { ink: '#140a10', cloak: '#5a1622', cloakD: '#380d16', cloakL: '#7d2434',
-    hood: '#2b1420', armor: '#4a3a44', armorD: '#2e222c', armorL: '#7a5f6e', sash: '#d82438',
-    skin: '#caa27e', hair: '#e8e2da', eye: '#ff3040', gold: '#c49a3f', boot: '#241418', leg: '#2c1e26' };
-  if (mor > 25) return { ink: '#1c1a24', cloak: '#e9e2cc', cloakD: '#b8ab8a', cloakL: '#fffaf0',
-    hood: '#d8cdb0', armor: '#c9d4e2', armorD: '#7d92a8', armorL: '#f4f8ff', sash: '#c9a44a',
-    skin: '#dcb08a', hair: '#ffffff', eye: '#7fd4ff', gold: '#e8c877', boot: '#4a3a28', leg: '#6a5f4a' };
-  return { ink: '#14101c', cloak: '#a8b0bc', cloakD: '#5d6675', cloakL: '#eef1f4',
-    hood: '#333e4a', armor: '#7d8ea3', armorD: '#45536a', armorL: '#c3d2e2', sash: '#b01e2e',
-    skin: '#d9a878', hair: '#f2f4f6', eye: '#ffb040', gold: '#e8c877', boot: '#241a12', leg: '#3c3542' };
+  return flash ? PALETTES.flash
+    : mor < -25 ? PALETTES.devil : mor > 25 ? PALETTES.angel : PALETTES.human;
 }
 
 /* thick shaded limb: outline, body, top highlight */
@@ -63,17 +92,23 @@ function boot(g, x, y, dir, c, cD) { // x,y = ankle; toe forward
 export const WEAPON_SPRITES = {
   longsword: { len: 43, width: 3.4, guard: 6, blade: '#aebfd2', edge: '#39424e', shine: '#f4f9ff', grip: '#3a2a1c', gem: '#e8c877', trail: '#cfe4ff', offhand: null },
   greatsword: { len: 56, width: 5.2, guard: 9, blade: '#c8d2de', edge: '#39424e', shine: '#ffffff', grip: '#241a30', gem: '#a678ff', trail: '#c4a6ff', offhand: null },
+  none: { len: 10, width: 3, guard: 0, blade: '#c9a186', edge: '#6b4a34', shine: '#e8c9a8', grip: '#4a3423', gem: '#4a3423', trail: '#d8b48f', offhand: null, fists: true },
   daggers: { len: 27, width: 2.4, guard: 3.5, blade: '#d8c9c9', edge: '#4a2028', shine: '#fff0f0', grip: '#2c1418', gem: '#c81e1e', trail: '#ff8090', offhand: { len: 25, width: 2.2, angleOffset: -0.55 } },
 };
 const INFUSION_TINT = { frost: '#9fd4ff', ember: '#ff8a3a', holy: '#f0d48a', abyssal: '#b48ae0' };
+const _weaponCache = new Map();
 export function resolveWeaponSprite(weapon) {
   if (weapon && typeof weapon === 'object' && weapon.len) return weapon;
   const id = typeof weapon === 'string' ? weapon : weapon?.weaponId || weapon?.id;
-  const base = { ...(WEAPON_SPRITES[id] || WEAPON_SPRITES.longsword) };
-  if (weapon && typeof weapon === 'object') {
-    if (weapon.infusion && INFUSION_TINT[weapon.infusion]) {
-      base.tint = INFUSION_TINT[weapon.infusion]; base.trail = base.tint; }
-    if ((weapon.level || 0) >= 10) base.gem = '#ffe9a8';
+  const inf = weapon && typeof weapon === 'object' ? weapon.infusion : null;
+  const hi = weapon && typeof weapon === 'object' && (weapon.level || 0) >= 10;
+  const key = (id || 'longsword') + '|' + (inf || '') + '|' + (hi ? 1 : 0);
+  let base = _weaponCache.get(key);
+  if (!base) {
+    base = { ...(WEAPON_SPRITES[id] || WEAPON_SPRITES.longsword) };
+    if (inf && INFUSION_TINT[inf]) { base.tint = INFUSION_TINT[inf]; base.trail = base.tint; }
+    if (hi) base.gem = '#ffe9a8';
+    _weaponCache.set(key, base);
   }
   return base;
 }
@@ -89,6 +124,10 @@ function drawSword(g, hx, hy, dir, ang, len, mor, trail, vis) {
     }
     g.globalAlpha = 1;
   }
+  if (V.fists) { // unarmed: wrapped fist, no blade (audit4 #3)
+    px(g, hx - 3, hy - 4, 8, 8, V.blade); px(g, hx - 3, hy - 4, 8, 2, V.grip);
+    px(g, hx + dx * 6 - 2, hy + dy * 6 - 2, 5, 5, V.shine);
+    return [hx + dx * 10, hy + dy * 10]; }
   const nx = -dy * dir, ny = dx * dir; // blade normal
   // blade: dark edge, steel body, bright fuller shine, tip
   const w2 = V.width || 3.4;
@@ -106,6 +145,8 @@ function drawSword(g, hx, hy, dir, ang, len, mor, trail, vis) {
 }
 
 export function drawHero(g, x, y, dir, pose, t, mor, flash, weapon) {
+  if (typeof pose === 'string') pose = { mode: pose, vx: 0, vy: 0, runPh: 0,
+    landT: 0, landV: 0, hurt: 0, block: false, healT: 0, deadT: 0 };
   const VIS = resolveWeaponSprite(weapon); // audit3 #20 distinct weapons
   const C = heroPalette(mor, flash);
   const X = dx => x + dir * dx;
@@ -179,16 +220,22 @@ export function drawHero(g, x, y, dir, pose, t, mor, flash, weapon) {
   /* ---- cloak (behind): layered wave, folds, jagged hem ---- */
   const sway = Math.sin(t * 3.0) * 2 + wind * 13 + (pose.mode === 'fall' ? -6 : 0);
   const hemY = y - 4 - (pose.mode === 'fall' ? 12 : 0) - Math.max(0, -wind) * 4;
-  const cloakPts = [[shX - dir * 3, shY + 2]];
+  const cloakPts = pts(9);
+  cloakPts[0][0] = shX - dir * 3; cloakPts[0][1] = shY + 2;
   for (let i = 0; i <= 4; i++) {
     const f = i / 4;
-    cloakPts.push([X(-10 - sway * f - Math.sin(t * 4.2 + i * 1.4) * 2.2 * f),
-                   mix(shY + 4, hemY, f) + (i % 2 ? 2 : 0)]);
+    cloakPts[1 + i][0] = X(-10 - sway * f - Math.sin(t * 4.2 + i * 1.4) * 2.2 * f);
+    cloakPts[1 + i][1] = mix(shY + 4, hemY, f) + (i % 2 ? 2 : 0);
   }
-  cloakPts.push([X(2), hemY - 3], [X(6), mix(shY, hemY, 0.55)], [shX + dir * 5, shY + 3]);
-  poly(g, cloakPts.map(([pxx, pyy]) => [pxx - dir * 2, pyy + 1]), C.ink);
+  cloakPts[6][0] = X(2); cloakPts[6][1] = hemY - 3;
+  cloakPts[7][0] = X(6); cloakPts[7][1] = mix(shY, hemY, 0.55);
+  cloakPts[8][0] = shX + dir * 5; cloakPts[8][1] = shY + 3;
+  for (const q of cloakPts) { q[0] -= dir * 2; q[1] += 1; }
+  poly(g, cloakPts, C.ink);
+  for (const q of cloakPts) { q[0] += dir * 2; q[1] -= 1; }
   poly(g, cloakPts, C.cloakD);
-  poly(g, cloakPts.map(([pxx, pyy], i) => [pxx + dir * (i ? 2 : 0), pyy - (i ? 1 : 0)]), C.cloak);
+  cloakPts.forEach((q, i) => { if (i) { q[0] += dir * 2; q[1] -= 1; } });
+  poly(g, cloakPts, C.cloak);
   for (let i = 1; i <= 3; i++) { // fold lines
     const f = i / 4;
     linePx(g, shX - dir * 2, shY + 6, X(-6 - sway * f) + dir * 3, mix(shY + 6, hemY, f + 0.18), 1, C.cloakD);
@@ -369,9 +416,7 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     const wind = st === 'windup', rec = st === 'recover';
     const charge = wind ? clamp01(stT / 0.8) : 0;
     // robe with wavy hem
-    const hem = [];
-    for (let i = 0; i <= 5; i++) hem.push([x - 15 + i * 6, y - 2 - Math.abs(Math.sin(t * 3 + i * 1.7)) * 4]);
-    poly(g, [[x - 9, y - 44 + bob], [x + 9, y - 44 + bob], ...hem.reverse()], F('#33234f'));
+    robePoly(g, x, y - 44 + bob, 9, x - 15, 6, 5, y - 2, 4, t, 3, 1.7, F('#33234f'));
     poly(g, [[x - 9, y - 44 + bob], [x - 2, y - 44 + bob], [x - 6, y - 4], [x - 14, y - 4]], F('#4a3570'));
     linePx(g, x, y - 40 + bob, x, y - 8, 2, F('#e8c877')); // gold trim
     // hood + mask
@@ -393,8 +438,7 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
   }
   else if (type === 'acolyte') { // cathedral sun-priest: mitre, white-gold robe, sun staff
     const bob = Math.sin(t * 2.8 + x * 0.01) * 1.5, wind = st === 'windup', charge = wind ? clamp01(stT / 0.8) : 0;
-    const hem=[]; for(let i=0;i<=5;i++) hem.push([x-15+i*6,y-2-Math.abs(Math.sin(t*3+i*1.6))*4]);
-    poly(g, [[x-10,y-45+bob],[x+10,y-45+bob],...hem.reverse()], F('#ddd2b8'));
+    robePoly(g, x, y - 45 + bob, 10, x - 15, 6, 5, y - 2, 4, t, 3, 1.6, F('#ddd2b8'));
     poly(g, [[x-10,y-45+bob],[x-2,y-45+bob],[x-6,y-4],[x-15,y-4]], F('#b8ab8a'));
     linePx(g,x,y-42+bob,x,y-8,3,F('#c49a3f')); px(g,x-7,y-30+bob,14,4,F('#8a6420'));
     const hy=y-52+bob;
@@ -466,8 +510,7 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     glowDither(g,x,cy,34,'140,90,255',wind?.4:.22);
     poly(g,[[x,cy-8],[X(-32),cy-20-flap],[X(-22),cy-2],[X(-32),cy+5],[x-dir*4,cy+7]],F('#170d29'));
     poly(g,[[x,cy-8],[X(-25),cy-15-flap],[X(-16),cy]],F('#3d2666'));
-    const hem=[];for(let i=0;i<=4;i++)hem.push([x-13+i*6.5,cy+28-Math.abs(Math.sin(t*5.4+i*1.9))*8]);
-    poly(g,[[x-11,cy-14],[x+11,cy-14],...hem.reverse()],F('#1d1233'));
+    robePoly(g, x, cy - 14, 11, x - 13, 6.5, 4, cy + 28, 8, t, 5.4, 1.9, F('#1d1233'));
     poly(g,[[x-11,cy-14],[x-2,cy-14],[x-6,cy+22],[x-13,cy+18]],F('#3d2666'));
     for(let i=0;i<4;i++)px(g,x-8+i*5,cy+2+(i%2)*8,3,3,F('#a678ff'));
     const hy=cy-21;
@@ -591,9 +634,7 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     const flap = Math.sin(t * (act ? 16 : 8)) * (act ? 10 : 7);
     poly(g, [[x, cy - 8], [X(-30), cy - 18 - flap], [X(-22), cy - 2], [X(-30), cy + 4], [x - dir*4, cy + 6]], F('#241a38'));
     poly(g, [[x, cy - 8], [X(-24), cy - 14 - flap], [X(-16), cy]], F('#4a3570'));
-    const hem = []; for (let i = 0; i <= 4; i++)
-      hem.push([x - 12 + i * 6, cy + 26 - Math.abs(Math.sin(t * 5 + i * 1.9)) * 7]);
-    poly(g, [[x - 10, cy - 14], [x + 10, cy - 14], ...hem.reverse()], F('#33234f'));
+    robePoly(g, x, cy - 14, 10, x - 12, 6, 4, cy + 26, 7, t, 5, 1.9, F('#33234f'));
     poly(g, [[x - 10, cy - 14], [x - 2, cy - 14], [x - 6, cy + 20], [x - 12, cy + 18]], F('#4a3570'));
     const hy = cy - 20;
     poly(g, [[x - 9, hy + 9], [x - 6, hy - 7], [x, hy - 13], [x + 6, hy - 7], [x + 9, hy + 9]], F('#1a1230'));
@@ -735,10 +776,7 @@ export function drawNpcSprite(g, npcId, x, y, dir, t, flash) {
   const hgt = small ? 30 : 44;
   const shY = y - hgt + bob, hipY = y - hgt * 0.45 + bob;
   // robe/coat with wavy hem, trim line
-  const hem = [];
-  for (let i = 0; i <= 4; i++)
-    hem.push([x - 12 + i * 6, y - 2 - Math.abs(Math.sin(t * 2.6 + i * 1.7)) * 3]);
-  poly(g, [[x - 8, shY], [x + 8, shY], ...hem.reverse()], F(S.robe));
+  robePoly(g, x, shY, 8, x - 12, 6, 4, y - 2, 3, t, 2.6, 1.7, F(S.robe));
   poly(g, [[x - 8, shY], [x - 2, shY], [x - 5, y - 4], [x - 11, y - 4]], F(S.hood));
   linePx(g, x, shY + 3, x, y - 7, 2, F(S.trim));
   px(g, x - 8, hipY, 16, 3, F(S.trim)); // belt/sash

@@ -140,9 +140,14 @@ function spawnProj(e, o) {
 function startChallenge(e) {
   const ex = extrasState();
   const mods = normalizeChallengeMods(
-    e.replay && ex.bossReplay?.mods ? ex.bossReplay.mods : ex.challengeMods);
+    e.replay ? (ex.bossReplay?.worldMods || ex.bossReplay?.mods)
+      : ex.challengeMods);
+  const cur = ex.challengeMods?.current || {};
   e.challenge = { mods, failed: false, failReason: '', elapsed: 0,
     timeLeft: mods.timer || 0, startHp: P.hp, startFlasks: P.flasks,
+    // event-fed baselines (audit4 #10): live.combatHurt/flaskUsed feed
+    // challengeMods.current; healing can no longer mask a hit.
+    baseDamage: cur.damageTaken || 0, baseFlasks: cur.flasksUsed || 0,
     lockedWeapon: typeof mods.weaponLock === 'string' ? mods.weaponLock
       : mods.weaponLock ? (G.progress?.weapon || 'longsword') : null };
   if (e.challenge.lockedWeapon &&
@@ -164,9 +169,11 @@ function tickChallenge(e, dt) {
   ch.elapsed += dt;
   if (ch.failed) return;
   const faL = G.lang === 'fa';
-  if (ch.mods.noHit && P.hp < ch.startHp - 0.5)
+  const cur = extrasState().challengeMods?.current || {};
+  if (ch.mods.noHit && (cur.damageTaken || 0) > ch.baseDamage + 0.5)
     failChallenge(e, faL ? 'آسیب خوردی' : 'You took a hit');
-  else if (ch.mods.noHeal && (P.flasks < ch.startFlasks || P.healT > 0))
+  else if (ch.mods.noHeal && ((cur.flasksUsed || 0) > ch.baseFlasks ||
+      P.healT > 0))
     failChallenge(e, faL ? 'درمان کردی' : 'You healed');
   else if (ch.lockedWeapon &&
       (G.progress?.weapon || 'longsword') !== ch.lockedWeapon)
@@ -176,7 +183,6 @@ function tickChallenge(e, dt) {
     if (ch.timeLeft <= 0)
       failChallenge(e, faL ? 'زمان تمام شد' : 'Time expired');
   }
-  if (P.hp > ch.startHp) ch.startHp = P.hp; // angel-form heal is not a hit
 }
 function resetBoss(e) { // leash: hero fled / died -> boss sleeps, full reset
   e.hp = e.maxhp; e._lastHp = e.hp; e.phase = 1; e.awake = false;
@@ -238,10 +244,13 @@ export function updateBoss(e, dt) {
       burst(e.x, e.y + 10, 36, '#ff8a3a', 200, 0.8, -60, 3); addShake(0.4); }
   }
   const spd = (e.phase === 3 ? 190 : e.phase === 2 ? 155 : 135) *
-    (e.id === 'pale-bishop' ? 0.72 : 1);
+    (e.id === 'pale-bishop' ? 0.72 : 1) *
+    (e.challenge?.mods.enraged ? 1.2 : 1); // replay enraged
   const atk = bossLib(e)[e.atkName || 'slash'] || FALLBACK_LIB.slash;
   const dmgOf = base => Math.max(1, Math.round(
-    (base + (e.phase === 3 ? 5 : 0)) * sc.bossDamageMul));
+    (base + (e.phase === 3 ? 5 : 0)) * sc.bossDamageMul *
+    (e.challenge?.mods.enraged ? 1.3 : 1) *
+    (e.challenge?.mods.ngPlus ? 1.18 : 1)));
   if (e.state === 'windup') { e.st += dt; e.vx = 0;
     const tele = atk.tele * (e.phase === 3 ? 0.78 : 1) * sc.telegraphMul;
     if (e.st >= tele) { setSt('active'); playSpatial('swing', e.x, e.y + 24);

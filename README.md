@@ -1,4 +1,4 @@
-# شیطان سپید | White Devil — v7.1 FULL
+# شیطان سپید | White Devil — v7.2 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the
@@ -45,26 +45,36 @@ harder road of staying human. Four endings — and a hidden fifth.
 - **Language**: English by default, Persian in settings; first run detects
   the browser language (fa → Persian), settings choice persists.
 - Staged tutorial, accessibility (reduced motion, contrast, text size,
-  difficulty), gamepad, key remapping, quality profiles, touch controls.
+  difficulty, gamepad deadzone setting, background auto-pause, screen-reader
+  toast announcements), gamepad (disconnect releases only pad inputs), key
+  remapping, quality profiles, touch controls.
 
 ## Controls
 Move ←→/AD · Jump Space · Attack J (hold = heavy) · Roll K · Block/Parry L ·
-Heal Q · Interact E · Shadow Dash V · Map M · Bag I · Skills U · Weapon R · Pause Esc.
+Heal Q · Interact E · Shadow Dash V · Weapon Skill G · Stance T · Map M ·
+Bag I · Skills U · Weapon R · Pause Esc.
 Phone: analog stick + buttons; landscape prompt in portrait.
 
 ## Tech
 No build step; ES modules; 640×360 pixel canvas; fixed 60Hz simulation;
 seeded RNG streams; versioned, validated, backed-up saves (v3, migration
-from v2); region modules via dynamic `import()`. Run over http(s) —
-`file://` blocks modules.
+from v2; spawn/echo x clamped to each region's real width); region modules
+via dynamic `import()`. Boot loading shows real measured stages (fonts →
+first region → first frame), never invented percentages. Debug/QA tools
+(`window.WD`, `advanceTime`, demo deep links) exist only on localhost or
+with `?debug=1`, never in the release build. Run over http(s) — `file://`
+blocks modules.
 
 ## Tests
-`node tests/run.mjs` (28) + `node tests/extras.test.mjs` (28) —
+`node tests/run.mjs` (39) + `node tests/extras.test.mjs` (33) —
 weapons/stats/skills/relics/resistances, narrative graph integrity, region
-geometry + lazy chain, save migration/validation, registry/quest/difficulty/
-boss/extras systems. CI runs tests + syntax check on every push.
+geometry + lazy chain, save migration/validation/fuzz + spawn-vs-region
+geometry, registry/quest/difficulty/boss/extras systems, challenge/daily/
+arena integration through save round-trips, gamepad disconnect + deadzone,
+debug gating, loading stages, frame-pacing metrics. CI runs **both** suites
++ a syntax check on every push/PR.
 
-## Art (v6.1)
+## Art (v6.1 tilesets — current; v7/v7.1 added UI/world dressing)
 Every region has a bespoke baked tileset and parallax background:
 snow-rock/timber (Frostfall), blue marble checker + gold grout with rose
 window, pillars and candles (Cathedral), root soil + red moss under a red
@@ -79,8 +89,5 @@ live stats board (last/max/total damage, combo, staggers).
 ## Honest limits
 Art is procedural pixel work baked at runtime, not hand-painted sprite
 sheets; character animation is articulated rather than frame-by-frame.
-Extras' deeper logic (weapon skills, sockets/gems, relic sets, challenges,
-arena waves, daily challenge) exists as tested pure logic in
-`js/systems/extras.js` but is not yet surfaced in menus; mastery/focus/rank
-are live but have no spending UI yet. Balance is tuned by headless QA, not
-yet by a full human playthrough.
+Balance is tuned by headless QA, not yet by a full human playthrough.
+Known open items live in `AUDIT4-2026-12-30.md` (v7.2 stability pass).

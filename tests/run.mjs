@@ -12,8 +12,9 @@ const narr = await import('../js/systems/narrative.js');
 const regions = await import('../js/world/regions/index.js');
 const art = await import('../js/art/regions-art.js');
 
-t('weapons: 3 classes distinct', () => {
-  assert.equal(Object.keys(prog.WEAPONS).length, 3);
+t('weapons: 3 classes + unarmed fists distinct', () => {
+  assert.equal(Object.keys(prog.WEAPONS).length, 4);
+  assert.ok(prog.WEAPONS.none, 'fists-only challenge needs real unarmed');
   assert.ok(prog.WEAPONS.greatsword.combo[0].damage > prog.WEAPONS.daggers.combo[0].damage);
   assert.ok(prog.WEAPONS.daggers.combo[0].startup < prog.WEAPONS.greatsword.combo[0].startup);
 });
@@ -70,7 +71,23 @@ await ta('regions: 5 lazy, chain, playable geometry', async () => {
   assert.equal(prevExit, 'ending');
   await assert.rejects(() => regions.loadRegion('nope'));
 });
-t('save validation + migration (pure part)', async () => {});
+await ta('save validation + migration (pure part)', async () => {
+  // audit4 #13: was an empty placeholder. Shim storage, import save fresh.
+  globalThis.localStorage = globalThis.localStorage || { _m: new Map(),
+    getItem(k) { return this._m.get(k) ?? null; },
+    setItem(k, v) { this._m.set(k, String(v)); },
+    removeItem(k) { this._m.delete(k); } };
+  const sv = await import('../js/systems/save.js');
+  const d = sv.defaultProgress();
+  assert.equal(d.region, 'frostfall'); assert.equal(d.spawn, 170);
+  assert.ok(d.extras && Array.isArray(d.extras.achievements));
+  const round = sv.validateSave(JSON.stringify({ ver: 3, progress: d }));
+  assert.equal(round.ver, 3);
+  assert.deepEqual(round.progress.weaponsOwned, ['longsword']);
+  assert.equal(sv.validateSave(null), null);
+  assert.equal(sv.validateSave('[1,2]'), null);
+  assert.equal(sv.validateSave(42), null);
+});
 // save.js touches state/storage (browser globals) — test validate via shim
 globalThis.localStorage = { _m: new Map(),
   getItem(k) { return this._m.get(k) ?? null; },
@@ -437,6 +454,175 @@ t('v7.1 NPC morality reactions + returning NPC memory', () => {
   }
   assert.ok(narr.NPC_APPEARANCES.pilgrim.length >= 3);
   assert.ok(narr.NPC_APPEARANCES.wounded_knight.length >= 2);
+});
+
+
+// ---------------- audit4 slice C (engineering/a11y) ----------------
+const extras = await import('../js/systems/extras.js');
+const stateMod = await import('../js/core/state.js');
+
+await ta('audit4#16 spawn/echo clamped to real region width (map pinned)', async () => {
+  for (const id of regions.REGION_ORDER) {
+    const r = await regions.loadRegion(id);
+    assert.equal(save.REGION_WIDTHS[id], r.width, id + ' width drift');
+  }
+  const p = save.validateProgress({ region: 'crimson', spawnRegion: 'crimson',
+    spawn: 99999, echo: { region: 'abyss', x: 99999, souls: 50 } });
+  assert.equal(p.spawn, 4600 - 24);
+  assert.equal(p.echo.x, 6000 - 24);
+  assert.equal(save.validateProgress({ spawn: -500 }).spawn, 24);
+  assert.equal(save.validateProgress({ spawn: 'x' }).spawn, 170);
+  const mig = save.validateSave(JSON.stringify({ ver: 2, spawn: 99999 }));
+  assert.equal(mig.progress.spawn, 4800 - 24);
+});
+
+t('audit4 save fuzz: garbage never throws, always sane progress or null', () => {
+  const garbage = [null, undefined, 0, '', 'null', '{}', '{"ver":3}',
+    '{"ver":3,"progress":null}', '{"ver":"3","progress":{}}', [],
+    { ver: 3, progress: { spawn: NaN, souls: Infinity, mor: 'x',
+      weaponsOwned: 'daggers', relics: [null, 42, {}], skills: [{}],
+      items: [], attrs: 'x', quests: [1], extras: 'junk',
+      decisions: [null, { id: 7 }], echo: { region: 'nope', souls: -1 } } },
+    { ver: 3, progress: { region: ['abyss'], spawnRegion: {},
+      discovered: 'abyss', shrinesLit: [42], bossesDead: null } }];
+  for (const g of garbage) {
+    const v = save.validateSave(typeof g === 'string' || g == null ? g
+      : JSON.stringify(g));
+    if (v !== null) {
+      assert.equal(v.ver, 3);
+      assert.ok(save.REGION_WIDTHS[v.progress.spawnRegion]);
+      assert.ok(v.progress.spawn >= 24 &&
+        v.progress.spawn <= save.REGION_WIDTHS[v.progress.spawnRegion] - 24);
+      assert.ok(Number.isFinite(v.progress.souls) && v.progress.souls >= 0);
+      assert.ok(v.progress.weaponsOwned.length >= 1);
+      assert.ok(v.progress.extras && typeof v.progress.extras === 'object');
+    }
+  }
+  // deterministic pseudo-random fuzz over progress fields
+  const rnd = extras.mulberry32(1234);
+  const junk = () => [null, NaN, Infinity, -1e9, 'x', [], {}, true,
+    rnd() * 1e6 - 5e5][Math.floor(rnd() * 9)];
+  for (let i = 0; i < 200; i++) {
+    const raw = {};
+    for (const k of Object.keys(save.defaultProgress())) raw[k] = junk();
+    const p = save.validateProgress(raw); // must not throw
+    assert.ok(p.spawn >= 24 && p.spawn <= 6000 - 24);
+    assert.ok(p.mor >= -100 && p.mor <= 100 && p.hp >= 1 && p.hp <= 400);
+    assert.ok(Array.isArray(p.weaponsOwned) && p.weaponsOwned.length >= 1);
+  }
+});
+
+await ta('audit4#9 gamepad disconnect resets only pad inputs + deadzone', async () => {
+  const input = await import('../js/input.js');
+  const { G } = stateMod;
+  assert.equal(input.applyDeadzone(0.1, 0.22), 0);
+  assert.equal(input.applyDeadzone(1, 0.22), 1);
+  assert.ok(Math.abs(input.applyDeadzone(0.61, 0.22) - 0.5) < 1e-9);
+  assert.equal(input.applyDeadzone(-0.1, 0.22), 0);
+  G.touchK = { attack: true, roll: true }; G.keys = { j: true };
+  G.stickX = 1; G.stickY = 0.5;
+  input.resetPadInputs();
+  assert.equal(G.touchK.attack, false); assert.equal(G.touchK.roll, false);
+  assert.equal(G.keys.j, true, 'keyboard untouched by pad disconnect');
+  assert.equal(G.stickX, 0); assert.equal(G.stickY, 0);
+  G.keys = {}; G.touchK = {};
+  // deadzone setting storage: default + clamp via settings shape
+  assert.ok(G.S.deadzone >= 5 && G.S.deadzone <= 50);
+  assert.equal(input.padDeadzone(), G.S.deadzone / 100);
+});
+
+t('audit4#18 debug gate: ?debug=1 or localhost only', () => {
+  const d = stateMod.detectDebug;
+  assert.equal(d('?debug=1', 'mrtinmlr.github.io'), true);
+  assert.equal(d('', 'localhost'), true);
+  assert.equal(d('?demo=1', '127.0.0.1'), true);
+  assert.equal(d('?demo=1&souls=999', 'mrtinmlr.github.io'), false);
+  assert.equal(d('?debug=0', 'example.com'), false);
+  assert.equal(d('', ''), false);
+});
+
+t('audit4#15 loading stages: pct only from completed real steps', () => {
+  const st = stateMod.createLoadStages(['Fonts', 'Region', 'Frame']);
+  assert.equal(st.pct, 0);
+  assert.deepEqual(st.begin(0), { label: 'Fonts', pct: 0, stage: 1, total: 3 });
+  assert.equal(st.done().pct, 33);
+  assert.equal(st.begin(1).pct, 33);
+  st.done(); assert.equal(st.pct, 67);
+  st.done(); assert.equal(st.pct, 100);
+  assert.equal(st.done().pct, 100, 'never over 100');
+});
+
+t('audit4 frame pacing metrics helper', () => {
+  const fp = stateMod.createFramePacing(10, 25);
+  assert.equal(fp.stats().n, 0);
+  for (let i = 0; i < 9; i++) fp.push(16.7);
+  fp.push(50); // one long frame
+  const s = fp.stats();
+  assert.equal(s.n, 10); assert.equal(s.longFrames, 1);
+  assert.equal(s.maxMs, 50); assert.ok(s.p95Ms >= 16.7);
+  assert.ok(s.fps > 40 && s.fps < 60);
+  fp.push(NaN); fp.push(-5); assert.equal(fp.size, 10, 'junk ignored');
+  fp.reset(); assert.equal(fp.stats().n, 0);
+});
+
+t('audit4 challenge/daily integration through save round-trip', () => {
+  const pr = save.defaultProgress();
+  const started = extras.challengeStart('no_flask_region',
+    { region: 'cathedral', mods: ['fog', 'bogus'], daily: '2026-12-30',
+      playTime: 100, baseline: { kills: 5, deaths: 1, damageTaken: 40,
+        flasksUsed: 2 } });
+  assert.equal(started.ok, true);
+  pr.extras.challengeMods = started.challengeMods;
+  const round = save.validateProgress(JSON.parse(JSON.stringify(pr)));
+  assert.equal(round.extras.challengeMods.challenge, 'no_flask_region');
+  assert.deepEqual(round.extras.challengeMods.mods, ['fog']);
+  assert.equal(round.extras.challengeMods.region, 'cathedral');
+  const clean = extras.evaluateChallengeRun(round.extras.challengeMods,
+    { kills: 9, deaths: 1, damageTaken: 90, flasksUsed: 2, playTime: 300 });
+  assert.equal(clean.ok, true, 'no flask since baseline');
+  const dirty = extras.evaluateChallengeRun(round.extras.challengeMods,
+    { kills: 9, deaths: 1, damageTaken: 90, flasksUsed: 3, playTime: 300 });
+  assert.equal(dirty.ok, false); assert.deepEqual(dirty.failed, ['flasksUsed']);
+  // daily: deterministic per UTC date, modifiers real, best only improves
+  const d1 = extras.dailyChallenge(new Date('2026-12-30T12:00:00Z'));
+  const d2 = extras.dailyChallenge(new Date('2026-12-30T23:59:00Z'));
+  assert.deepEqual(d1, d2);
+  assert.ok(extras.CHALLENGE_BY_ID[d1.challenge]);
+  assert.ok(regions.REGION_ORDER.includes(d1.region));
+  for (const m of d1.modifiers) assert.ok(extras.DAILY_MODIFIERS[m], m);
+  let best = extras.recordDailyBest({}, d1.date, 240);
+  assert.equal(best.improved, true);
+  best = extras.recordDailyBest(best.dailyBest, d1.date, 300);
+  assert.equal(best.improved, false);
+  assert.equal(best.dailyBest[d1.date], 240);
+});
+
+t('audit4 arena state: 10 waves to champion, survives save validation', () => {
+  let arena = extras.arenaStart(50);
+  assert.deepEqual(extras.arenaWave(1), ['husk', 'husk']);
+  assert.deepEqual(extras.arenaWave(10), ['boss']);
+  let souls = 0;
+  for (let w = 1; w <= 10; w++) {
+    const r = extras.arenaWaveCleared(arena, 50 + w * 30);
+    assert.equal(r.clearedWave, w);
+    souls += r.reward.souls;
+    arena = r.arena;
+    if (w < 10) { assert.equal(r.done, false);
+      assert.equal(arena.active, true); assert.equal(arena.wave, w + 1); }
+    else { assert.equal(r.done, true); assert.equal(arena.active, false);
+      assert.equal(r.nextWave, null); }
+  }
+  assert.equal(souls, 5500);
+  const pr = save.defaultProgress();
+  pr.extras.arena = { active: true, wave: 7, startedPlayTime: 50,
+    ghost: [{ t: 1, x: 100, y: 276 }], ghostBest: [] };
+  pr.extras.arenaBestWave = 6;
+  const round = save.validateProgress(JSON.parse(JSON.stringify(pr)));
+  assert.equal(round.extras.arena.active, true, 'arena resume state kept');
+  assert.equal(round.extras.arena.wave, 7);
+  assert.equal(round.extras.arenaBestWave, 6);
+  const aborted = extras.arenaAbort(round.extras.arena);
+  assert.equal(aborted.active, false); assert.equal(aborted.wave, 0);
 });
 
 console.log(`\n${pass} tests passed${process.exitCode ? ' (with failures)' : ''}`);

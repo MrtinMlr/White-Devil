@@ -1,9 +1,12 @@
 # White Devil v7 — wiring `js/systems/extras.js` (slice C, AUDIT3 ideas 26–105)
 
-`extras.js` is pure logic + data (no DOM, no game state). Nothing in the game
-imports it yet; this file is the exact integrator recipe. Every function is
-covered by `node tests/extras.test.mjs` (28 tests). Do the steps in order;
-each is independently shippable.
+`extras.js` is pure logic + data (no DOM, no game state). **Status
+(2026-12-30, v7.2 slice C): wiring DONE in v7/v7.1** — save, HUD, menu
+panels, arena/challenges/daily, boss replay and speedrun all import it;
+this file is kept as the historical integrator recipe. Coverage:
+`node tests/extras.test.mjs` (33 tests) + challenge/daily/arena integration
+through save round-trips in `tests/run.mjs` (39 tests). CI runs both suites
+(`.github/workflows/test.yml`).
 
 > Parallel-work note (2026-12-30): `js/systems/difficulty.js`, `quests.js`,
 > `registry.js` appeared while this slice was written, and progression/
@@ -146,10 +149,8 @@ At last gate, before `endingFor(...)`: if
 
 ## 7. Tests / CI
 
-Add `node tests/extras.test.mjs` next to `node tests/run.mjs` in CI.
-Note: at wiring time `tests/run.mjs` had 1 pre-existing failure from
-parallel save changes (`bossesDead` no longer contains legacy `'gate'`
-after v2 migration) — fix test or migration there, not in extras.
+Done (audit4 #12): CI runs `node tests/run.mjs` **and**
+`node tests/extras.test.mjs`, then `node --check` on every `js/**/*.js`.
 
 ## Deferred (honest, not in extras.js)
 

@@ -1,4 +1,4 @@
-import { G, P } from './core/state.js';
+import { G, P, DEBUG } from './core/state.js';
 import { $, clamp } from './core/utils.js';
 import { audio } from './audio.js';
 import { toggleFS } from './core/viewport.js';
@@ -29,7 +29,7 @@ export function initInput() {
     if (G.ui.captureKey) { G.ui.captureKey(k); return; }
     if (!G.keys[k]) G.pressed[k] = true; G.keys[k] = true;
     if (k === 'f' && G.state !== 'menu') toggleFS();
-    if (k === '`') G.debug = !G.debug;
+    if (k === '`' && DEBUG) G.debug = !G.debug; // audit4 #18
     if (k === 'escape') { if (G.state === 'play') G.ui.pause?.();
       else if (G.state === 'pause' || G.ui.panelOpen) G.ui.resume?.(); }
     if (G.state === 'play') { if (actPressed('map')) G.ui.openPanel?.('map');
@@ -39,6 +39,7 @@ export function initInput() {
   });
   addEventListener('keyup', e => G.keys[e.key.toLowerCase()] = false);
   addEventListener('blur', releaseAll);
+  addEventListener('gamepaddisconnected', resetPadInputs); // audit4 #9
   document.addEventListener('visibilitychange', () => { // audit2 #21
     if (document.hidden) { releaseAll(); if (G.state === 'play') G.ui.pause?.(); } });
   document.querySelectorAll('.tbtn').forEach(b => { const k = b.dataset.k;
@@ -74,24 +75,45 @@ export function initInput() {
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
     el.addEventListener('lostpointercapture', end); })();
 }
+// Deadzone (audit4 a11y): G.S.deadzone is a persisted % (5..50, state.js);
+// rescale so full deflection still reaches 1 past the dead zone.
+export const applyDeadzone = (v, dz) => {
+  const d = Math.min(0.9, Math.max(0, +dz || 0)), a = Math.abs(+v || 0);
+  return a <= d ? 0 : Math.sign(v) * Math.min(1, (a - d) / (1 - d));
+};
+export const padDeadzone = () => (G.S.deadzone ?? 22) / 100;
 // Gamepad (audit2 #22): polled each latch, mapped onto the same actions.
 const PAD = { jump: 0, roll: 1, attack: 2, heal: 3, block: 4, interact: 5,
   dash: 6, skill: 7, map: 8, pause: 9, stance: 11 }; // RT skill, R3 stance
-let padPrev = {};
+let padPrev = {}, padIndex = null, padAxis = false;
+// Audit4 #9: disconnect must release ONLY pad-owned inputs. Keyboard keys
+// (G.keys) and touch pointers on the same action stay held; a touch stick
+// keeps owning stickX/Y. Before this, unplugging mid-hold left touchK and
+// stickX stuck forever because pollPad early-returned with no gamepad.
+export function resetPadInputs() {
+  for (const a of Object.keys(PAD))
+    if (!(pointerSets.get(a)?.size > 0)) G.touchK[a] = false;
+  padPrev = {}; padIndex = null;
+  if (!stickId) { G.stickX = 0; G.stickY = 0; } // touch stick keeps its axis
+  padAxis = false;
+}
 function pollPad() { let gp = null;
   try { gp = [...navigator.getGamepads()].find(Boolean); } catch (e) {}
-  if (!gp) return;
-  const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
-  if (Math.abs(ax) > 0.22) G.stickX = ax; else if (!stickId) G.stickX = 0;
-  if (Math.abs(ay) > 0.3) G.stickY = ay; else if (!stickId) G.stickY = 0;
+  if (!gp) { if (padIndex !== null) resetPadInputs(); return; }
+  if (padIndex !== null && gp.index !== padIndex) resetPadInputs();
+  padIndex = gp.index;
+  const dz = padDeadzone();
+  const ax = applyDeadzone(gp.axes[0] || 0, dz);
+  const ay = applyDeadzone(gp.axes[1] || 0, Math.max(dz, 0.3));
+  const dpad = (gp.buttons[15]?.pressed ? 1 : 0) - (gp.buttons[14]?.pressed ? 1 : 0);
+  if (!stickId) { // touch stick owns the axis while a finger is down
+    G.stickX = dpad || ax; G.stickY = ay; padAxis = true; }
   for (const [a, i] of Object.entries(PAD)) {
     const down = !!(gp.buttons[i] && gp.buttons[i].pressed);
     if (down && !padPrev[a]) { if (a === 'pause') { G.state === 'play' ? G.ui.pause?.() : G.ui.resume?.(); }
       else if (a === 'map') G.ui.openPanel?.('map'); else G.pressed[a] = true; }
     if (a !== 'pause' && a !== 'map') G.touchK[a] = down || pointerSets.get(a)?.size > 0;
     padPrev[a] = down; }
-  const dpad = (gp.buttons[15]?.pressed ? 1 : 0) - (gp.buttons[14]?.pressed ? 1 : 0);
-  if (dpad) G.stickX = dpad;
 }
 export const actHeld = a => keysFor(a).some(k => G.keys[k]) || !!G.touchK[a];
 export const actPressed = a => keysFor(a).some(k => G.pressed[k]) || !!G.pressed[a];

@@ -11,6 +11,8 @@ import { discoverCodexFor } from '../systems/narrative.js';
 import { ENEMY_RESISTANCES, ENEMY_LOOT, gateState, ITEMS, RELICS }
   from '../systems/progression.js';
 import { handleQuestEvent, pollQuests } from '../systems/quests.js';
+import { bossReplayRecord, BOSS_REPLAY_MODS } from '../systems/extras.js';
+import { challengeEvent } from '../systems/live.js';
 // Region manager (v6): regions lazy-load via dynamic import() so the initial
 // download stays light; next region downloads when the current story ends.
 // plats: [x,y,w,h,solid] — ground solid (sides/ceiling), ledges one-way.
@@ -95,30 +97,45 @@ export function showNotice(title, sub = '', accent = '#e8c877', dur = 3.2) {
 // Challenge modifiers: object {noHeal,noHit,weaponLock,timer} or string list
 // ['no-heal','no-hit','weapon-lock:greatsword','timer:90'] (menu-friendly).
 export function normalizeChallengeMods(mods) {
-  const out = { noHeal: false, noHit: false, weaponLock: null, timer: 0 };
+  const out = { noHeal: false, noHit: false, enraged: false, ngPlus: false,
+    weaponLock: null, timer: 0 };
   if (Array.isArray(mods)) for (const m of mods) {
     const [k, v] = String(m).split(':');
-    if (k === 'no-heal') out.noHeal = true;
-    else if (k === 'no-hit') out.noHit = true;
+    if (k === 'no-heal' || k === 'no_flask') out.noHeal = true;
+    else if (k === 'no-hit' || k === 'no_hit') out.noHit = true;
+    else if (k === 'fists') out.weaponLock = 'none'; // real unarmed weapon
+    else if (k === 'enraged') out.enraged = true;
+    else if (k === 'ng_plus') out.ngPlus = true;
     else if (k === 'weapon-lock') out.weaponLock = v || true;
     else if (k === 'timer') out.timer = Math.max(0, +v || 0);
   } else if (mods && typeof mods === 'object') {
-    out.noHeal = !!(mods.noHeal ?? mods['no-heal']);
-    out.noHit = !!(mods.noHit ?? mods['no-hit']);
-    out.weaponLock = mods.weaponLock ?? mods['weapon-lock'] ?? null;
+    out.noHeal = !!(mods.noHeal ?? mods['no-heal'] ?? mods.no_flask);
+    out.noHit = !!(mods.noHit ?? mods['no-hit'] ?? mods.no_hit);
+    out.enraged = !!mods.enraged;
+    out.ngPlus = !!(mods.ngPlus ?? mods.ng_plus);
+    out.weaponLock = mods.weaponLock ?? mods['weapon-lock'] ??
+      (mods.fists ? 'none' : null);
     out.timer = Math.max(0, +mods.timer || 0);
   }
   return out;
 }
-export const challengeModCount = m =>
-  (m.noHeal ? 1 : 0) + (m.noHit ? 1 : 0) +
+export const replayModIds = mods => Array.isArray(mods)
+  ? [...new Set(mods.filter(id => BOSS_REPLAY_MODS[id]))]
+  : Object.keys(BOSS_REPLAY_MODS).filter(id => mods?.[id]);
+export const challengeModCount = m => !m ? 0 :
+  (m.noHeal ? 1 : 0) + (m.noHit ? 1 : 0) + (m.enraged ? 1 : 0) +
+  (m.ngPlus ? 1 : 0) +
   (m.weaponLock ? 1 : 0) + (m.timer > 0 ? 1 : 0);
 export function challengeModLabels(m) {
   const L = [];
   if (m.noHeal) L.push(fa() ? 'بدون درمان' : 'NO HEAL');
   if (m.noHit) L.push(fa() ? 'بدون آسیب' : 'NO HIT');
-  if (m.weaponLock) L.push((fa() ? 'قفل سلاح' : 'WEAPON LOCK') +
-    (typeof m.weaponLock === 'string' ? ' · ' + m.weaponLock : ''));
+  if (m.enraged) L.push(fa() ? 'خشمگین' : 'ENRAGED');
+  if (m.ngPlus) L.push('NG+');
+  if (m.weaponLock) L.push(m.weaponLock === 'none'
+    ? (fa() ? 'مشت خالی' : 'BARE FISTS')
+    : (fa() ? 'قفل سلاح' : 'WEAPON LOCK') +
+      (typeof m.weaponLock === 'string' ? ' · ' + m.weaponLock : ''));
   if (m.timer > 0) L.push((fa() ? 'زمان' : 'TIMER') + ' ' + m.timer + 's');
   return L;
 }
@@ -267,7 +284,10 @@ export function applyRegion(data) {
   const isReplay = !!(bossId && replay && replay.bossId === bossId);
   if (bossId && (!G.bossDead || isReplay)) {
     const bx = data.boss?.x || (data.gate.x - 320);
-    const hp = Math.round((data.boss?.hp || bdef.hp || 360) * scalingFor(G.S, G.progress).bossHpMul);
+    const replayHpMul = isReplay && normalizeChallengeMods(
+      replay.worldMods || replay.mods).ngPlus ? 1.4 : 1;
+    const hp = Math.round((data.boss?.hp || bdef.hp || 360) *
+      scalingFor(G.S, G.progress).bossHpMul * replayHpMul);
     G.boss = { type: 'boss', id: bossId, name: data.boss?.name || bdef.name || null, x: bx,
       y: GY - 58, vx: 0, vy: 0, hp, maxhp: hp, poise: data.boss?.poise || bdef.poise || 12,
       maxPoise: data.boss?.poise || bdef.poise || 12, dir: -1, t: 0, state: 'sleep', st: 0,
@@ -297,6 +317,13 @@ export function applyRegion(data) {
   return data;
 }
 export async function loadRegion(id, spawnX, opts = {}) {
+  // audit4 #1: gate-exit crossing = region_completed objective event.
+  // Guarded by exit target + player actually at the exit, so fast-travel /
+  // shrine rest / boss-replay travel never fake a completion.
+  const prev = G.regionData;
+  if (prev?.exit && prev.exit.to === id && P.x > prev.exit.x - 140 &&
+      !P.dead)
+    challengeEvent({ type: 'region_completed', region: prev.id, to: id });
   G.loading = true; G.ui.showLoading?.(id);
   try {
     const { loadRegion: lazy } = await import('./regions/index.js');
@@ -503,10 +530,28 @@ function useBacktrack(b) {
 function settleBossDown(e) {
   e._settled = true;
   const ex = extrasState(), ch = e.challenge;
+  if (e.arenaBoss) { saveProgress(); return; } // arena pays its own wave
   if (e.replay) {
-    ex.bossReplayWins[e.id] = (ex.bossReplayWins[e.id] || 0) + 1;
-    ex.counters.bossReplayWins = (ex.counters.bossReplayWins || 0) + 1;
-    if (ex.bossReplay?.bossId === e.id) ex.bossReplay = null;
+    // Single authoritative replay settlement (audit4 #8): best time,
+    // wins, anti-farm diminishing reward. Menu only observes — it must
+    // not pay again. Persisted startedPlayTime survives reload, so the
+    // recorded time/reward are restored, not lost or doubled.
+    const br = ex.bossReplay || {};
+    const secs = Math.max(1, (G.playTime || 0) -
+      Math.min(br.startedPlayTime || 0, G.playTime || 0));
+    const r = bossReplayRecord(br, e.id, secs, br.mods || br.lastMods || []);
+    if (r.ok) {
+      ex.bossReplay = { ...r.bossReplay, bossId: null, region: null,
+        mods: [], worldMods: null, startedPlayTime: 0,
+        prevWeapon: null };
+      P.souls += r.reward.souls;
+      ex.bossReplayWins[e.id] = (ex.bossReplayWins[e.id] || 0) + 1;
+      ex.counters.bossReplayWins = (ex.counters.bossReplayWins || 0) + 1;
+      G.floaters.push({ x: P.x, y: P.y - 44,
+        txt: '+' + r.reward.souls, t: 0, col: '#ffe9a8' });
+      if (br.prevWeapon && G.progress?.weapon === 'none')
+        G.progress.weapon = br.prevWeapon;
+    } else if (ex.bossReplay?.bossId === e.id) ex.bossReplay.bossId = null;
   }
   if (ch && challengeModCount(ch.mods) > 0) {
     if (ch.failed) {
@@ -557,10 +602,20 @@ export async function startBossReplay(bossId, mods) {
   if (!(G.progress?.bossesDead || []).includes(bossId))
     return { ok: false, reason: 'not-defeated' };
   const ex = extrasState();
-  const norm = normalizeChallengeMods(mods ?? ex.challengeMods);
-  ex.challengeMods = norm;
-  ex.bossReplay = { bossId, region: def.region, mods: norm,
-    startedAt: Date.now() };
+  const ids = replayModIds(mods);
+  const norm = normalizeChallengeMods(mods ?? []);
+  const prev = ex.bossReplay || {};
+  ex.bossReplay = { ...prev, bossId, region: def.region, mods: ids,
+    worldMods: norm, startedPlayTime: G.playTime || 0,
+    prevWeapon: norm.weaponLock === 'none'
+      ? (G.progress.weapon === 'none' ? prev.prevWeapon || null
+        : G.progress.weapon) : null,
+    attempts: { ...(prev.attempts || {}),
+      [bossId]: (prev.attempts?.[bossId] || 0) + 1 },
+    lastMods: ids };
+  // Never clobber an active challenge/daily: replay mods live in
+  // bossReplay.worldMods and boss.js reads them from there.
+  if (norm.weaponLock === 'none') G.progress.weapon = 'none';
   saveProgress();
   G.state = 'play';
   await loadRegion(def.region, def.home - 460, { noCinematic: true });
@@ -574,11 +629,16 @@ export async function startBossReplay(bossId, mods) {
 }
 export function cancelBossReplay() {
   const ex = extrasState(); const was = ex.bossReplay;
-  ex.bossReplay = null; saveProgress();
+  if (was?.prevWeapon && G.progress?.weapon === 'none')
+    G.progress.weapon = was.prevWeapon;
+  ex.bossReplay = { ...(was || {}), bossId: null, region: null, mods: [],
+    worldMods: null, startedPlayTime: 0, prevWeapon: null };
+  if (G.boss?.replay) G.boss = null; // clean cancel, no ghost rematch
+  saveProgress();
   return { ok: true, cancelled: was?.bossId || null };
 }
 G.bossReplayApi = { startBossReplay, cancelBossReplay, bossReplayList };
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || new URLSearchParams(location.search).has('debug'))) {
   window.WD_BOSS_REPLAY = startBossReplay;
   window.WD_START_BOSS_REPLAY = startBossReplay;
   window.WD_CANCEL_BOSS_REPLAY = cancelBossReplay;

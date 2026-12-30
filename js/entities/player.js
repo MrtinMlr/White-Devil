@@ -12,13 +12,13 @@ import { shiftMorality,endingKey,MORALITY,moralityForm,recordDecision } from '..
 import { WEAPONS,computeStats,STATUS_DEFS,ENEMY_LOOT,ITEMS,damageAfterResistance,
  weaponStateOf,startShadowDash,tickShadowDash,makeProjectile } from '../systems/progression.js';
 import { WEAPON_SKILLS,weaponSkillUse,masteryLevel,socketEffects,setEffects,
- masteryEffects,stanceEffects,rollDrops,DAILY_MODIFIERS } from '../systems/extras.js';
+ masteryEffects,stanceEffects,rollDrops,dailyModifierEffects } from '../systems/extras.js';
 import { resolveBossDamage,finisherAvailable,executeFinisher } from './boss.js';
 import { BOSS_SOUL_ITEM,BOSS_ABILITY } from '../systems/registry.js';
 import { discoverCodexFor } from '../systems/narrative.js';
 import { scalingFor } from '../systems/difficulty.js';
 import { questEvent,combatHit,combatKill,combatParry,combatHurt,extras,
- recordPlayerDeath,checkAchievements } from '../systems/live.js';
+ recordPlayerDeath,checkAchievements,flaskUsed,challengeEvent } from '../systems/live.js';
 import { audioEvent } from '../audio.js';
 // Frame-rate independent exponential approach: fast start, soft settle.
 // Linear approach() felt stiff (instant start/stop); this curves both ends.
@@ -36,9 +36,19 @@ export function stats(){const pr=G.progress||{};
    masteryEffects(pr.weapon||'longsword',
      masteryLevel(ex.mastery?.[pr.weapon||'longsword']||0)),
    stanceEffects(ex.stance||'balanced',P.mor)]})}
-// Daily challenge modifiers (extras.challengeMods.mods) — numeric effects.
-export function dailyMul(key){const mods=G.progress?.extras?.challengeMods?.mods||[];
- let m=1;for(const id of mods)m*=DAILY_MODIFIERS[id]?.[key]||1;return m}
+// Daily challenge modifiers (extras.challengeMods.mods) — ALL wired
+// (audit4 #4): souls/damage/playerDamageTaken (glass_skin, fog, rich),
+// enemyDamageMul (blood_moon, in hurtPlayer), staminaRegenMul
+// (frostbite), flaskDelta+focusGainMul (silent_bells: shrine refill here,
+// focus in live.js), rollCostMul+counterMul (heavy_air), sightMul+fog
+// (fog: enemies.js perception + G.dailyMods flag for render.js fog visual).
+export function dailyEffects(){return dailyModifierEffects(
+ G.progress?.extras?.challengeMods?.mods||[])}
+export function dailyMul(key){const fx=dailyEffects();
+ return Number.isFinite(fx[key])?fx[key]:1}
+export function publishDailyState(){const fx=dailyEffects();
+ G.dailyMods={fog:fx.fog,sightMul:fx.sightMul,mods:
+  [...(G.progress?.extras?.challengeMods?.mods||[])]};return G.dailyMods}
 export function applyStats(){const st=stats();const hpRatio=P.hp/P.maxhp;
  P.maxhp=st.maxHp;P.hp=Math.max(1,Math.round(P.maxhp*hpRatio));
  P.maxSt=st.maxStamina;P.maxFlasks=st.flaskCount;return st}
@@ -77,6 +87,9 @@ export function skillReady(){const w=G.progress?.weapon||'longsword';
 export function tryWeaponSkill(){P.skillBuf=0;
  if(P.dead||!G.progress)return false;
  const w=G.progress.weapon||'longsword',ex=extras();
+ if(w==='none'||!WEAPON_SKILLS[w]){toast(G.lang==='fa'
+   ?'مشت خالی مهارت سلاح ندارد':'Bare fists have no weapon skill');
+  sfx.clang();return false}
  const r=weaponSkillUse(w,{focus:ex.focus,
   masteryXp:ex.mastery?.[w]?.xp||0,cooldownLeft:P.skillCD||0});
  const sk=WEAPON_SKILLS[w],fa=G.lang==='fa';
@@ -102,6 +115,7 @@ export function tryWeaponSkill(){P.skillBuf=0;
  const hitAt=(e,dmg,poise)=>hitEnemy(e,dmg,poise,
   {elementalDamage:sk.damageType!=='physical'?dmg*0.4:0,
    elementalType:sk.damageType,statusBuildup:sk.statusBuildup,
+   hitX:e.x,hitY:e.y+14,
    weaponSkill:true,unblockable:w==='greatsword'});
  if(w==='daggers'){ // flurry queue: real sequential hits, dash-through
   P._flurry={n:sk.hits||4,t:0,dmg:total/(sk.hits||4),range};
@@ -182,7 +196,8 @@ export function tickStatus(e,dt,isPlayer){if(!e.status)return;
 // Player combat + movement: combo, roll i-frames, parry/block, heal, coyote/buffer.
 export function hurtPlayer(dmg,fall,fromX,opts={}){if(P.dead)return;
  const st=stats();dmg=Math.max(1,Math.round(dmg*(1-st.defense)*
-  scalingFor(G.S,G.progress).playerDamageTakenMul*dailyMul('playerDamageTakenMul')));
+  scalingFor(G.S,G.progress).playerDamageTakenMul*dailyMul('playerDamageTakenMul')*
+  (fall?1:dailyMul('enemyDamageMul')))); // blood_moon: enemies hit harder
  if(opts.status)applyStatus(P,opts.status,(opts.buildup||40)*(1-st.statusResist));
  if(P.ifr>0){if(!fall&&P.rollT!==undefined&&!P._pd){P._pd=true;
    G.hitstop=Math.max(G.hitstop,0.16);P.st=clamp(P.st+18,0,100);
@@ -198,7 +213,7 @@ export function hurtPlayer(dmg,fall,fromX,opts={}){if(P.dead)return;
    sfx.clang();burst(P.x+P.dir*18,P.y+20,8,'#cfd6ff',130,0.4,90,2);
    if(fromX!=null)P.vx=(P.x<fromX?-1:1)*140}
  P.hp-=dmg;P.posture=clamp(P.posture-26,0,100);P.hurt=0.25;P.ifr=0.8;P.healT=0;sfx.hurt();G.hitstop=Math.max(G.hitstop,0.07);
- combatHurt();
+ combatHurt(dmg); // event-fed challenge damage (audit4 #10)
  burst(P.x,P.y+22,14,'#c81e1e',160,0.65);burst(P.x,P.y+22,6,'#7d0f14',110,0.8);
  addShake(0.55);
  if(fromX!=null)P.vx=(P.x<fromX?-1:1)*165;
@@ -249,13 +264,18 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
  if(atk&&atk.elementalDamage)dmg+=damageAfterResistance(atk.elementalDamage,atk.elementalType,e.type);
  let crit=false;if(rnd()<st.critChance){crit=true;dmg=Math.round(dmg*st.critMul)}
  dmg=Math.round(dmg);
- if(e.type==='boss'){const r=resolveBossDamage(e,dmg,{x:P.x+P.dir*34,y:P.y+20});
+ if(e.type==='boss'){ // audit4 #11: real impact coords — projectile stamp
+  // (progression.resolveProjectileHit) or melee/skill atk.hitX/hitY;
+  // player-pos fallback only when a caller truly has no coords.
+  const proj=e._lastProjHit;e._lastProjHit=null;
+  const r=resolveBossDamage(e,dmg,{x:atk?.hitX??proj?.x??(P.x+P.dir*34),
+   y:atk?.hitY??proj?.y??(P.y+20)});
   dmg=r.damage;
   if(r.weakHit)G.floaters.push({x:e.x,y:e.y-30,txt:G.lang==='fa'?'نقطه ضعف!':'WEAK!',t:0,col:'#ffe9a8'});
   if(r.armorBroken)toast(G.lang==='fa'?'زره شکست! E — ضربهٔ نهایی':'Armor broken! E — finisher')}
  combatHit(e.type,P.atkKind||'hit');
  if(atk&&atk.statusBuildup)for(const[k,v]of Object.entries(atk.statusBuildup))applyStatus(e,k,v);
- if(P.counterT>0){dmg=Math.round(dmg*st.counterMul);P.counterT=0;
+ if(P.counterT>0){dmg=Math.round(dmg*st.counterMul*dailyMul('counterMul'));P.counterT=0;
   G.floaters.push({x:e.x,y:e.y-26,txt:I18N[G.lang].counter,t:0,col:'#ffe9a8'})}
  e.hp-=dmg;e.hurt=0.18;
  if(e.state!=='stagger'&&e.hp>0){e.poise=(e.poise??3)-poiseDmg;
@@ -294,8 +314,8 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
   const so=$('souls');so.classList.remove('pop');void so.offsetWidth;so.classList.add('pop');
   G.floaters.push({x:e.x,y:e.y-20,txt:'+'+gain,t:0,col:'#e8c877'});
   if(!G.firstKill){G.firstKill=true;toast(I18N[G.lang].firstBlood)}
-  if(e.type==='boss'){G.bossDead=true;$('bossbar').classList.add('hidden');
-    if(pr&&e.id&&!pr.bossesDead.includes(e.id)){pr.bossesDead.push(e.id);
+  if(e.type==='boss'){if(!e.arenaBoss)G.bossDead=true;$('bossbar').classList.add('hidden');
+    if(pr&&e.id&&!e.arenaBoss&&!pr.bossesDead.includes(e.id)){pr.bossesDead.push(e.id);
       const soulItem=BOSS_SOUL_ITEM[e.id];
       if(soulItem&&ITEMS[soulItem]){pr.items[soulItem]=(pr.items[soulItem]||0)+1;
         toast(ITEMS[soulItem].name[G.lang])}
@@ -303,7 +323,9 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
       if(ab&&!pr.abilities.includes(ab)){pr.abilities.push(ab);
         toast(ab==='holy-seal'?(G.lang==='fa'?'توان تازه: مهر مقدس':'New ability: Holy Seal')
           :(G.lang==='fa'?'توان تازه: گام سایه (V)':'New ability: Shadow Dash (V)'))}}
-    if(e.id)questEvent({type:'boss',boss:e.id});
+    if(e.id&&!e.arenaBoss)questEvent({type:'boss',boss:e.id});
+    if(e.id)challengeEvent({type:'boss_killed',boss:e.id,region:G.region,
+     replay:!!e.replay}); // audit4 #1 objective event
     toast(I18N[G.lang].gate);sfx.shrine();setMusicIntensity(0);addShake(0.7);
     checkAchievements();saveProgress()}
   else shiftMorality(MORALITY.killEnemy)}}
@@ -334,7 +356,8 @@ export function swingHitbox(a){ // blade arc: range + facing + vertical band
   const dx=(e.x-P.x)*P.dir,dy=(e.y+20)-(P.y+22);
   const bossPad=e.type==='boss'?34:e.type==='brute'?16:8;
   if(dx>-14-bossPad&&dx<range+bossPad&&Math.abs(dy)<(P.atkKind==='plunge'?86:62)){
-   P.hitSet.add(e);hitEnemy(e,a.dmg,a.poise||1,a)}})}
+   P.hitSet.add(e);hitEnemy(e,a.dmg,a.poise||1,
+    {...a,hitX:P.x+P.dir*Math.min(range,Math.abs(e.x-P.x)),hitY:P.y+20})}})}
 export function updatePlayer(dt){
  // Pit return (physics teleports hero up to safeX): ignore horizontal
  // input briefly so holding toward the gap cannot re-drop him in a loop.
@@ -352,7 +375,9 @@ export function updatePlayer(dt){
    P.dashBuf=0;sfx.roll();burst(P.x,P.y+24,16,'#a678ff',150,0.45,0,2)}}
  const dashing=tickShadowDash(P,dt);
  P.jbuf=Math.max(0,P.jbuf-dt);
- {const st=stats();P.st=clamp(P.st+(P.onG?st.staminaRegen:st.staminaRegen*0.5)*dt,0,P.maxSt);
+ publishDailyState();
+ {const st=stats();P.st=clamp(P.st+(P.onG?st.staminaRegen:st.staminaRegen*0.5)*
+   dailyMul('staminaRegenMul')*dt,0,P.maxSt); // frostbite
   P.posture=clamp(P.posture+22*dt,0,100);tickStatus(P,dt,true)}
  if(P.dead){P.deadT+=dt;P.vx=damp(P.vx,0,10,dt);collide(P,dt);return}
  const ax=dashing?0:P._pitT>0&&!P.onG?0:moveAxis();
@@ -368,8 +393,9 @@ export function updatePlayer(dt){
  else{
   const atk=P.atkT!==undefined?atkDef():null;
   const inRecovery=atk&&P.atkT>=atk.ant+atk.act;
-  if(P.rollBuf>0&&P.rollCD===0&&(!atk||inRecovery)&&P.st>=stats().rollCost){
-    P.st-=stats().rollCost;P.rollBuf=0;P.atkT=undefined;P.rollT=0;P._pd=false;
+  const rollCost=Math.ceil(stats().rollCost*dailyMul('rollCostMul')); // heavy_air
+  if(P.rollBuf>0&&P.rollCD===0&&(!atk||inRecovery)&&P.st>=rollCost){
+    P.st-=rollCost;P.rollBuf=0;P.atkT=undefined;P.rollT=0;P._pd=false;
     if(Math.abs(ax)>0.08)P.dir=Math.sign(ax);
     P.ifr=Math.max(P.ifr,0.26);sfx.roll();
     burst(P.x,P.y+40,9,'#aebfd6',90,0.45,90)}
@@ -403,7 +429,7 @@ export function updatePlayer(dt){
      else if(downHeld()&&P.st>=24)startAttack(2,'heavy');
      else startAttack(P.comboT>0?(P.combo+1)%3:0)}
    else if(P.healBuf>0&&P.onG){P.healBuf=0;
-     if(P.flasks>0&&P.hp<P.maxhp){P.flasks--;P.healT=0.75;sfx.heal()}
+     if(P.flasks>0&&P.hp<P.maxhp){P.flasks--;P.healT=0.75;sfx.heal();flaskUsed()}
      else if(P.flasks<=0)toast(I18N[G.lang].noFlask)}
    else if(Math.abs(ax)>0.08){
      const turning=Math.sign(ax)!==Math.sign(P.vx)&&Math.abs(P.vx)>30;
@@ -437,7 +463,8 @@ export function updatePlayer(dt){
     burst(P.x-P.dir*8,P.y+41,2,'#d7e2f0',40,0.3,90)}}
  shrines.forEach(s=>{if(Math.abs(P.x-s.x)<34&&P.onG){
   if(!s.lit||P.spawn!==s.x){s.lit=true;P.spawn=s.x;P.spawnRegion=G.region;
-   if(G.progress&&!G.progress.shrinesLit.includes(s.id))G.progress.shrinesLit.push(s.id);P.hp=P.maxhp;P.flasks=P.maxFlasks;
+   if(G.progress&&!G.progress.shrinesLit.includes(s.id))G.progress.shrinesLit.push(s.id);P.hp=P.maxhp;
+   P.flasks=Math.max(1,P.maxFlasks+dailyEffects().flaskDelta); // silent_bells
    toast(I18N[G.lang].shrine);sfx.shrine();
    questEvent({type:'shrine',region:G.region});checkAchievements();saveProgress();
    burst(s.x,GY-60,26,'#f2d38a',115,1.1,-60,2)}}});

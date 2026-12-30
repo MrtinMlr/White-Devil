@@ -18,22 +18,22 @@ import { WEAPONS, RELICS, SKILLS, SKILL_BY_ID, ITEMS, canUnlock, equipRelic,
 import { NPCS, QUESTS, ENDINGS, FACTIONS, visibleCodex,
   codexCompletion, npcGreeting } from '../systems/narrative.js';
 import { startQuest, claimQuest, questStatus, visibleQuests,
-  discoverSecretQuests } from '../systems/quests.js';
+  discoverSecretQuests, questObjectiveHud } from '../systems/quests.js';
 import { REGION_NPC_MAP } from '../systems/registry.js';
 import { fastTravelTarget } from '../world/level.js';
 import { validateExtras, ACHIEVEMENTS, BOSS_SOUL_CHOICES, bossSoulChoice,
   secretEndingCheck, SECRET_ENDING, completionBreakdown, deathStatsSummary,
   merchantStock, GEMS, socketGem, unsocketGem, socketSummary, RELIC_SETS,
   setProgress, formatEffects, RECIPES, canCraft, craft, respec, respecCost,
-  CHALLENGES, CHALLENGE_BY_ID, challengeStart, evaluateChallengeRun,
+  CHALLENGES, CHALLENGE_BY_ID, challengeStart,
   ARENA_WAVES, arenaWave, arenaReward, arenaStart, arenaWaveCleared,
-  arenaAbort, dailyChallenge, DAILY_MODIFIERS, recordDailyBest,
-  BOSS_IDS, BOSS_DEFS, BOSS_REPLAY_MODS, bossReplayRecord, formatTime,
+  arenaAbort, arenaAdvance, dailyChallenge, DAILY_MODIFIERS,
+  BOSS_IDS, BOSS_DEFS, BOSS_REPLAY_MODS, formatTime,
   speedrunStart, speedrunSplit, speedrunFinish, speedrunElapsed,
   recordGhostSample, pruneGhost, regionDropTable, resolveStance, STANCES }
   from '../systems/extras.js';
 import { extras, questEvent, checkAchievements,
-  recordEchoOutcome } from '../systems/live.js';
+  recordEchoOutcome, challengeEvent } from '../systems/live.js';
 import { applyStats, stats } from '../entities/player.js';
 import { releaseAll } from '../input.js';
 import { store } from '../core/storage.js';
@@ -195,8 +195,8 @@ function costTxt(cost, items) {
 // splits, ghost recording. One 200ms ticker (menu-owned) so loop.js and
 // level.js need no hooks: it samples G/P state the game already keeps.
 let wdTicker = null, arenaEnemies = [], arenaRegion = null,
-  lastRegionSeen = null, lastHpSeen = null, lastFlasksSeen = null,
-  ghostTick = 0, replayWatch = null;
+  lastRegionSeen = null, ghostTick = 0, replayWatch = null,
+  arenaSpawning = false;
 const selectedReplayMods = new Set();
 function grantReward(reward) {
   const pr = G.progress; if (!pr || !reward) return;
@@ -217,21 +217,41 @@ function discoverSecretsToast() {
       (q?.title[L()] || id)); sfx.shrine();
   }
 }
-function spawnArenaWave(wave) {
-  const types = arenaWave(wave);
-  arenaEnemies = [];
-  types.forEach((type, i) => {
-    if (type === 'boss') { // wave 10: boss rematch via replay hook if the
-      // world slice exposed it, else an elite brute+shade finale (honest).
-      const ok = window.WD?.bossReplay?.('frost-guardian', []);
-      if (ok) { arenaEnemies.push(G.boss); return; }
-      spawnArenaEnemy('brute', i, true); spawnArenaEnemy('shade', i + 1, true);
-      return;
+// audit4 #5: wave 10 boss rematch is ASYNC — await the {ok} result, never
+// treat the Promise as truthy. On ok the replay travel moved us, so the
+// arena region follows; on !ok (boss not yet defeated) an elite finale
+// spawns instead, honestly labelled by the wave toast.
+async function spawnArenaWave(wave) {
+  if (arenaSpawning) return;
+  arenaSpawning = true;
+  try {
+    const types = arenaWave(wave);
+    arenaEnemies = [];
+    for (let i = 0; i < types.length; i++) {
+      const type = types[i];
+      if (type === 'boss') {
+        const r = await G.bossReplayApi?.startBossReplay?.('frost-guardian', []);
+        if (r?.ok && G.boss) {
+          arenaRegion = G.region;
+          const ex = extras();
+          if (ex.arena) { ex.arena.region = G.region; }
+          arenaEnemies.push(G.boss);
+          continue;
+        }
+        spawnArenaEnemy('brute', i, true);
+        spawnArenaEnemy('shade', i + 1, true);
+        continue;
+      }
+      spawnArenaEnemy(type, i, wave >= 7);
     }
-    spawnArenaEnemy(type, i, wave >= 7);
-  });
-  toast(T(`موج ${wave} میدان`, `Arena wave ${wave}`) + ' ◆ ' +
-    types.join(' · '));
+    const ex = extras();
+    if (ex.arena?.active && ex.arena.wave === wave) {
+      ex.arena.phase = 'fighting'; ex.arena.nextWaveAt = 0;
+      saveProgress();
+    }
+    toast(T(`موج ${wave} میدان`, `Arena wave ${wave}`) + ' ◆ ' +
+      types.join(' · '));
+  } finally { arenaSpawning = false; }
 }
 function spawnArenaEnemy(type, i, elite) {
   const st = ENEMY_STATS[type] || ENEMY_STATS.husk;
@@ -251,7 +271,7 @@ function spawnArenaEnemy(type, i, elite) {
 export function startArena() {
   const pr = G.progress; if (!pr) return;
   const ex = extras();
-  ex.arena = { ...arenaStart(G.playTime || 0),
+  ex.arena = { ...arenaStart(G.playTime || 0, G.region),
     ghostBest: ex.arena?.ghostBest || [] };
   arenaRegion = G.region; ghostTick = 0;
   G.state = 'play'; show(null);
@@ -260,137 +280,151 @@ export function startArena() {
     'The arena begins — survive the waves!'));
   saveProgress();
 }
+// audit4 #6/#7: intermission is a persisted play-time deadline checked by
+// this ticker (pause/menu freezes playTime, so it cannot stall or fire
+// early); no setTimeout anywhere in the arena flow.
 function arenaTick() {
-  const ex = extras();
-  if (!ex.arena?.active) return;
-  if (P.dead || G.region !== arenaRegion) {
-    ex.arena = arenaAbort(ex.arena); arenaEnemies = [];
+  const ex = extras(), ar = ex.arena;
+  if (!ar?.active) return;
+  arenaRegion = ar.region || arenaRegion;
+  if (P.dead || (arenaRegion && G.region !== arenaRegion)) {
+    ex.arena = arenaAbort(ar); arenaEnemies = [];
     toast(T('میدان رها شد.', 'Arena abandoned.')); saveProgress(); return;
   }
   if (++ghostTick % 2 === 0) // ~2.5 samples/sec at 200ms ticker
-    ex.arena.ghost = pruneGhost(recordGhostSample(ex.arena.ghost,
-      (G.playTime || 0) - ex.arena.startedPlayTime, P.x, P.y));
+    ar.ghost = pruneGhost(recordGhostSample(ar.ghost,
+      (G.playTime || 0) - ar.startedPlayTime, P.x, P.y));
+  if (ar.phase === 'intermission') {
+    const adv = arenaAdvance(ar, G.playTime || 0);
+    if (adv.ready) { ex.arena = adv.arena; saveProgress();
+      spawnArenaWave(adv.arena.wave); }
+    return;
+  }
+  if (ar.phase === 'spawning') { // reload landed mid-spawn: respawn wave
+    if (!arenaSpawning && !arenaEnemies.length) spawnArenaWave(ar.wave);
+    return;
+  }
   if (arenaEnemies.length && arenaEnemies.every(e => !e || e.dead)) {
-    const r = arenaWaveCleared(ex.arena, G.playTime || 0);
+    const r = arenaWaveCleared(ar, G.playTime || 0);
     ex.arena = r.arena;
     ex.arenaBestWave = Math.max(ex.arenaBestWave || 0, r.clearedWave);
     grantReward(r.reward); sfx.shrine(); checkAchievements();
     toast(T(`موج ${r.clearedWave} تمام شد! +${r.reward.souls} روح`,
       `Wave ${r.clearedWave} cleared! +${r.reward.souls} souls`));
     arenaEnemies = [];
+    challengeEvent({ type: r.done ? 'arena_completed' : 'arena_wave_cleared',
+      region: G.region, wave: r.clearedWave }); // rank_s_arena objective
     if (r.done) toast(T('قهرمان میدان! شبح بهترین اجرا ذخیره شد.',
       'Arena champion! Best-run ghost saved.'));
-    else setTimeout(() => { if (extras().arena?.active &&
-        G.state === 'play') spawnArenaWave(extras().arena.wave); }, 1300);
     saveProgress();
   }
 }
-function challengeTick() {
-  const ex = extras(), cm = ex.challengeMods;
-  if (!cm?.challenge) { lastHpSeen = P.hp; lastFlasksSeen = P.flasks; return; }
-  cm.current = cm.current || { damageTaken: 0, flasksUsed: 0 };
-  if (lastHpSeen !== null && P.hp < lastHpSeen && !P.dead)
-    cm.current.damageTaken += lastHpSeen - P.hp;
-  if (lastFlasksSeen !== null && P.flasks < lastFlasksSeen)
-    cm.current.flasksUsed += lastFlasksSeen - P.flasks;
-  lastHpSeen = P.hp; lastFlasksSeen = P.flasks;
-}
-function currentRunCounters() {
-  const ex = extras(), cm = ex.challengeMods || {};
-  return { kills: ex.counters.kills, deaths: G.deaths || 0,
-    damageTaken: cm.current?.damageTaken || 0,
-    flasksUsed: cm.current?.flasksUsed || 0,
-    rankScore: G.rank?.score || 0,
-    weapon: G.progress?.weapon, equippedRelics: G.progress?.relics || [],
-    playTime: G.playTime || 0 };
+// Reload restore (audit4 #7/#8), called from startGame after the region
+// loads: arena resumes its persisted wave/phase in its region or cancels
+// cleanly elsewhere; a pending boss replay re-arms its watcher with the
+// persisted start time (level.js settle pays the reward exactly once).
+function restoreTrials() {
+  const ex = extras(), ar = ex.arena;
+  arenaEnemies = [];
+  if (ar?.active) {
+    if (ar.region && ar.region !== G.region) {
+      ex.arena = arenaAbort(ar);
+      toast(T('میدان رها شد.', 'Arena abandoned.'));
+    } else {
+      arenaRegion = ar.region || G.region;
+      ex.arena.region = arenaRegion;
+      if (ar.phase === 'fighting' || ar.phase === 'spawning') {
+        ex.arena.phase = 'spawning'; // enemies did not survive reload
+        spawnArenaWave(ar.wave);
+        toast(T(`میدان ادامه دارد — موج ${ar.wave}`,
+          `Arena resumed — wave ${ar.wave}`));
+      } else if (ar.phase === 'intermission') {
+        toast(T(`میدان ادامه دارد — موج ${ar.wave} در راه است`,
+          `Arena resumed — wave ${ar.wave} incoming`));
+      }
+    }
+    saveProgress();
+  }
+  const br = ex.bossReplay;
+  if (br?.bossId) replayWatch = { bossId: br.bossId,
+    mods: [...(br.mods || [])],
+    startPlayTime: Math.min(br.startedPlayTime || 0, G.playTime || 0),
+    sawBoss: !!(G.boss && G.boss.id === br.bossId && !G.boss.dead) };
 }
 export function startChallenge(challengeId, opts = {}) {
-  const pr = G.progress; if (!pr) return;
-  const ex = extras();
-  const r = challengeStart(challengeId, { region: opts.region || G.region,
+  const pr = G.progress; if (!pr) return null;
+  const ex = extras(), def = CHALLENGE_BY_ID[challengeId];
+  if (!def) return null;
+  // Region enforcement: daily always; region-kind pins the start region;
+  // boss/arena/run kinds are free-roam unless daily pins them.
+  const region = opts.daily ? opts.region
+    : def.kind === 'region' ? (opts.region || G.region) : null;
+  const fists = def.rule.weapon === 'none';
+  const r = challengeStart(challengeId, { region,
     mods: opts.mods || [], daily: opts.daily || null,
     playTime: G.playTime || 0,
     worldMods: opts.worldMods || {},
+    prevWeapon: fists && pr.weapon !== 'none' ? pr.weapon : null,
     baseline: { kills: ex.counters.kills, deaths: G.deaths || 0,
       damageTaken: 0, flasksUsed: 0 } });
-  if (!r.ok) return;
+  if (!r.ok) { toast(T('چالش آغاز نشد: ', 'Challenge not started: ') +
+    r.reason); return r; }
   ex.challengeMods = r.challengeMods;
-  lastHpSeen = P.hp; lastFlasksSeen = P.flasks;
-  toast(T('چالش آغاز شد: ', 'Challenge started: ') +
-    CHALLENGE_BY_ID[challengeId].name[L()]);
+  if (fists) { pr.weapon = 'none'; applyStats(); } // real unarmed weapon
+  toast(T('چالش آغاز شد: ', 'Challenge started: ') + def.name[L()] +
+    (region ? ' · ' + (REGION_NAMES[region]?.[fa() ? 0 : 1] || region) : ''));
   saveProgress();
-}
-export function claimChallenge() {
-  const ex = extras(), cm = ex.challengeMods;
-  if (!cm?.challenge) return null;
-  const r = evaluateChallengeRun(cm, currentRunCounters());
-  if (!r.ok) {
-    toast(T('هنوز نه: ', 'Not yet: ') + (r.failed || []).join(', '));
-    return r;
-  }
-  grantReward(r.reward);
-  if (!ex.challengesDone.includes(cm.challenge))
-    ex.challengesDone.push(cm.challenge);
-  ex.challengeWins = ex.challengeWins || {};
-  ex.challengeWins[cm.challenge] = (ex.challengeWins[cm.challenge] || 0) + 1;
-  if (cm.daily) {
-    const elapsed = Math.max(1, (G.playTime || 0) - cm.startedPlayTime);
-    const rec = recordDailyBest(ex.dailyBest, cm.daily, elapsed);
-    ex.dailyBest = rec.dailyBest;
-    toast(T(`چالش روزانه تمام شد! ${formatTime(elapsed)}`,
-      `Daily complete! ${formatTime(elapsed)}`));
-  } else toast(T('چالش تمام شد! ', 'Challenge complete! ') +
-    soulsTxt(r.reward?.souls || 0));
-  ex.challengeMods = null;
-  sfx.shrine(); checkAchievements(); saveProgress();
   return r;
 }
+// audit4 #1: there is no claim. Completion is the objective event
+// (live.challengeEvent); this stays only to answer old callers honestly.
+export function claimChallenge() {
+  const cm = extras().challengeMods;
+  if (!cm?.challenge) return null;
+  toast(T('هدف چالش هنوز انجام نشده — پاداش با انجام هدف داده می‌شود.',
+    'Objective not done yet — the reward pays on the objective event.'));
+  return { ok: false, met: false, reason: 'objective-not-met',
+    challenge: cm.challenge };
+}
 export function abandonChallenge() {
-  extras().challengeMods = null; saveProgress();
+  const ex = extras(), cm = ex.challengeMods;
+  if (cm?.prevWeapon && G.progress?.weapon === 'none') {
+    G.progress.weapon = cm.prevWeapon; applyStats(); }
+  ex.challengeMods = null; saveProgress();
   toast(T('چالش رها شد.', 'Challenge abandoned.'));
 }
-export function startBossReplay(bossId, mods = []) {
-  const pr = G.progress; if (!pr) return false;
+export async function startBossReplay(bossId, mods = []) {
+  const pr = G.progress; if (!pr) return { ok: false, reason: 'no-progress' };
   const ex = extras();
-  // Defensive: world slice may expose window.WD.bossReplay(id, mods).
-  const hooked = window.WD?.bossReplay?.(bossId, mods);
-  ex.bossReplay = { ...ex.bossReplay, bossId, lastMods: [...mods] };
-  replayWatch = { bossId, mods: [...mods], startPlayTime: G.playTime || 0,
+  const r = await G.bossReplayApi?.startBossReplay?.(bossId, mods); // {ok} contract
+  if (!r?.ok) {
+    toast(T('نبرد دوباره ممکن نیست: ', 'Rematch unavailable: ') +
+      (r?.reason || 'no-hook'));
+    return r || { ok: false, reason: 'no-hook' };
+  }
+  replayWatch = { bossId, mods: [...mods],
+    startPlayTime: ex.bossReplay?.startedPlayTime ?? (G.playTime || 0),
     sawBoss: false };
+  G.state = 'play'; show(null); applyStats();
   saveProgress();
-  if (hooked) { G.state = 'play'; show(null); return true; }
-  // Fallback that really respawns the boss: level.js respawns a defeated
-  // boss while extras.bossReplay.bossId names it. Travel to its region.
-  const region = BOSS_DEFS[bossId]?.region;
-  if (!region) return false;
-  G.state = 'play'; showLoading(region, 40);
-  loadRegion(region).then(() => {
-    show(null);
-    toast(T('نبرد دوباره آغاز شد — باس در انتهای منطقه منتظر است.',
-      'Rematch begins — the boss waits at the region’s end.'));
-  });
-  return true;
+  return r;
 }
 function replayTick() {
   if (!replayWatch) return;
+  const ex = extras();
   if (G.boss && G.boss.id === replayWatch.bossId && !G.boss.dead)
     replayWatch.sawBoss = true;
-  if (replayWatch.sawBoss && (!G.boss || G.boss.dead)) {
+  // Observe only: level.js settleBossDown records best/wins and pays the
+  // anti-farm reward exactly once (also after a reload). Paying here too
+  // was the double-reward bug.
+  if (replayWatch.sawBoss && ex.bossReplay?.bossId !== replayWatch.bossId) {
     const secs = Math.max(1, (G.playTime || 0) - replayWatch.startPlayTime);
-    const ex = extras();
-    const r = bossReplayRecord(ex.bossReplay, replayWatch.bossId, secs,
-      replayWatch.mods);
-    if (r.ok) { ex.bossReplay = { ...r.bossReplay, bossId: null };
-      grantReward(r.reward);
-      ex.bossReplayWins = ex.bossReplayWins || {};
-      ex.bossReplayWins[replayWatch.bossId] =
-        (ex.bossReplayWins[replayWatch.bossId] || 0) + 1;
-      toast(T(`پیروزی در نبرد دوباره! ${formatTime(secs)} · +${r.reward.souls} روح`,
-        `Rematch won! ${formatTime(secs)} · +${r.reward.souls} souls`));
-      sfx.shrine(); checkAchievements(); }
-    replayWatch = null; saveProgress();
+    toast(T(`پیروزی در نبرد دوباره! ${formatTime(secs)}`,
+      `Rematch won! ${formatTime(secs)}`));
+    sfx.shrine(); checkAchievements(); applyStats();
+    replayWatch = null;
   }
-  if (P.dead) replayWatch = null;
+  if (P.dead) replayWatch = null; // bossId persists: retry after respawn
 }
 function speedrunTick() {
   const ex = extras();
@@ -411,7 +445,7 @@ function startWdTicker() {
   lastRegionSeen = G.region;
   wdTicker = setInterval(() => {
     if (!G.progress || G.state !== 'play') return;
-    arenaTick(); challengeTick(); replayTick(); speedrunTick();
+    arenaTick(); replayTick(); speedrunTick();
     discoverSecretsToast();
   }, 200);
 }
@@ -440,17 +474,17 @@ function applyProgressToPlayer() {
 }
 export async function startGame(continueSave) {
   audio();
-  showLoading(continueSave ? undefined : 'frostfall', 18);
+  showLoading(continueSave ? undefined : 'frostfall', 0); // stage 0/3
   try {
     if (continueSave) { const pr = loadSave(); if (!pr) { show('menu'); return; }
       G.progress = pr; applyProgressToPlayer();
-      setLoadProgress(55);
+      setLoadProgress(33); // stage 1/3 save read
       await loadRegion(pr.region, pr.spawn);
       P.spawn = pr.spawn; P.spawnRegion = pr.spawnRegion; P.x = pr.spawn;
     } else {
       G.progress = defaultProgress(); reset(true); applyStats();
       P.hp = P.maxhp; P.flasks = P.maxFlasks;
-      setLoadProgress(55);
+      setLoadProgress(33); // stage 1/3 progress ready
       await loadRegion('frostfall', 170);
     }
   } catch (e) { show('menu');
@@ -458,8 +492,10 @@ export async function startGame(continueSave) {
   G.progress.extras = validateExtras(G.progress.extras);
   injectWd71Style(); startWdTicker(); discoverSecretsToast();
   G.rank = { score: 0, recent: [] }; G._lifeStart = G.playTime || 0;
-  setLoadProgress(100);
-  G.state = 'play'; show(null); toast(I18N[L()].hint); sfx.ui(); saveProgress();
+  setLoadProgress(100); // stage 3/3 region loaded
+  G.state = 'play'; show(null); toast(I18N[L()].hint); sfx.ui();
+  restoreTrials(); // arena/boss-replay reload restore (audit4 #7/#8)
+  saveProgress();
   checkAchievements();
   if (!continueSave) { const d = G.regionData;
     if (d?.story?.intro) storyCard(d.name[L()], d.story.intro[L()]); }
@@ -489,8 +525,11 @@ function renderPauseExtras() {
         ? `<div style="color:#cfc2a0;font-size:13px">⏱ ${T('بهترین اسپیدران', 'Best speedrun')}: <span class="wd-time" style="font-size:18px">${formatTime(sr.bestTotal)}</span></div>`
         : '') +
     (cm?.challenge
-      ? `<div style="margin-top:6px">${chip('◆ ' + (CHALLENGE_BY_ID[cm.challenge]?.name[L()] || cm.challenge))}</div>`
+      ? `<div style="margin-top:6px">${chip('◆ ' + (CHALLENGE_BY_ID[cm.challenge]?.name[L()] || cm.challenge) +
+          ' — ' + (CHALLENGE_BY_ID[cm.challenge]?.desc[L()] || ''))}</div>`
       : '') +
+    questObjectiveHud(G.progress, L()).slice(0, 2).map(q =>
+      `<div style="margin-top:4px;color:#cfc2a0;font-size:12.5px">✦ ${esc(q.title)} — ${esc(q.objective)}${q.need > 1 ? ` (${q.count}/${q.need})` : ''}</div>`).join('') +
     `<nav class="menuList" style="margin-top:10px">
        <button class="mi" id="wdPauseTrials">${T('آزمون‌ها و میدان', 'Trials & Arena')}</button>
      </nav>`;
@@ -531,6 +570,7 @@ export function showBossBar(boss) { setBossName(boss.name ? boss.name[L()] : I18
   $('bossbar').classList.remove('hidden'); }
 export function showEnding() {
   const pr = G.progress;
+  challengeEvent({ type: 'run_completed', region: 'abyss', final: true });
   if (pr && extras().speedrun?.running) {
     const r = speedrunFinish(extras().speedrun, G.playTime || 0);
     extras().speedrun = r.speedrun;
@@ -634,7 +674,7 @@ function renderBag() {
   const pr = G.progress; if (!pr) return;
   const st = stats();
   const weapons = Object.values(WEAPONS).map(w => {
-    const owned = pr.weaponsOwned.includes(w.id);
+    const owned = w.id === 'none' || pr.weaponsOwned.includes(w.id); // fists: always equipable, never bought
     const ws = weaponStateOf(pr, w.id);
     return `<div class="cell ${pr.weapon === w.id ? 'sel' : ''}"><b>${w.name[L()]}${ws.level ? ' +' + ws.level : ''}${ws.infusion ? ' · ' + INFUSIONS[ws.infusion].name[L()] : ''}</b>
       ${w.desc[L()]}<br>${owned
@@ -1059,6 +1099,7 @@ export function bind() {
   if ($('sText')) { $('sText').value = G.S.textScale; $('sTextVal').textContent = G.S.textScale; }
   $('sBtnSize').value = G.S.btnSize; $('sBtnSizeVal').textContent = G.S.btnSize;
   $('sBtnOp').value = G.S.btnOp; $('sBtnOpVal').textContent = G.S.btnOp;
+  const sd=$('sDead'); if(sd){sd.value=G.S.deadzone??22;$('sDeadVal').textContent=sd.value;}
   document.body.classList.toggle('contrast', !!G.S.contrast);
   document.documentElement.style.fontSize = G.S.textScale + '%';
   applyTouchVars();
@@ -1147,6 +1188,7 @@ export function initMenu() {
     $('sBtnSizeVal').textContent = G.S.btnSize; applyTouchVars(); saveSettings(); };
   $('sBtnOp').oninput = e => { G.S.btnOp = +e.target.value;
     $('sBtnOpVal').textContent = G.S.btnOp; applyTouchVars(); saveSettings(); };
+  const sdEl=$('sDead'); if(sdEl) sdEl.oninput=e=>{G.S.deadzone=+e.target.value;$('sDeadVal').textContent=G.S.deadzone;saveSettings();};
   $('sLang').onchange = e => { G.lang = e.target.value; saveLang(); applyLang(); };
   document.querySelectorAll('.mi,.goldBtn').forEach(b =>
     b.addEventListener('click', () => { audio(); sfx.ui(); }));
@@ -1254,7 +1296,7 @@ function renderJournalExtras(pr) {
         : '◆ ' + (RELICS[c.reward.relic]?.name[L()] || c.reward.relic)))}
       ${done ? chip('✓ ' + T('تمام شده', 'Done'), 'good') : ''}
       <br>${active
-        ? `<button data-chclaim="1">${T('تحویل چالش', 'Claim challenge')}</button>
+        ? `${chip(T('هدف: ', 'Objective: ') + c.desc[L()], 'good')}
            <button data-chabandon="1">${T('رها کن', 'Abandon')}</button>`
         : `<button data-chstart="${c.id}">${T('آغاز چالش', 'Start challenge')}</button>`}
       </div>`;
@@ -1289,7 +1331,7 @@ function renderJournalExtras(pr) {
       ${ex.dailyBest?.[daily.date]
         ? `<br>${chip('⏱ ' + T('بهترین امروز', 'Best today') + ' ' + formatTime(ex.dailyBest[daily.date]), 'good')}` : ''}
       <br>${cm?.daily === daily.date
-        ? `<button data-chclaim="1">${T('تحویل چالش روزانه', 'Claim daily')}</button>
+        ? `${chip(T('در جریان — هدف را در منطقه تمام کن', 'Active — finish the objective in-region'), 'good')}
            <button data-chabandon="1">${T('رها کن', 'Abandon')}</button>`
         : `<button data-dailystart="1">${T('آغاز چالش روزانه', 'Start daily')}</button>`}
       </div>
@@ -1315,8 +1357,6 @@ function renderJournalExtras(pr) {
       </div>`);
   body.querySelectorAll('[data-chstart]').forEach(b => b.onclick = () => {
     startChallenge(b.dataset.chstart); renderJournal(); });
-  body.querySelectorAll('[data-chclaim]').forEach(b => b.onclick = () => {
-    claimChallenge(); renderJournal(); });
   body.querySelectorAll('[data-chabandon]').forEach(b => b.onclick = () => {
     abandonChallenge(); renderJournal(); });
   const ds = body.querySelector('[data-dailystart]');

@@ -165,3 +165,33 @@ touch icon reuses roll glyph, no full human run, phone test pending.
 - QA: tests 31/31 + 33/33; headless playthrough new game → boss kill → gate → cathedral → crimson/ashen/abyss load → ending; 60 fps; zero console errors.
 - Balance sim: boss TTK ≈38s (Guardian, base) → ≈55-60s (Sovereign, +5/relics) at realistic uptime; souls-like, weak point/finisher shorten.
 - Deferred honestly: destructibles break by melee/dash not projectiles; boss replay souls farmable; recorded music + frame-by-frame sprite sheets remain the road past ~9.
+
+## v7.2 slice C — engineering/a11y/docs (2026-12-30, in progress)
+Audit4 #9/#12/#13/#14/#15/#16/#18 + a11y/engineering ideas:
+- Gamepad disconnect (`gamepaddisconnected` + poll fallback) resets only
+  pad-owned inputs; keyboard/touch-stick/touch-button holds survive.
+  Persisted gamepad deadzone setting (`G.S.deadzone` %, clamped 5–50,
+  rescaled axes); settings-row UI still needed from menu/index slice.
+- CI runs both suites. Empty save test replaced with a real one; added
+  save fuzz (garbage + 200 deterministic random progress objects),
+  spawn/echo clamped to each region's real width (map pinned to region
+  data by test), challenge/daily + arena integration through save
+  round-trips, debug-gate, loading-stage and frame-pacing tests.
+  Tests: run.mjs 39/39, extras.test.mjs 33/33.
+- Boot loading = real measured stages (fonts → Frostfall module → first
+  painted frame), labelled n/3; fake % and artificial 950ms wait removed
+  from main.js (menu.js travel/start % still fake — menu slice).
+- Debug tools gated: `window.WD`/`advanceTime`/`render_game_to_text`,
+  demo deep links and the ` overlay only on localhost or `?debug=1`.
+  Menu boss-replay/arena must switch from `window.WD?.bossReplay` to
+  `G.bossReplayApi` or release falls back (menu/level slices).
+- Background auto-pause on `visibilitychange`/`pagehide` in main.js;
+  HUD toast is an aria-live status, interact prompt has button semantics.
+- Frame-pacing metrics helper (`createFramePacing`, avg/p95/long frames),
+  sampled under DEBUG as `WD.framePacing()`; loop slice to feed real dt.
+- Docs synced: README test counts/wiring/art version, V7-WIRING status.
+- Still needs other slices: index.html zoom (`user-scalable=no` removal),
+  deadzone settings row, menu loading %, loop frame-pacing feed.
+
+## v7.2 stability & polish (2026-12-30, local, not pushed)
+Martin bugs: lag (tree/ground/vignette baking, frame 15.9->4.3-4.8ms frostfall, 60fps 1%low), tree morph (world-seeded), touch cluster redesign, audio noise/gain/cuts (limiter, voice cap, resync). Audit4 18 bugs fixed incl event challenges, daily mods wired, real unarmed, arena/replay reload, gamepad disconnect, CI both suites, spawn clamp, zoom, debug gate. Tests 39+33.

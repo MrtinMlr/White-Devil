@@ -35,8 +35,14 @@ function cache() { if (C) return C;
       'transition:box-shadow .25s,border-color .25s';
     C.focusWrap.after(chip); C.chip = chip;
   } else C.chip = $('stanceChip');
-  if (C.prompt) C.prompt.addEventListener('pointerdown', e => {
-    e.preventDefault(); G.pressed.interact = true; });
+  if (C.prompt) { C.prompt.setAttribute('role', 'button'); // audit4 a11y
+    C.prompt.setAttribute('aria-label', 'Interact');
+    C.prompt.addEventListener('pointerdown', e => {
+      e.preventDefault(); G.pressed.interact = true; }); }
+  const toastEl = $('toast'); // screen readers hear toasts, not silence
+  if (toastEl && !toastEl.getAttribute('aria-live')) {
+    toastEl.setAttribute('role', 'status');
+    toastEl.setAttribute('aria-live', 'polite'); }
   return C; }
 const setScale = (el, k, frac) => { const v = clamp(frac, 0, 1).toFixed(3);
   if (el && last[k] !== v) { last[k] = v; el.style.transform = `scaleX(${v})`; } };

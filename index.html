@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0d14">
-<title>شیطان سپید | White Devil v7.1</title>
+<title>شیطان سپید | White Devil v7.2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
@@ -88,7 +88,7 @@
   <button class="mi" id="langBtn">English</button>
  </nav>
  <div class="keys" data-i="keys">حرکت ←→ / A D • پرش Space • حمله J • غلت K • دفاع L • درمان Q • تعامل E • گام سایه V • توقف Esc • تمام‌صفحه F</div>
- <div class="foot"><span class="verBadge">v7.1 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
+ <div class="foot"><span class="verBadge">v7.2 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
 </div>
 <div class="panel hidden" id="settings"><div class="card">
  <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
@@ -107,6 +107,7 @@
  <div class="row"><span data-i="contrast">کنتراست بالا</span><button class="switch" id="sContrast" role="switch"><i></i></button></div>
  <div class="row"><span data-i="textSize">اندازه متن</span><input type="range" id="sText" min="80" max="140"><output id="sTextVal"></output></div>
  <div class="row"><span data-i="diff">سختی</span><select id="sDiff"><option value="0" data-i="easy">آسان</option><option value="1" data-i="normal">معمولی</option><option value="2" data-i="hard">سخت</option></select></div>
+ <div class="row"><span>Gamepad deadzone</span><input type="range" id="sDead" min="5" max="50"><output id="sDeadVal"></output></div>
  <div class="row"><span data-i="remap">تغییر کلید حمله</span><button class="goldBtn small" id="remapAtk">J</button></div>
  <div class="row"><span data-i="lang">زبان</span><select id="sLang"><option value="fa">فارسی</option><option value="en">English</option></select></div>
  <div class="row"><span data-i="full">تمام‌صفحه</span><button class="goldBtn small" id="fsBtn" data-i="enter">ورود</button></div>
@@ -183,17 +184,20 @@
 <div class="panel hidden" id="shopPanel"><div class="card wide"><div class="panelHead"><h2 id="shopTitle">فروشگاه</h2><button class="closeX" data-close="shopPanel" aria-label="Close">✕</button></div><div id="shopBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shopPanel" data-i="back">بازگشت</button></nav></div></div>
 <div class="panel hidden" id="slotsPanel"><div class="card"><div class="panelHead"><h2 data-i="savesT">ذخیره‌ها</h2><button class="closeX" data-close="slotsPanel" aria-label="Close">✕</button></div><div id="slotsBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="slotsPanel" data-i="back">بازگشت</button></nav></div></div>
 <div class="panel hidden" id="shrinePanel"><div class="card wide"><div class="panelHead"><h2 data-i="shrineT">زیارتگاه</h2><button class="closeX" data-close="shrinePanel" aria-label="Close">✕</button></div><div id="shrineBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shrinePanel" data-i="back">بازگشت</button></nav></div></div>
+<!-- Touch layout v7.2: 4 primary (thumb diamond, solid) + 3 secondary
+     (small ring) + 2 mini contextual. All ids/data-k unchanged: input.js
+     binds .tbtn by data-k. Sizes/positions live in css/style.css. -->
 <div id="touch">
  <div id="stick"><div id="knob"></div></div>
- <div class="tbtn" id="bBlock" data-k="block" aria-label="Block"><svg><use href="#i-shield"/></svg></div>
- <div class="tbtn" id="bHeal" data-k="heal" aria-label="Heal"><svg><use href="#i-heal"/></svg></div>
- <div class="tbtn" id="bAct" data-k="interact" aria-label="Pray / Interact"><svg><use href="#i-pray"/></svg></div>
- <div class="tbtn" id="bAtk" data-k="attack" aria-label="Attack"><svg><use href="#i-sword"/></svg></div>
- <div class="tbtn" id="bRoll" data-k="roll" aria-label="Roll"><svg><use href="#i-roll"/></svg></div>
- <div class="tbtn" id="bJump" data-k="jump" aria-label="Jump"><svg><use href="#i-jump"/></svg></div>
- <div class="tbtn" id="bDash" data-k="dash" aria-label="Shadow Dash"><svg><use href="#i-dash"/></svg></div>
- <div class="tbtn" id="bSkill" data-k="skill" aria-label="Weapon Skill (focus)" style="right:calc(196px + env(safe-area-inset-right));bottom:14px;width:58px"><svg><use href="#i-skill"/></svg></div>
- <div class="tbtn" id="bStance" data-k="stance" aria-label="Longsword Stance" style="right:calc(264px + env(safe-area-inset-right));bottom:84px;width:50px"><svg><use href="#i-stance"/></svg></div>
+ <div class="tbtn primary" id="bAtk" data-k="attack" aria-label="Attack"><svg><use href="#i-sword"/></svg></div>
+ <div class="tbtn primary" id="bJump" data-k="jump" aria-label="Jump"><svg><use href="#i-jump"/></svg></div>
+ <div class="tbtn primary" id="bRoll" data-k="roll" aria-label="Roll"><svg><use href="#i-roll"/></svg></div>
+ <div class="tbtn primary" id="bBlock" data-k="block" aria-label="Block"><svg><use href="#i-shield"/></svg></div>
+ <div class="tbtn secondary" id="bHeal" data-k="heal" aria-label="Heal"><svg><use href="#i-heal"/></svg></div>
+ <div class="tbtn secondary" id="bDash" data-k="dash" aria-label="Shadow Dash"><svg><use href="#i-dash"/></svg></div>
+ <div class="tbtn secondary" id="bSkill" data-k="skill" aria-label="Weapon Skill (focus)"><svg><use href="#i-skill"/></svg></div>
+ <div class="tbtn mini" id="bAct" data-k="interact" aria-label="Pray / Interact"><svg><use href="#i-pray"/></svg></div>
+ <div class="tbtn mini" id="bStance" data-k="stance" aria-label="Longsword Stance"><svg><use href="#i-stance"/></svg></div>
 </div>
 <div id="rotate">
  <div class="phone"></div>

@@ -1,6 +1,6 @@
 // White Devil | شیطان سپید v7 FULL — entry point. No build step, ES modules.
 // Regions lazy-load via dynamic import; initial download stays light.
-import { G, P } from './core/state.js';
+import { G, P, DEBUG, createLoadStages, createFramePacing } from './core/state.js';
 import { $, clamp, W } from './core/utils.js';
 import { applyLang } from './core/i18n.js';
 import { initViewport, fit, checkRotate } from './core/viewport.js';
@@ -18,11 +18,18 @@ G.ui = { show, pause: pauseGame, resume: resumeGame, openPanel, talkNpc,
   showLoading, hideLoading, storyCard, showEnding, showBossBar, cycleWeapon,
   openShrine, openShop };
 G.progress = defaultProgress();
+// Background pause (audit4 a11y): tab hidden / page frozen mid-play pauses
+// instead of simulating on return. input.js also releases held inputs on
+// hide; pauseGame() itself guards on state==='play', so both firing is safe.
+const pauseIfPlaying = () => { if (G.state === 'play') pauseGame(); };
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseIfPlaying(); });
+addEventListener('pagehide', pauseIfPlaying);
 initViewport(); initInput(); initMenu(); applyLang(); reset(true);
-fit(); checkRotate(); showLoading('frostfall', 12);
-/* QA deep links: ?demo=1&region=cathedral&x=300&mor=-60&souls=100&boss=1&touch=1&menu=1&settings=1&panel=map */
+fit(); checkRotate(); showLoading('frostfall', 0); // audit4 #15: 0 real stages done
+/* QA deep links (localhost or add &debug=1): ?demo=1&region=cathedral&x=300&mor=-60&souls=100&boss=1&touch=1&menu=1&settings=1&panel=map */
 const Q = new URLSearchParams(location.search);
-if (Q.get('demo')) {
+if (DEBUG && Q.get('demo')) { // audit4 #18: demo cheats are debug-only
   (async () => {
     G.progress = defaultProgress();
     if (Q.get('abilities')) G.progress.abilities = Q.get('abilities').split(',');
@@ -45,22 +52,37 @@ if (Q.get('demo')) {
     window.__wdReady = true;
   })();
 } else {
-  // Attractive boot loading: preload first region + fonts behind the title
-  // screen, show real progress, then reveal the menu ready to play.
+  // Audit4 #15: real loading stages — the bar moves only when an actual
+  // awaited step resolves (fonts -> first region module -> first painted
+  // frame), labelled stage n/3. No invented %, no artificial minimum wait.
   (async () => {
-    const t0 = performance.now();
-    setLoadProgress(30);
+    const fa = G.lang === 'fa';
+    const stages = createLoadStages(fa
+      ? ['فونت‌ها', 'گذرگاه یخبندان', 'نخستین قاب']
+      : ['Fonts', 'Frostfall Pass', 'First frame']);
+    const begin = i => { const st = stages.begin(i);
+      setLoadProgress(st.pct);
+      const el = $('loadTxt');
+      if (el) el.textContent = `${st.label} · ${st.stage}/${st.total}`; };
+    const done = () => setLoadProgress(stages.done().pct);
+    begin(0);
     try { await document.fonts?.ready; } catch (e) {}
-    setLoadProgress(55);
+    done(); begin(1);
     try { await loadRegion('frostfall', 170); } catch (e) {}
-    setLoadProgress(88);
-    const wait = Math.max(0, 950 - (performance.now() - t0));
-    await new Promise(r => setTimeout(r, wait));
-    setLoadProgress(100);
+    done(); begin(2);
+    await new Promise(r => requestAnimationFrame(() =>
+      requestAnimationFrame(r))); // first frame actually painted
+    done();
     if (G.state === 'menu') show('menu');
     window.__wdReady = true;
   })(); }
 
+// Audit4 #18: debug/QA tools only with ?debug=1 or on localhost. Release
+// (GitHub Pages) exposes none of WD / advanceTime / render_game_to_text.
+// NOTE menu.js boss-replay/arena currently call window.WD?.bossReplay —
+// in release that is undefined and their fallbacks run; menu/level slices
+// should call G.bossReplayApi.startBossReplay (level.js) instead.
+if (DEBUG) {
 window.advanceTime = ms => { let n = Math.round(ms / 1000 / STEP);
   latchInputs(); while (n-- > 0) stepSim(STEP); draw(); };
 window.render_game_to_text = () => JSON.stringify({
@@ -97,4 +119,10 @@ window.WD = { get state() { return G.state; }, P, G,
   stick: v => { G.stickX = v; }, hurt: d => hurtPlayer(d),
   teleport: x => { P.x = x; P.y = GY - 42; P.vy = 0;
     G.cam.x = clamp(x - W / 2, 0, Math.max(0, WORLD - W)); } };
+const pacing = createFramePacing();
+let lastFrame = performance.now();
+(function samplePacing(now) { pacing.push(now - lastFrame);
+  lastFrame = now; requestAnimationFrame(samplePacing); })(lastFrame);
+window.WD.framePacing = () => pacing.stats();
+}
 startLoop();

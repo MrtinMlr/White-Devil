@@ -11,7 +11,7 @@ export const QUALITY = [ // audit2 #16: real quality profiles
 function loadSettings() {
   const d = { music: 65, sfx: 85, shake: true, parts: 2, touch: 'auto', qual: 1,
     btnSize: 100, btnOp: 92, reduced: false, contrast: false, textScale: 100,
-    difficulty: 1, remap: {} };
+    difficulty: 1, remap: {}, deadzone: 22 }; // deadzone: gamepad % (audit4 a11y)
   const s = store.getJSON('wd-set', {});
   if (s && typeof s === 'object') for (const k in d)
     if (typeof s[k] === typeof d[k]) d[k] = s[k];
@@ -21,6 +21,7 @@ function loadSettings() {
   d.difficulty = Math.min(2, Math.max(0, d.difficulty | 0));
   d.parts = Math.min(2, Math.max(0, d.parts | 0));
   d.textScale = Math.min(140, Math.max(80, +d.textScale || 100));
+  d.deadzone = Math.min(50, Math.max(5, +d.deadzone || 22));
   return d;
 }
 // Language (Martin rule): default English; Persian in settings. First run
@@ -73,4 +74,55 @@ export function setActiveSlotState(slot) {
   G.slot = Math.min(2, Math.max(0, slot | 0));
   store.set('wd-slot', String(G.slot));
   return G.slot;
+}
+
+// Audit4 #18: debug tools (window.WD, advanceTime, ` overlay) exist only
+// with ?debug=1 or on localhost — never in the release build on Pages.
+export function detectDebug(search = '', hostname = '') {
+  try {
+    if (new URLSearchParams(search).get('debug') === '1') return true;
+  } catch (e) {}
+  return ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname);
+}
+export const DEBUG = typeof location !== 'undefined'
+  ? detectDebug(location.search, location.hostname) : false;
+
+// Audit4 #15: real loading stages. Progress is completed/total measured
+// steps only — no invented percentages, no artificial wait. main.js calls
+// begin(label) before each awaited step and done() after it resolves.
+export function createLoadStages(labels) {
+  const total = labels.length; let doneCount = 0;
+  return {
+    total,
+    get doneCount() { return doneCount; },
+    get pct() { return total ? Math.round(doneCount / total * 100) : 100; },
+    begin(i) { return { label: labels[i], pct: this.pct, stage: i + 1, total }; },
+    done() { doneCount = Math.min(total, doneCount + 1);
+      return { pct: this.pct, doneCount, total }; },
+  };
+}
+
+// Frame pacing metrics (audit4 engineering): ring of frame durations ->
+// avg / p95 / worst / long-frame count. Pure; loop.js can feed it rAF dt
+// and expose it under DEBUG for lag reports (Martin: "still lag").
+export function createFramePacing(capacity = 240, longMs = 25) {
+  const buf = [];
+  return {
+    push(ms) { if (Number.isFinite(ms) && ms > 0) {
+      buf.push(ms); if (buf.length > capacity) buf.shift(); } },
+    get size() { return buf.length; },
+    stats() {
+      if (!buf.length) return { n: 0, avgMs: 0, p95Ms: 0, maxMs: 0,
+        longFrames: 0, fps: 0 };
+      const sorted = [...buf].sort((a, b) => a - b);
+      const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
+      return { n: buf.length, avgMs: +avg.toFixed(2),
+        p95Ms: +sorted[Math.min(sorted.length - 1,
+          Math.floor(sorted.length * 0.95))].toFixed(2),
+        maxMs: +sorted[sorted.length - 1].toFixed(2),
+        longFrames: buf.filter(ms => ms > longMs).length,
+        fps: avg > 0 ? +(1000 / avg).toFixed(1) : 0 };
+    },
+    reset() { buf.length = 0; },
+  };
 }

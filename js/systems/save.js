@@ -10,6 +10,13 @@ import { validateExtras } from './extras.js';
 // registry — unknown region/weapon/relic/skill/item/quest/codex/boss/
 // shrine/ability/ending ids are dropped, never trusted.
 export const SAVE_VER = 3;
+// Audit4 #16: spawn/echo x validated against the region's real width
+// (js/world/regions/*.js `width`; a test pins this map to the region data
+// so it cannot drift silently). Margin keeps the player off the edge wall.
+export const REGION_WIDTHS = { frostfall: 4800, cathedral: 5200,
+  crimson: 4600, ashen: 5600, abyss: 6000 };
+export const clampSpawnX = (region, x, dflt = 170) =>
+  num(x, dflt, 24, (REGION_WIDTHS[region] || 4800) - 24);
 const key = slot => `wd-save-${slot}`, bak = slot => `wd-save-${slot}-bak`;
 const num = (v, d, lo, hi) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d;
 const arr = (v, n) => Array.isArray(v) ? v.slice(0, n) : [];
@@ -30,7 +37,7 @@ export function defaultProgress() {
 function migrate(s) { // v2 (demo) -> v3 progress; unknown -> null
   if (s.ver === 2 || s.ver === undefined) {
     const p = defaultProgress();
-    p.spawn = num(s.spawn, 170, 24, 9000); p.mor = num(s.mor, 0, -100, 100);
+    p.spawn = clampSpawnX('frostfall', s.spawn); // v2 = frostfall only p.mor = num(s.mor, 0, -100, 100);
     p.souls = Math.round(num(s.souls, 0, 0, 999999)); p.choice = !!s.choice;
     p.hp = num(s.hp, 100, 1, 300); p.flasks = Math.round(num(s.flasks, 3, 0, 6));
     p.firstKill = !!s.firstKill; p.deaths = Math.round(num(s.deaths, 0, 0, 9999));
@@ -47,7 +54,7 @@ export function validateProgress(raw) {
   const p = { ...d };
   p.region = isKnown('regions', s.region) ? s.region : d.region;
   p.spawnRegion = isKnown('regions', s.spawnRegion) ? s.spawnRegion : p.region;
-  p.spawn = num(s.spawn, 170, 24, 12000); p.mor = num(s.mor, 0, -100, 100);
+  p.spawn = clampSpawnX(p.spawnRegion, s.spawn); p.mor = num(s.mor, 0, -100, 100);
   p.souls = Math.round(num(s.souls, 0, 0, 9999999));
   p.hp = num(s.hp, 100, 1, 400); p.maxFlasks = Math.round(num(s.maxFlasks, 3, 1, 8));
   p.flasks = Math.round(num(s.flasks, 3, 0, p.maxFlasks));
@@ -147,7 +154,7 @@ export function validateProgress(raw) {
     .filter(x => typeof x === 'string' && x.length <= 80))];
   p.echo = s.echo && Number.isFinite(+s.echo.souls) && +s.echo.souls > 0 &&
       isKnown('regions', s.echo.region)
-    ? { region: s.echo.region, x: num(s.echo.x, 200, 0, 12000),
+    ? { region: s.echo.region, x: clampSpawnX(s.echo.region, s.echo.x, 200),
         souls: Math.round(+s.echo.souls) } : null;
   p.ngPlus = Math.round(num(s.ngPlus, 0, 0, 9));
   p.tutorial = Math.round(num(s.tutorial, 0, 0, 20));

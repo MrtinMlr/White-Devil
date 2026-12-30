@@ -2,7 +2,7 @@
 // Each region bakes once on first entry (1280px tiling layers + tile atlas),
 // so per-frame cost is a few drawImage calls and 60fps is preserved.
 import { PAL, makeRnd, hashN, px, dither, poly, linePx, cluster, glowDither, mkCanvas } from './pixel.js';
-import { bakeBackground, drawGroundSegment, deadTree } from './background.js';
+import { bakeBackground, drawGroundSegment, deadTree, fogStrip } from './background.js';
 
 export const REGION_ART = {
   frostfall: { tileset: 'snow-rock + timber supports', landmark: 'snow peaks, dead tree, shrine' },
@@ -290,16 +290,30 @@ export function drawRegionBackground(g, id, pal, camX, t) {
     R(g, x, y, i % 6 === 0 ? 3 : 2, 2, `rgba(${col},1)`);
   }
   g.globalAlpha = 1;
+  const strip = fogStrip(0.10); // baked; was ~1100 dither fillRects/frame
   for (let i = 0; i < 3; i++) {
-    const y = 298 + i * 19;
-    for (let x = -170; x < 760; x += 180) {
-      const fx = x - (((t * (5 + i * 3)) + i * 91) % 180);
-      dither(g, fx, y, 132, 7, 'rgba(220,225,235,.10)', 4);
-    }
+    const y = 298 + i * 19, o = -(((t * (5 + i * 3)) + i * 91) % 180);
+    for (let x = o - 180; x < 700; x += 180) g.drawImage(strip, Math.round(x), y);
   }
 }
 
+// v7.2 perf: region ground detail is a pure function of
+// (id,worldX,w,depth,ledge) — bake per segment, one drawImage per frame.
+const groundCache = new Map();
 export function drawRegionGround(g, id, pal, x, y, w, opts = {}) {
+  if (id === 'frostfall') return drawGroundSegment(g, x, y, w, opts);
+  const depth = opts.depth || 120;
+  const key = id + '|' + (opts.worldX || 0) + '|' + w + '|' + depth + '|' + (opts.ledge ? 1 : 0);
+  let spr = groundCache.get(key);
+  if (!spr) {
+    const [c, cg] = mkCanvas(Math.max(1, Math.ceil(w)), depth + 48);
+    drawRegionGroundRaw(cg, id, pal, 0, 24, w, opts); spr = c;
+    if (groundCache.size > 72) groundCache.delete(groundCache.keys().next().value);
+    groundCache.set(key, spr);
+  }
+  g.drawImage(spr, Math.round(x), Math.round(y) - 24);
+}
+function drawRegionGroundRaw(g, id, pal, x, y, w, opts = {}) {
   if (id === 'frostfall') return drawGroundSegment(g, x, y, w, opts);
   const { tiles } = getRegionArt(id, pal), mat = tiles.mat;
   const depth = opts.depth || 120, wx = opts.worldX || 0, ledge = !!opts.ledge;
@@ -345,14 +359,65 @@ export function drawRegionGround(g, id, pal, x, y, w, opts = {}) {
   g.restore();
 }
 
-/* ---- world decor + landmarks (region data driven) ---- */
-function decorItem(g, kind, x, y, t, pal, id) {
+/* ---- world decor + landmarks (region data driven) ----
+   v7.2 tree-motion root cause: decor/landmark trees were seeded from the
+   SCREEN x (deadTree(g,x,y,150,x|0)), so the fractal reshaped itself every
+   frame as the camera moved — trees visibly crawling/morphing. Seeds now
+   come from the WORLD x, landmarks are world-anchored (the old
+   x = l.x - camX*0.82 - 60 made them slide against the ground), static
+   decor/landmarks bake to sprites, and tree sway is a slow sub-pixel
+   rotation (period ~15s) instead of per-frame regrowth. */
+const spriteCache = new Map();
+function bakeSprite(key, w, h, ax, ay, fn) {
+  let spr = spriteCache.get(key);
+  if (!spr) {
+    const [c, cg] = mkCanvas(w, h); fn(cg, ax, ay);
+    spr = { c, ax, ay };
+    if (spriteCache.size > 64) spriteCache.delete(spriteCache.keys().next().value);
+    spriteCache.set(key, spr);
+  }
+  return spr;
+}
+function drawSprite(g, spr, x, y, swayAng = 0) {
+  if (!swayAng) { g.drawImage(spr.c, Math.round(x - spr.ax), Math.round(y - spr.ay)); return; }
+  g.save(); g.translate(x, y); g.rotate(swayAng);
+  g.drawImage(spr.c, -spr.ax, -spr.ay); g.restore();
+}
+const treeSway = (t, seed) => Math.sin(t * 0.42 + (seed % 23) * 0.31) * 0.0028;
+const DECOR_BOX = { // [w,h,ax,ay] bake box per static/semi-static kind
+  candle: [96, 76, 48, 64], 'holy-flame': [96, 76, 48, 64],
+  statue: [76, 96, 38, 86], pillar: [76, 96, 38, 86],
+  crystal: [96, 88, 48, 76], spore: [96, 88, 48, 76], mushroom: [96, 88, 48, 76],
+  bone: [76, 56, 38, 46], 'thorn-bush': [76, 56, 38, 46], thorns: [76, 56, 38, 46],
+  anvil: [96, 84, 48, 72], 'ember-vent': [96, 84, 48, 72], altar: [96, 84, 48, 72],
+  pine: [270, 180, 135, 158],
+};
+function decorItem(g, kind, x, y, t, pal, id, seed = 0) {
+  if (kind === 'dead-tree') { deadTree(g, x, y, 150, seed | 0, t); return; }
+  const box = DECOR_BOX[kind];
+  if (box) {
+    const spr = bakeSprite('decor|' + kind + '|' + seed, box[0], box[1], box[2], box[3],
+      (cg, ax, ay) => decorItemRaw(cg, kind, ax, ay, 0, pal, id, seed, true));
+    drawSprite(g, spr, x, y, kind === 'pine' ? treeSway(t, seed) : 0);
+    // dynamic flame overlays for candle / anvil family
+    if (kind === 'candle' || kind === 'holy-flame')
+      [-9, 0, 9].forEach((dx, i) => {
+        const h = 14 + i * 5;
+        R(g, x + dx - 1, y - h - 7 + Math.sin(t * 9 + i) * 1.5, 3, 7, '#f59a3c');
+      });
+    else if (kind === 'anvil' || kind === 'ember-vent' || kind === 'altar')
+      R(g, x - 3, y - 34 + Math.sin(t * 8) * 2, 6, 10, '#ffb066');
+    return;
+  }
+  decorItemRaw(g, kind, x, y, t, pal, id, seed, false);
+}
+function decorItemRaw(g, kind, x, y, t, pal, id, seed = 0, bake = false) {
   const acc = pal?.accent || '#e8c877', dark = '#17131f';
   if (kind === 'candle' || kind === 'holy-flame') {
     glowDither(g, x, y - 18, 26, '255,196,96', .4);
     [-9, 0, 9].forEach((dx, i) => {
       const h = 14 + i * 5; R(g, x + dx - 2, y - h, 5, h, '#e8dcc0');
-      R(g, x + dx - 1, y - h - 7 + Math.sin(t * 9 + i) * 1.5, 3, 7, '#f59a3c');
+      if (!bake) R(g, x + dx - 1, y - h - 7 + Math.sin(t * 9 + i) * 1.5, 3, 7, '#f59a3c');
     });
   } else if (kind === 'statue' || kind === 'pillar') {
     R(g, x - 13, y - 8, 26, 8, '#3d4654'); R(g, x - 8, y - 54, 16, 47, '#54687f');
@@ -361,7 +426,7 @@ function decorItem(g, kind, x, y, t, pal, id) {
     dither(g, x - 8, y - 30, 16, 22, '#2c364c', 4);
   } else if (kind === 'banner' || kind === 'war-banner') {
     R(g, x, y - 86, 4, 86, '#2c2118'); R(g, x - 3, y - 88, 34, 4, '#c49a3f');
-    const sway = Math.sin(t * 2.4 + x) * 3;
+    const sway = Math.sin(t * 1.15 + seed * 0.013) * 2; // world-phase, slow
     poly(g, [[x + 4, y - 84], [x + 30 + sway, y - 82], [x + 26 + sway, y - 34],
              [x + 17, y - 44], [x + 5, y - 34]], id === 'ashen' ? '#6e1420' : '#33234f');
     R(g, x + 14, y - 72, 5, 24, acc); R(g, x + 8, y - 64, 17, 4, acc);
@@ -378,26 +443,43 @@ function decorItem(g, kind, x, y, t, pal, id) {
     }
     R(g, x - 7, y - 10, 14, 9, kind === 'bone' ? '#b8ab90' : '#47141f');
   } else if (kind === 'chain') {
-    for (let yy = y - 118; yy < y - 18; yy += 9) R(g, x + Math.sin(yy * .1 + t) * 2, yy, 5, 6, '#2c364c');
+    for (let yy = y - 118; yy < y - 18; yy += 9) R(g, x + Math.sin(yy * .1 + t * .7 + seed * .01) * 1.5, yy, 5, 6, '#2c364c');
     R(g, x - 4, y - 22, 13, 16, '#46525e'); R(g, x, y - 18, 5, 8, acc);
   } else if (kind === 'anvil' || kind === 'ember-vent' || kind === 'altar') {
     R(g, x - 17, y - 12, 34, 12, '#2c2118'); R(g, x - 12, y - 22, 24, 11, '#46525e');
     R(g, x - 12, y - 22, 24, 3, '#8a99a4');
     glowDither(g, x, y - 26, 24, '255,130,50', .42);
-    R(g, x - 3, y - 34 + Math.sin(t * 8) * 2, 6, 10, '#ffb066');
+    if (!bake) R(g, x - 3, y - 34 + Math.sin(t * 8) * 2, 6, 10, '#ffb066');
   } else if (kind === 'pine') {
-    twistedTree(g, x, y, 92, x + 17, '#24333a', '#3d545e', '#46606a');
-  } else if (kind === 'dead-tree') deadTree(g, x, y, 150, x | 0);
+    twistedTree(g, x, y, 92, seed + 17, '#24333a', '#3d545e', '#46606a');
+  } else if (kind === 'dead-tree') deadTree(g, x, y, 150, seed | 0, bake ? undefined : t);
   else { R(g, x - 8, y - 26, 16, 26, pal?.mid || '#3d4654'); R(g, x - 3, y - 34, 6, 8, acc); }
 }
-function landmark(g, kind, x, y, t, pal, id) {
+function landmark(g, kind, x, y, t, pal, id, seed = 0) {
+  if (kind === 'dead-tree') { deadTree(g, x, y, 210, seed | 0, t); return; }
+  const tree = kind === 'mother-tree' || kind === 'root-arch';
+  const box = tree ? [780, 400, 390, 378]
+    : kind === 'rose-window' ? [200, 262, 100, 250]
+    : (kind === 'forge-chimney' || kind === 'broken-gate' || kind === 'war-banner') ? [300, 250, 150, 238]
+    : (kind === 'floating-isle' || kind === 'void-rift' || kind === 'black-sun' || kind === 'throne') ? [320, 330, 160, 300]
+    : (kind === 'cathedral-spire' || kind === 'broken-arch') ? [200, 290, 100, 278]
+    : null;
+  if (box) {
+    const spr = bakeSprite('lm|' + kind + '|' + seed, box[0], box[1], box[2], box[3],
+      (cg, ax, ay) => landmarkRaw(cg, kind, ax, ay, 0, pal, id, seed));
+    drawSprite(g, spr, x, y, tree ? treeSway(t, seed) : 0);
+    return;
+  }
+  landmarkRaw(g, kind, x, y, t, pal, id, seed);
+}
+function landmarkRaw(g, kind, x, y, t, pal, id, seed = 0) {
   const acc = pal?.accent || '#e8c877';
   if (kind === 'rose-window') { R(g, x - 70, y - 230, 140, 230, 'rgba(28,39,64,.82)');
     roseWindow(g, x, y - 150, 52, acc, '#1c2740'); }
   else if (kind === 'mother-tree' || kind === 'root-arch')
-    twistedTree(g, x, y, 292, x + 7, '#1c0a10', '#571f2a', '#6e1f2a');
+    twistedTree(g, x, y, 292, seed + 7, '#1c0a10', '#571f2a', '#6e1f2a');
   else if (kind === 'forge-chimney' || kind === 'broken-gate' || kind === 'war-banner')
-    fortress(g, x - 110, y, 220, 196, pal?.mid || '#5d4034', '#33241e', '#9a7460', acc, x | 0);
+    fortress(g, x - 110, y, 220, 196, pal?.mid || '#5d4034', '#33241e', '#9a7460', acc, seed | 0);
   else if (kind === 'floating-isle' || kind === 'void-rift' || kind === 'black-sun' || kind === 'throne') {
     floatingRock(g, x - 105, y - 150, 210, 82, pal?.near || '#2a1a47', pal?.mid || '#2a1a47',
       '#0d0716', acc, x | 0);
@@ -412,12 +494,12 @@ function landmark(g, kind, x, y, t, pal, id) {
 export function drawRegionDecor(g, data, camX, camY, t, GY) {
   if (!data) return;
   for (const l of data.landmarks || []) {
-    const x = l.x - camX * .82 - 60; // slight parallax, still world-anchored feel
-    if (x > -280 && x < 920) landmark(g, l.kind, x, GY - camY, t, data.palette, data.id);
+    const x = l.x - camX; // world-anchored: no slide against the ground
+    if (x > -440 && x < 1080) landmark(g, l.kind, x, GY - camY, t, data.palette, data.id, l.x);
   }
   for (const d of data.decor || []) {
     const x = d.x - camX, y = (d.y ?? GY) - camY;
-    if (x > -90 && x < 730) decorItem(g, d.kind, x, y, t, data.palette, data.id);
+    if (x > -170 && x < 810) decorItem(g, d.kind, x, y, t, data.palette, data.id, d.x);
   }
 }
 
@@ -427,7 +509,7 @@ export function drawTrainingArena(g, x, y, t, stats, lang, near) {
   R(g, x - 86, y - 112, 10, 112, '#3a2c20'); R(g, x + 76, y - 112, 10, 112, '#3a2c20');
   R(g, x - 94, y - 122, 188, 12, '#4c3b2e'); R(g, x - 94, y - 122, 188, 3, '#eef4fc');
   [-62, 48].forEach((dx, i) => {
-    const sway = Math.sin(t * 2.6 + i * 2) * 3;
+    const sway = Math.sin(t * 1.2 + i * 2) * 2;
     poly(g, [[x + dx, y - 110], [x + dx + 26 + sway, y - 108], [x + dx + 22 + sway, y - 66],
              [x + dx + 13, y - 76], [x + dx + 2, y - 66]], i ? '#33234f' : '#6e1420');
     R(g, x + dx + 10, y - 98, 5, 20, '#e8c877');

@@ -2,7 +2,7 @@ import { G,P } from '../core/state.js';
 import { approach,rnd,clamp } from '../core/utils.js';
 import { sfx } from '../audio.js';
 import { collide } from '../engine/physics.js';
-import { hurtPlayer,tickStatus } from './player.js';
+import { hurtPlayer,tickStatus,dailyMul } from './player.js';
 import { plats } from '../world/level.js';
 import { updateBoss } from './boss.js';
 import { makeEnemyProjectile } from '../systems/progression.js';
@@ -51,7 +51,8 @@ export function separate(e){for(const o of G.enemies){
   const blocked=plats.some(pl=>pl[4]&&nx+11>pl[0]&&nx-11<pl[0]+pl[2]&&
     e.y+40>pl[1]+2&&e.y<pl[1]+pl[3]&&!(e.x+11>pl[0]&&e.x-11<pl[0]+pl[2]));
   if(!blocked)e.x=nx}}}
-export function perceives(e,range=260){const dx=P.x-e.x,dy=Math.abs(P.y-e.y);
+export function perceives(e,range=260){range*=dailyMul('sightMul'); // fog
+ const dx=P.x-e.x,dy=Math.abs(P.y-e.y);
  if(Math.abs(dx)>range||dy>110)return false;
  const facing=Math.sign(dx)===e.dir||Math.abs(dx)<70;
  const heard=(P.noise||0)>0.5&&Math.abs(dx)<range*0.8;
@@ -116,7 +117,7 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
   else{e.dir=dx>0?1:-1;
     e.vx=approach(e.vx,clamp(dx*0.55,-95,95),500*dt);
     e.vy=approach(e.vy,(hoverY-e.y)*3.2,900*dt);
-    if(adx<300&&dy<190&&e.cd<=0){setSt('windup');sfx.telegraph();G.combatT=3}}
+    if(adx<300*dailyMul('sightMul')&&dy<190&&e.cd<=0){setSt('windup');sfx.telegraph();G.combatT=3}}
   e.x+=e.vx*dt;e.y+=e.vy*dt;e.onG=false;
   e.x=clamp(e.x,30,(G.regionData?.width||5600)-30);e.y=clamp(e.y,60,300)}
  else if(e.type==='shieldbearer'){const A=SHIELDBEARER,

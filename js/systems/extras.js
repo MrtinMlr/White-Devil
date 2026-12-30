@@ -399,6 +399,7 @@ export const upgradeCost = level => level >= UPGRADE_MAX ? null
 export const upgradeDamageMul = level => 1 + clamp(int(level), 0, UPGRADE_MAX) * 0.08;
 export const socketsForUpgrade = level => (int(level) >= 4 ? 2 : int(level) >= 2 ? 1 : 0);
 export function upgradeWeapon(weaponId, level, items = {}, souls = 0, discount = 0) {
+  if (weaponId === 'none') return { ok: false, reason: 'unarmed' };
   if (!WEAPONS[weaponId]) return { ok: false, reason: 'unknown-weapon' };
   const cost = upgradeCost(level);
   if (!cost) return { ok: false, reason: 'max-level' };
@@ -421,7 +422,7 @@ export const INFUSIONS = {
 };
 export function infuseWeapon(weaponId, infusionId, items = {}, souls = 0) {
   const inf = INFUSIONS[infusionId];
-  if (!WEAPONS[weaponId] || !inf || infusionId === 'none') return { ok: false, reason: 'invalid' };
+  if (weaponId === 'none' || !WEAPONS[weaponId] || !inf || infusionId === 'none') return { ok: false, reason: 'invalid' };
   const { souls: soulCost = 0, ...mats } = inf.cost;
   for (const [id, n] of Object.entries(mats))
     if (int(obj(items)[id]) < n) return { ok: false, reason: 'missing', missing: { [id]: n - int(obj(items)[id]) } };
@@ -452,7 +453,7 @@ export const GEMS = {
   grave_gem: { id: 'grave_gem', fromItem: 'grave_ash', name: L('گوهر گور', 'Grave Gem'), effects: { curseDamageMul: 0.07, curseBuildup: 6 } },
 };
 export function socketGem(sockets = {}, weaponId, gemId, upgradeLevel = 0) {
-  if (!WEAPONS[weaponId] || !GEMS[gemId]) return { ok: false, reason: 'invalid' };
+  if (weaponId === 'none' || !WEAPONS[weaponId] || !GEMS[gemId]) return { ok: false, reason: 'invalid' };
   const cap = socketsForUpgrade(upgradeLevel);
   const cur = arr(obj(sockets)[weaponId]).filter(Boolean);
   if (!cap) return { ok: false, reason: 'no-sockets', needUpgrade: 2 };
@@ -623,16 +624,22 @@ export function completionBreakdown(progress = {}, extras = {}, totals = {}) {
 }
 
 // ------------------------------------------- challenges, arena, daily, NG+
+// audit4 #1: every challenge names the OBJECTIVE EVENT that completes it.
+// Rules alone never pay: evaluateChallengeEvent() requires the event
+// (boss_killed / region_completed / arena_wave_cleared / run_completed)
+// in the challenge region (daily region enforced, audit4 #2) AND the rules.
 export const CHALLENGES = [
-  { id: 'no_hit_boss', kind: 'boss', name: L('بدون خراش', 'Untouched'), rule: { maxDamageTaken: 0 }, reward: { souls: 800 } },
-  { id: 'no_flask_region', kind: 'region', name: L('تشنگی', 'Thirst'), rule: { maxFlasksUsed: 0 }, reward: { souls: 600 } },
-  { id: 'deathless_run', kind: 'run', name: L('عبور بی‌مرگ', 'Deathless Crossing'), rule: { maxDeaths: 0 }, reward: { relic: 'glass_halo' } },
-  { id: 'rank_s_arena', kind: 'arena', name: L('نمایش S', 'S Performance'), rule: { minRankScore: 700 }, reward: { souls: 500 } },
-  { id: 'speedrun_region', kind: 'region', name: L('باد برف', 'Snow Wind'), rule: { maxTime: 240 }, reward: { souls: 400 } },
-  { id: 'fists_only', kind: 'boss', name: L('مشت خالی', 'Bare Fists'), rule: { weapon: 'none' }, reward: { relic: 'lead_boots' } },
-  { id: 'risk_boss', kind: 'boss', name: L('قمار با مرگ', 'Death Gamble'), rule: { riskRelicEquipped: true }, reward: { souls: 1000 } },
-  { id: 'pacifist_region', kind: 'region', name: L('گذر آرام', 'Quiet Passing'), rule: { maxKills: 0 }, reward: { souls: 700 } },
+  { id: 'no_hit_boss', kind: 'boss', objective: { event: 'boss_killed' }, name: L('بدون خراش', 'Untouched'), rule: { maxDamageTaken: 0 }, reward: { souls: 800 } },
+  { id: 'no_flask_region', kind: 'region', objective: { event: 'region_completed' }, name: L('تشنگی', 'Thirst'), rule: { maxFlasksUsed: 0 }, reward: { souls: 600 } },
+  { id: 'deathless_run', kind: 'run', objective: { event: 'run_completed' }, name: L('عبور بی‌مرگ', 'Deathless Crossing'), rule: { maxDeaths: 0 }, reward: { relic: 'glass_halo' } },
+  { id: 'rank_s_arena', kind: 'arena', objective: { event: 'arena_wave_cleared' }, name: L('نمایش S', 'S Performance'), rule: { minRankScore: 700 }, reward: { souls: 500 } },
+  { id: 'speedrun_region', kind: 'region', objective: { event: 'region_completed' }, name: L('باد برف', 'Snow Wind'), rule: { maxTime: 240 }, reward: { souls: 400 } },
+  { id: 'fists_only', kind: 'boss', objective: { event: 'boss_killed' }, name: L('مشت خالی', 'Bare Fists'), rule: { weapon: 'none' }, reward: { relic: 'lead_boots' } },
+  { id: 'risk_boss', kind: 'boss', objective: { event: 'boss_killed' }, name: L('قمار با مرگ', 'Death Gamble'), rule: { riskRelicEquipped: true }, reward: { souls: 1000 } },
+  { id: 'pacifist_region', kind: 'region', objective: { event: 'region_completed' }, name: L('گذر آرام', 'Quiet Passing'), rule: { maxKills: 0 }, reward: { souls: 700 } },
 ];
+export const challengeObjective = id =>
+  CHALLENGE_BY_ID[id]?.objective || null;
 const CHALLENGE_DESCS = {
   no_hit_boss: L('یک باس را بدون حتی یک خراش بکش.', 'Kill a boss without a single scratch.'),
   no_flask_region: L('یک منطقه را بدون نوشیدن فلاسک تمام کن.', 'Clear a region without drinking a flask.'),
@@ -657,6 +664,10 @@ export function evaluateChallenge(challengeId, run = {}) {
   if (rule.maxTime !== undefined && num(r.time, Infinity) > rule.maxTime) failed.push('time');
   if (rule.minRankScore !== undefined && num(r.rankScore) < rule.minRankScore) failed.push('rankScore');
   if (rule.weapon !== undefined && r.weapon !== rule.weapon) failed.push('weapon');
+  // fists: landing any hit with another weapon during the run also fails,
+  // even if 'none' is re-equipped before the kill (event-fed weaponsUsed).
+  if (rule.weapon !== undefined && arr(r.weaponsUsed)
+      .some(w => w !== rule.weapon)) failed.push('weaponUsed');
   if (rule.riskRelicEquipped && !arr(r.equippedRelics).some(id => RISK_RELICS[id])) failed.push('riskRelic');
   return { ok: !failed.length, failed, reward: failed.length ? null : { ...c.reward } };
 }
@@ -687,7 +698,7 @@ export function dailySeed(date = new Date()) {
 export const DAILY_MODIFIERS = {
   fog: { name: L('مه غلیظ', 'Thick Fog'),
     desc: L('دید کمتر، روح بیشتر (+۱۵٪).', 'Shorter sight, richer souls (+15%).'),
-    soulsMul: 1.15 },
+    soulsMul: 1.15, sightMul: 0.55, fog: true },
   blood_moon: { name: L('ماه خونین', 'Blood Moon'),
     desc: L('دشمنان خشن‌ترند (+۲۰٪ آسیب) اما روحشان بیشتر است (+۲۵٪).',
       'Enemies hit harder (+20%) but yield more souls (+25%).'),
@@ -697,7 +708,8 @@ export const DAILY_MODIFIERS = {
       'Cold in the bones; stamina returns slower.'), staminaRegenMul: 0.8 },
   silent_bells: { name: L('زنگ‌های خاموش', 'Silent Bells'),
     desc: L('زیارتگاه‌ها فلاسک کمتر می‌دهند، اما تمرکز تندتر پر می‌شود.',
-      'Shrines give fewer flasks, but focus fills faster.'), focusGainMul: 1.3 },
+      'Shrines give fewer flasks, but focus fills faster.'),
+    focusGainMul: 1.3, flaskDelta: -1 },
   rich_souls: { name: L('روح‌های سرگردان', 'Wandering Souls'),
     desc: L('روح دریافتی +۴۰٪، امروز فقط.', 'Souls gained +40%, today only.'),
     soulsMul: 1.4 },
@@ -708,10 +720,34 @@ export const DAILY_MODIFIERS = {
     desc: L('غلت گران‌تر، دفع قوی‌تر.', 'Rolls cost more, parries hit harder.'),
     rollCostMul: 1.3, counterMul: 1.3 },
 };
+// Every modifier field the game consumes (audit4 #4). player.js dailyMul()
+// reads the *Mul keys; flaskDelta is additive; fog/sightMul drive enemy
+// perception (enemies.js) + the render fog flag (G.dailyMods, render slice).
+export const DAILY_MODIFIER_KEYS = ['soulsMul', 'enemyDamageMul',
+  'staminaRegenMul', 'focusGainMul', 'flaskDelta', 'damageMul',
+  'playerDamageTakenMul', 'rollCostMul', 'counterMul', 'sightMul'];
+export function dailyModifierEffects(mods = []) {
+  const out = { soulsMul: 1, enemyDamageMul: 1, staminaRegenMul: 1,
+    focusGainMul: 1, flaskDelta: 0, damageMul: 1, playerDamageTakenMul: 1,
+    rollCostMul: 1, counterMul: 1, sightMul: 1, fog: false };
+  for (const id of arr(mods)) { const m = DAILY_MODIFIERS[id]; if (!m) continue;
+    for (const k of DAILY_MODIFIER_KEYS)
+      if (Number.isFinite(m[k]))
+        out[k] = k === 'flaskDelta' ? out[k] + m[k] : out[k] * m[k];
+    if (m.fog) out.fog = true; }
+  return out;
+}
 export function dailyChallenge(date = new Date()) {
   const { key, seed } = dailySeed(date), rnd = mulberry32(seed);
-  const challenge = CHALLENGES[Math.floor(rnd() * CHALLENGES.length)].id;
   const region = REGION_ORDER[Math.floor(rnd() * REGION_ORDER.length)];
+  // Feasible pool only (audit4 #2): boss challenges need a boss region
+  // (crimson has none); deathless_run's objective is the whole run, so it
+  // can never be a single-region daily. Region/arena kinds work anywhere
+  // (arena must be entered in the daily region).
+  const bossRegions = Object.values(BOSS_DEFS).map(d => d.region);
+  const poolCh = CHALLENGES.filter(c => c.id !== 'deathless_run' &&
+    (c.kind !== 'boss' || bossRegions.includes(region)));
+  const challenge = poolCh[Math.floor(rnd() * poolCh.length)].id;
   const pool = Object.keys(DAILY_MODIFIERS);
   const modifiers = [];
   while (modifiers.length < 2) {
@@ -971,7 +1007,7 @@ export function frameBudget(samples = [], budgetMs = 16.7) {
 export const defaultExtras = () => ({ achievements: [], mastery: {}, focus: 0,
   focusMaxBonus: 0, counters: { kills: 0, parries: 0, ripostes: 0,
     noHitBossKills: 0, riskBossKills: 0, deathlessRegions: 0,
-    echoesRecovered: 0 },
+    echoesRecovered: 0, bossReplayWins: 0, challengeWins: 0 },
   bestRankScore: 0, crafted: 0, weaponUpgrades: {}, infusions: {}, sockets: {},
   bossSoulChoices: {}, challengesDone: [], arenaBestWave: 0,
   deathStats: { deaths: 0, byRegion: {}, byCause: {}, byBoss: {},
@@ -985,8 +1021,11 @@ export const defaultExtras = () => ({ achievements: [], mastery: {}, focus: 0,
   backtrackOpened: [], bossIntroSeen: [], zonesSeen: [],
   challengeWins: {}, challengeBest: {}, bossReplayWins: {},
   challengeMods: null,       // active challenge/daily modifier set (below)
-  bossReplay: { bossId: null, unlocked: [], best: {}, attempts: {}, lastMods: [] },
-  arena: { active: false, wave: 0, startedPlayTime: 0, ghost: [], ghostBest: [] },
+  bossReplay: { bossId: null, region: null, mods: [], worldMods: null,
+    startedPlayTime: 0, prevWeapon: null, unlocked: [], best: {},
+    attempts: {}, wins: {}, lastMods: [] },
+  arena: { active: false, wave: 0, phase: 'idle', region: null,
+    nextWaveAt: 0, startedPlayTime: 0, ghost: [], ghostBest: [] },
   speedrun: { running: false, startPlayTime: 0, elapsed: 0,
     splits: {}, best: {}, bestTotal: 0, finished: false },
   attrPoints: 0 });          // unspent attribute points (respec refund)
@@ -1057,15 +1096,28 @@ export function validateExtras(raw) {
   const br = obj(s.bossReplay);
   out.bossReplay = {
     bossId: BOSS_IDS.includes(br.bossId) ? br.bossId : null,
+    region: REGION_ORDER.includes(br.region) ? br.region
+      : (BOSS_DEFS[br.bossId]?.region || null),
+    mods: uniq(arr(br.mods).filter(id => BOSS_REPLAY_MODS[id])).slice(0, 6),
+    worldMods: validateChallengeMods(br.worldMods),
+    startedPlayTime: clamp(num(br.startedPlayTime), 0, 1e7),
+    prevWeapon: WEAPONS[br.prevWeapon] ? br.prevWeapon : null,
     unlocked: uniq(arr(br.unlocked).filter(id => BOSS_IDS.includes(id))),
     best: clampMap(br.best, BOSS_IDS, 0, 1e7),
     attempts: clampMap(br.attempts, BOSS_IDS, 0, 99999),
+    wins: clampMap(br.wins, BOSS_IDS, 0, 99999),
     lastMods: uniq(arr(br.lastMods).filter(id => BOSS_REPLAY_MODS[id])).slice(0, 6) };
   const ar = obj(s.arena);
   out.arena = { active: !!ar.active,
     wave: clamp(int(ar.wave), 0, ARENA_WAVES.length),
+    phase: ['idle', 'spawning', 'fighting', 'intermission', 'done']
+      .includes(ar.phase) ? ar.phase : (ar.active ? 'fighting' : 'idle'),
+    region: REGION_ORDER.includes(ar.region) ? ar.region : null,
+    nextWaveAt: clamp(num(ar.nextWaveAt), 0, 1e7),
     startedPlayTime: clamp(num(ar.startedPlayTime), 0, 1e7),
     ghost: validateGhost(ar.ghost), ghostBest: validateGhost(ar.ghostBest) };
+  if (!out.arena.active) { out.arena.phase = out.arena.phase === 'done'
+    ? 'done' : 'idle'; out.arena.nextWaveAt = 0; }
   const sr = obj(s.speedrun);
   const splitMap = m => Object.fromEntries(Object.entries(obj(m))
     .filter(([k]) => REGION_ORDER.includes(k))
@@ -1296,10 +1348,12 @@ export function validateChallengeMods(raw) {
   const challenge = CHALLENGE_BY_ID[raw.challenge] ? raw.challenge : null;
   // world/level.js challenge modifiers ride in the same object:
   const world = { noHeal: !!raw.noHeal, noHit: !!raw.noHit,
+    enraged: !!raw.enraged, ngPlus: !!raw.ngPlus,
     weaponLock: typeof raw.weaponLock === 'string' && WEAPONS[raw.weaponLock]
       ? raw.weaponLock : null,
     timer: clamp(num(raw.timer), 0, 3600) };
   if (!challenge && !mods.length && !world.noHeal && !world.noHit &&
+      !world.enraged && !world.ngPlus &&
       !world.weaponLock && !world.timer) return null;
   return { challenge, ...world,
     region: REGION_ORDER.includes(raw.region) ? raw.region : null,
@@ -1310,15 +1364,49 @@ export function validateChallengeMods(raw) {
       deaths: clamp(int(obj(raw.baseline).deaths), 0, 99999),
       damageTaken: clamp(num(obj(raw.baseline).damageTaken), 0, 1e9),
       flasksUsed: clamp(int(obj(raw.baseline).flasksUsed), 0, 99999) },
+    prevWeapon: WEAPONS[raw.prevWeapon] ? raw.prevWeapon : null,
     current: { damageTaken: clamp(num(obj(raw.current).damageTaken), 0, 1e9),
-      flasksUsed: clamp(int(obj(raw.current).flasksUsed), 0, 99999) } };
+      flasksUsed: clamp(int(obj(raw.current).flasksUsed), 0, 99999),
+      weaponsUsed: uniq(arr(obj(raw.current).weaponsUsed)
+        .filter(id => WEAPONS[id])).slice(0, 8) } };
 }
 export function challengeStart(challengeId, { region = null, mods = [],
-    daily = null, playTime = 0, baseline = {}, worldMods = {} } = {}) {
+    daily = null, playTime = 0, baseline = {}, worldMods = {},
+    prevWeapon = null } = {}) {
   if (!CHALLENGE_BY_ID[challengeId]) return { ok: false, reason: 'unknown-challenge' };
+  if (daily && !REGION_ORDER.includes(region))
+    return { ok: false, reason: 'daily-region-required' };
   return { ok: true, challengeMods: validateChallengeMods({
     challenge: challengeId, region, mods, daily, ...obj(worldMods),
-    startedPlayTime: playTime, baseline }) };
+    prevWeapon, startedPlayTime: playTime, baseline }) };
+}
+// audit4 #1/#2: the ONLY completion path. ev = {type, region, boss, date};
+// current = cumulative counters (see evaluateChallengeRun). The objective
+// event must match, in the challenge region when one is set (daily always
+// sets it), on the daily date when dated; then rules are judged. Anything
+// else is {ok:false, met:false} and pays nothing — no claim without it.
+export function evaluateChallengeEvent(challengeMods, ev = {}, current = {}) {
+  const cm = validateChallengeMods(challengeMods);
+  if (!cm?.challenge) return { ok: false, met: false, reason: 'no-active-challenge' };
+  const objective = challengeObjective(cm.challenge);
+  const type = obj(ev).type;
+  const typeOk = type === objective?.event ||
+    (objective?.event === 'arena_wave_cleared' && type === 'arena_completed') ||
+    (objective?.event === 'run_completed' && type === 'region_completed' &&
+      obj(ev).region === 'abyss' && obj(ev).final === true);
+  if (!typeOk) return { ok: false, met: false, reason: 'objective-not-met',
+    objective, challenge: cm.challenge };
+  if (cm.region && obj(ev).region && obj(ev).region !== cm.region)
+    return { ok: false, met: false, reason: 'wrong-region',
+      needRegion: cm.region, gotRegion: obj(ev).region,
+      objective, challenge: cm.challenge };
+  if (cm.daily && obj(ev).date && obj(ev).date !== cm.daily)
+    return { ok: false, met: false, reason: 'daily-expired',
+      objective, challenge: cm.challenge };
+  const r = evaluateChallengeRun(cm, current);
+  return { ...r, met: true, reason: r.ok ? null : 'rules-failed',
+    objective, event: { type, region: obj(ev).region || null,
+      boss: obj(ev).boss || null } };
 }
 // current: {kills,deaths,damageTaken,flasksUsed,rankScore,weapon,
 // equippedRelics,playTime} cumulative counters; returns evaluateChallenge
@@ -1334,6 +1422,8 @@ export function evaluateChallengeRun(challengeMods, current = {}) {
     flasksUsed: Math.max(0, int(c.flasksUsed) - b.flasksUsed),
     time: Math.max(0, num(c.playTime) - cm.startedPlayTime),
     rankScore: num(c.rankScore), weapon: c.weapon,
+    weaponsUsed: arr(c.weaponsUsed).length ? arr(c.weaponsUsed)
+      : arr(cm.current?.weaponsUsed),
     equippedRelics: arr(c.equippedRelics) };
   return { ...evaluateChallenge(cm.challenge, run), run, challenge: cm.challenge,
     daily: cm.daily, mods: cm.mods };
@@ -1350,8 +1440,15 @@ export function recordDailyBest(dailyBest = {}, date, seconds) {
 
 // Arena state machine (extras.arena). Menu spawns arenaWave(wave) enemies;
 // clearing a wave pays arenaReward and advances; wave 10 clear = champion.
-export function arenaStart(playTime = 0) {
-  return { active: true, wave: 1, startedPlayTime: num(playTime),
+// Phase machine (audit4 #6): fighting -> intermission (nextWaveAt is a
+// PLAY-time deadline, so pause/menu freezes it — no setTimeout) ->
+// spawning -> fighting. phase/region/nextWaveAt persist (validateExtras)
+// so a reload restores or cleanly cancels the run (audit4 #7).
+export const ARENA_INTERMISSION = 1.3;
+export function arenaStart(playTime = 0, region = null) {
+  return { active: true, wave: 1, phase: 'spawning',
+    region: REGION_ORDER.includes(region) ? region : null,
+    nextWaveAt: 0, startedPlayTime: num(playTime),
     ghost: [], ghostBest: [] };
 }
 export function arenaWaveCleared(arena = {}, playTime = 0) {
@@ -1361,12 +1458,22 @@ export function arenaWaveCleared(arena = {}, playTime = 0) {
   const elapsed = Math.max(0, num(playTime) - num(arena.startedPlayTime));
   return { reward, clearedWave: wave, done,
     arena: { ...obj(arena), active: !done, wave: done ? wave : wave + 1,
+      phase: done ? 'done' : 'intermission',
+      nextWaveAt: done ? 0 : num(playTime) + ARENA_INTERMISSION,
       ghostBest: done && arr(arena.ghost).length ? arr(arena.ghost).slice(-900)
         : arr(arena.ghostBest) },
     elapsed, nextWave: done ? null : arenaWave(wave + 1) };
 }
 export const arenaAbort = (arena = {}) =>
-  ({ ...obj(arena), active: false, wave: 0 });
+  ({ ...obj(arena), active: false, wave: 0, phase: 'idle', nextWaveAt: 0 });
+// Intermission elapsed? Returns {ready, arena} — caller spawns arena.wave
+// and flips phase to 'fighting' once enemies exist.
+export function arenaAdvance(arena = {}, playTime = 0) {
+  const a = obj(arena);
+  if (!a.active || a.phase !== 'intermission') return { ready: false, arena: a };
+  if (num(playTime) < num(a.nextWaveAt)) return { ready: false, arena: a };
+  return { ready: true, arena: { ...a, phase: 'spawning', nextWaveAt: 0 } };
+}
 // Ghost samples are capped/pruned so a long arena run cannot bloat the save.
 export function pruneGhost(ghost = [], maxSamples = 900) {
   const g = arr(ghost).filter(s => s && Number.isFinite(+s.t));
@@ -1397,11 +1504,18 @@ export function bossReplayRecord(bossReplay = {}, bossId, seconds, mods = []) {
   const prevBest = br.best[bossId];
   const improved = num(seconds) > 0 && (!prevBest || num(seconds) < prevBest);
   const soulsMul = cleanMods.reduce((m, id) => m * BOSS_REPLAY_MODS[id].soulsMul, 1);
-  return { ok: true, improved,
-    reward: { souls: Math.round(300 * soulsMul) },
-    bossReplay: { bossId: br.bossId || null, unlocked: uniq([...br.unlocked, bossId]),
+  // Anti-farm: repeat wins on the same boss pay diminishing souls
+  // (300 -> 200 -> 150 -> 120 -> ... floor 20% of base). Best-time and
+  // mod multipliers still apply on top of the diminished base.
+  const priorWins = int(obj(br.wins)[bossId]);
+  const farmMul = Math.max(0.2, 1 / (1 + 0.5 * priorWins));
+  return { ok: true, improved, priorWins, farmMul,
+    reward: { souls: Math.round(300 * soulsMul * farmMul) },
+    bossReplay: { ...br, bossId: null,
+      unlocked: uniq([...br.unlocked, bossId]),
       best: improved ? { ...br.best, [bossId]: num(seconds) } : br.best,
-      attempts: { ...br.attempts, [bossId]: (br.attempts[bossId] || 0) + 1 },
+      attempts: br.attempts,
+      wins: { ...obj(br.wins), [bossId]: priorWins + 1 },
       lastMods: cleanMods } };
 }
 

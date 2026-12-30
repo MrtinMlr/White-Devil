@@ -71,6 +71,31 @@ async function transition(to) {
     toast(G.lang === 'fa' ? 'بارگذاری منطقه ناموفق بود' : 'Region failed to load');
   } finally { transitioning = false; }
 }
+const _projTargets = [];
+// One projectile step; returns keep-alive. In-place compaction in
+// update() replaces filter()+spread allocations per step.
+function stepOneProjectile(p, dt, targets) {
+normalizeProjectile(p);
+if (rndFx() < .65) burst(p.x, p.y, 1,
+  p.kind === 'holy' ? '#ffe9a8' : p.friendly ? '#ffd98a' : '#b060ff',
+  8, 0.28, 0, 2);
+if (!stepProjectile(p, dt)) return false;
+if (!p.ground && pointHitsPlatform(p.x, p.y)) {
+  burst(p.x, p.y, 10, '#b060ff', 90, 0.4, 60, 2); return false; }
+if (p.friendly) {
+  const hit = resolveProjectileHit(p, targets);
+  if (hit) { hitEnemy(hit, p.damageType !== 'physical' ? p.damage * 0.6 : p.damage, p.poise || 1,
+    { elementalDamage: p.damageType !== 'physical' ? p.damage * 0.4 : 0,
+      elementalType: p.damageType,
+      statusBuildup: p.status ? { [p.status]: p.buildup } : null });
+    return !!p.pierce; }
+  return true;
+}
+if (Math.abs(p.x - P.x) < 16 && p.y > P.y && p.y < P.y + 44) {
+  hurtPlayer(p.damage, false, p.x - p.vx * 0.02,
+    { status: p.status, buildup: p.buildup }); return false; }
+return true;
+}
 export function update(dt) { G.time += dt;
   if (G.state === 'play' && !G.loading) {
     G.playTime = (G.playTime || 0) + dt;
@@ -142,30 +167,31 @@ export function update(dt) { G.time += dt;
     const npcNear = npcs.find(n => Math.abs(P.x - n.x) < 52 &&
       !(n.id === 'wounded-knight' && G.wounded && !G.wounded.done));
     const fa = G.lang === 'fa';
+    const prm = G.prompt || (G.prompt = {}); prm.locked = false;
     const sealNear = sealedGates.find(g => !g.open &&
       Math.abs(P.x - g.x) < 64 && g.id !== d?.gate?.id);
     const shrineNear = shrines.find(sh => Math.abs(P.x - sh.x) < 40);
-    if (finisherAvailable(G.boss, P.x))
-      G.prompt = { x: G.boss.x, y: GY - 96,
-        text: fa ? 'E — ضربهٔ نهایی!' : 'E — Finisher!' };
-    else if (sealNear) G.prompt = { x: sealNear.x, y: GY - 120,
-        text: G.progress?.abilities.includes('holy-seal')
-          ? (fa ? 'E — مهر را بشکن' : 'E — Break the seal')
-          : (fa ? 'دروازهٔ مهرشده — مهر مقدس لازم است' : 'Sealed gate — needs the Holy Seal'),
-        locked: !G.progress?.abilities.includes('holy-seal') };
-    else if (G.wounded && !G.wounded.done && Math.abs(P.x - G.wounded.x) < 52)
-      G.prompt = { x: G.wounded.x, y: GY - 66,
-        text: fa ? 'E — نزدیک شو' : 'E — Approach' };
-    else if (npcNear) G.prompt = { x: npcNear.x, y: GY - 84,
-        text: fa ? 'E — گفت‌وگو' : 'E — Talk' };
-    else if (shrineNear && !npcNear) G.prompt = { x: shrineNear.x, y: GY - 92,
-        text: fa ? 'E — زیارتگاه' : 'E — Shrine' };
-    else if (inGateZone()) G.prompt = {
-        x: (d.gate ? d.gate.x + 56 : d.exit.x), y: GY - 196,
-        text: G.gateOpen
-          ? (fa ? 'E — ورود به منطقه بعد' : 'E — Enter the next region')
-          : (fa ? 'E — دروازه بسته است' : 'E — The gate is sealed'),
-        locked: !G.gateOpen };
+    if (finisherAvailable(G.boss, P.x)) {
+      prm.x = G.boss.x; prm.y = GY - 96;
+      prm.text = fa ? 'E — ضربهٔ نهایی!' : 'E — Finisher!'; }
+    else if (sealNear) { prm.x = sealNear.x; prm.y = GY - 120;
+      prm.text = G.progress?.abilities.includes('holy-seal')
+        ? (fa ? 'E — مهر را بشکن' : 'E — Break the seal')
+        : (fa ? 'دروازهٔ مهرشده — مهر مقدس لازم است' : 'Sealed gate — needs the Holy Seal');
+      prm.locked = !G.progress?.abilities.includes('holy-seal'); }
+    else if (G.wounded && !G.wounded.done && Math.abs(P.x - G.wounded.x) < 52) {
+      prm.x = G.wounded.x; prm.y = GY - 66;
+      prm.text = fa ? 'E — نزدیک شو' : 'E — Approach'; }
+    else if (npcNear) { prm.x = npcNear.x; prm.y = GY - 84;
+      prm.text = fa ? 'E — گفت‌وگو' : 'E — Talk'; }
+    else if (shrineNear && !npcNear) { prm.x = shrineNear.x; prm.y = GY - 92;
+      prm.text = fa ? 'E — زیارتگاه' : 'E — Shrine'; }
+    else if (inGateZone()) {
+      prm.x = (d.gate ? d.gate.x + 56 : d.exit.x); prm.y = GY - 196;
+      prm.text = G.gateOpen
+        ? (fa ? 'E — ورود به منطقه بعد' : 'E — Enter the next region')
+        : (fa ? 'E — دروازه بسته است' : 'E — The gate is sealed');
+      prm.locked = !G.gateOpen; }
     else G.prompt = null;
     if (P.intBuf > 0 && d) {
       if (finisherAvailable(G.boss, P.x)) { P.intBuf = 0; tryFinisher(); }
@@ -205,27 +231,13 @@ export function update(dt) { G.time += dt;
       else if (!step._shown) { step._shown = true; toast(step[G.lang]); } }
     // Projectiles (audit3 #2): ownerTeam decides targets — player shots
     // hit enemies/boss, enemy shots only the hero, never each other.
-    G.projectiles = G.projectiles.filter(p => {
-      normalizeProjectile(p);
-      if (rndFx() < .65) burst(p.x, p.y, 1,
-        p.kind === 'holy' ? '#ffe9a8' : p.friendly ? '#ffd98a' : '#b060ff',
-        8, 0.28, 0, 2);
-      if (!stepProjectile(p, dt)) return false;
-      if (!p.ground && pointHitsPlatform(p.x, p.y)) {
-        burst(p.x, p.y, 10, '#b060ff', 90, 0.4, 60, 2); return false; }
-      if (p.friendly) {
-        const hit = resolveProjectileHit(p, [...G.enemies, G.boss]);
-        if (hit) { hitEnemy(hit, p.damageType !== 'physical' ? p.damage * 0.6 : p.damage, p.poise || 1,
-          { elementalDamage: p.damageType !== 'physical' ? p.damage * 0.4 : 0,
-            elementalType: p.damageType,
-            statusBuildup: p.status ? { [p.status]: p.buildup } : null });
-          return !!p.pierce; }
-        return true;
-      }
-      if (Math.abs(p.x - P.x) < 16 && p.y > P.y && p.y < P.y + 44) {
-        hurtPlayer(p.damage, false, p.x - p.vx * 0.02,
-          { status: p.status, buildup: p.buildup }); return false; }
-      return true; });
+    { const list = G.projectiles; let w = 0;
+      const targets = _projTargets; targets.length = 0;
+      for (const e of G.enemies) targets.push(e);
+      if (G.boss) targets.push(G.boss);
+      for (let i = 0; i < list.length; i++) { const p = list[i];
+        if (stepOneProjectile(p, dt, targets)) list[w++] = p; }
+      list.length = w; }
     tickExtras(dt);
     // quest reach objectives + state poll, throttled (never soft-lock)
     G._questT = (G._questT || 0) - dt;
@@ -236,21 +248,27 @@ export function update(dt) { G.time += dt;
     G.cam.x = lerp(G.cam.x, tx, 1 - Math.exp(-5.2 * dt));
     const ty = clamp(P.y - 238 + clamp(P.vy * 0.045, -22, 30), -46, 26);
     G.cam.y = lerp(G.cam.y, ty, 1 - Math.exp(-4.2 * dt));
-    updateHUD();
+    G._hudT = (G._hudT || 0) - dt; // DOM HUD at 30Hz, not per sim step
+    if (G._hudT <= 0) { G._hudT = 1 / 30; updateHUD(); }
   }
   const q = QUALITY[G.S.qual] || QUALITY[1];
   const snowN = Math.round((G.S.parts === 0 ? 30 : G.S.parts === 1 ? 70 : 125) * q.parts);
   while (G.snow.length < snowN) G.snow.push({ x: rndFx() * W, y: rndFx() * H,
     v: 16 + rndFx() * 36, ph: rndFx() * 9, sz: rndFx() < .24 ? 3 : 2 });
   G.snow.length = Math.min(G.snow.length, snowN);
-  G.snow.forEach(s => { s.y += s.v * dt; s.x += (-19 + Math.sin(G.time * 1.9 + s.ph) * 17) * dt;
-    if (s.y > H + 4) { s.y = -4; s.x = rndFx() * W; } if (s.x < -4) s.x = W + 4; });
+  for (let i = 0; i < G.snow.length; i++) { const s = G.snow[i];
+    s.y += s.v * dt; s.x += (-19 + Math.sin(G.time * 1.9 + s.ph) * 17) * dt;
+    if (s.y > H + 4) { s.y = -4; s.x = rndFx() * W; } if (s.x < -4) s.x = W + 4; }
   if (G.state === 'play' && rndFx() < .10 * (G.S.parts + 1) / 3 * q.parts)
     burst(G.cam.x + rndFx() * W, H - 20 - rndFx() * 80, 1,
       rndFx() < .72 ? '#e07840' : '#f2d38a', 26, 1.6, -26, 2);
-  POOL.forEach(p => { if (!p.on) return; p.life -= dt; p.x += p.vx * dt;
-    p.y += p.vy * dt; p.vy += p.g * dt; if (p.life <= 0) p.on = false; });
-  G.floaters = G.floaters.filter(f => { f.t += dt; f.y -= 34 * dt; return f.t < 0.85; });
+  for (let i = 0; i < POOL.length; i++) { const p = POOL[i]; if (!p.on) continue;
+    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    if (p.life <= 0) p.on = false; }
+  { const fl = G.floaters; let w = 0;
+    for (let i = 0; i < fl.length; i++) { const f = fl[i];
+      f.t += dt; f.y -= 34 * dt; if (f.t < 0.85) fl[w++] = f; }
+    fl.length = w; }
 }
 export const STEP = 1 / 60; let acc = 0, last = performance.now();
 export function stepSim(dt) { if (G.hitstop > 0) { G.hitstop -= dt; dt *= 0.06; }
@@ -261,25 +279,66 @@ export function stepSim(dt) { if (G.hitstop > 0) { G.hitstop -= dt; dt *= 0.06; 
 // Render interpolation: sim is fixed 60Hz; on 90/120Hz screens drawing the
 // raw state repeats frames and feels stiff. Snapshot pre-step positions and
 // let render.js blend by G.alpha. Teleports (dx>90) snap instead of sliding.
-function snapshot() {
-  const m = G.prevPos = G.prevPos || new Map();
-  m.clear();
-  m.set(P, { x: P.x, y: P.y });
-  for (const e of G.enemies) m.set(e, { x: e.x, y: e.y });
-  if (G.boss) m.set(G.boss, { x: G.boss.x, y: G.boss.y });
-  G.prevCam = { x: G.cam.x, y: G.cam.y };
+function snapshot() { // pooled fields: zero allocation per frame
+  P._px = P.x; P._py = P.y;
+  for (let i = 0; i < G.enemies.length; i++) {
+    const e = G.enemies[i]; e._px = e.x; e._py = e.y; }
+  if (G.boss) { G.boss._px = G.boss.x; G.boss._py = G.boss.y; }
+  const pc = G.prevCam || (G.prevCam = { x: 0, y: 0 });
+  pc.x = G.cam.x; pc.y = G.cam.y;
 }
+// Frame-pacing metrics for QA (audit4): ring of the last 240 frame times
+// + sim/draw split. window.__wdPerf.snapshot() -> {avgMs, p50Ms, p99Ms,
+// low1Fps, spikes(>25ms), worstMs, simMs, drawMs, steps, frames};
+// .stats is the same object refreshed 2x/s for the debug HUD (backtick).
+// No per-frame allocation: fixed Float32Array, stats mutated in place.
+const PERF_N = 240, perfFrame = new Float32Array(PERF_N);
+let perfI = 0, perfCount = 0, perfSpikes = 0, perfSim = 0, perfDraw = 0;
+const perfStats = { avgMs: 0, p50Ms: 0, p99Ms: 0, low1Fps: 0, spikes: 0,
+  worstMs: 0, simMs: 0, drawMs: 0, steps: 0, frames: 0 };
+function perfSnapshot() {
+  const n = Math.min(perfCount, PERF_N);
+  if (!n) return perfStats;
+  const sorted = Array.from(perfFrame.subarray(0, n)).sort((a, b) => a - b);
+  let sum = 0; for (let i = 0; i < n; i++) sum += sorted[i];
+  perfStats.avgMs = +(sum / n).toFixed(2);
+  perfStats.p50Ms = +sorted[n >> 1].toFixed(2);
+  perfStats.p99Ms = +sorted[Math.min(n - 1, Math.floor(n * 0.99))].toFixed(2);
+  perfStats.low1Fps = perfStats.p99Ms > 0 ? Math.round(1000 / perfStats.p99Ms) : 0;
+  perfStats.worstMs = +sorted[n - 1].toFixed(1);
+  perfStats.spikes = perfSpikes;
+  perfStats.simMs = +perfSim.toFixed(2);
+  perfStats.drawMs = +perfDraw.toFixed(2);
+  perfStats.frames = perfCount;
+  return perfStats;
+}
+if (typeof window !== 'undefined')
+  window.__wdPerf = { snapshot: perfSnapshot, stats: perfStats,
+    reset() { perfI = 0; perfCount = 0; perfSpikes = 0; } };
 export function startLoop() {
-  let fpsN = 0, fpsT = performance.now();
+  let fpsN = 0, fpsT = performance.now(), perfT = fpsT;
   function frame(now) { requestAnimationFrame(frame);
-    let dtR = Math.min((now - last) / 1000, 0.05); last = now;
+    const rawMs = now - last;
+    let dtR = Math.min(rawMs / 1000, 0.05); last = now;
+    if (rawMs > 0 && rawMs < 1000) {
+      perfFrame[perfI] = rawMs; perfI = (perfI + 1) % PERF_N;
+      perfCount++; if (rawMs > 25) perfSpikes++;
+    }
     fpsN++; if (now - fpsT >= 1000) { G.fps = fpsN; fpsN = 0; fpsT = now; }
+    const t0 = performance.now();
     latchInputs(); acc += dtR; let n = 0;
-    if (acc >= STEP) snapshot();
-    while (acc >= STEP && n < 4) { stepSim(STEP); acc -= STEP; n++; }
+    // snapshot before EACH step: interpolation spans exactly one step even
+    // on catch-up frames (hero no longer trails the whole catch-up jump)
+    while (acc >= STEP && n < 4) { snapshot(); stepSim(STEP); acc -= STEP; n++; }
     if (n === 4) acc = 0;
+    perfStats.steps = n;
     G.alpha = clamp(acc / STEP, 0, 1);
     G.trauma = Math.max(0, G.trauma - dtR * 1.8);
-    draw(); }
+    const t1 = performance.now();
+    draw();
+    const t2 = performance.now();
+    perfSim = perfSim * 0.9 + (t1 - t0) * 0.1;
+    perfDraw = perfDraw * 0.9 + (t2 - t1) * 0.1;
+    if (now - perfT >= 500) { perfT = now; perfSnapshot(); } }
   requestAnimationFrame(frame);
 }

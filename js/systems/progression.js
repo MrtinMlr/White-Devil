@@ -47,6 +47,30 @@ const LIGHT_CANCEL = ['combo', 'roll', 'block'];
 const END_CANCEL = ['roll', 'block'];
 
 export const WEAPONS = {
+  // Bare fists (audit4 #3): a REAL unarmed weapon so fists_only / replay
+  // 'fists' are playable. Deliberately weak + short (combo ~40% of
+  // longsword, range 52 vs 78), no element, no weapon skill, cannot be
+  // upgraded/infused/socketed (extras guards), always equipable for free
+  // in the bag (menu) — it is never bought or added to weaponsOwned.
+  none: {
+    id: 'none', class: 'fists', unarmed: true,
+    name: { fa: 'مشت خالی', en: 'Bare Fists' },
+    desc: {
+      fa: 'بدون سلاح؛ مشت‌های خودت. کوتاه، ضعیف، اما همیشه با توست.',
+      en: 'No weapon; your own fists. Short and weak, but always with you.',
+    },
+    scaling: { strength: 0.008, dexterity: 0.004, faith: 0, abyss: 0 },
+    element: null,
+    visual: { kind: 'fists', len: 16, width: 3, guard: 0, blade: '#d8b48f', edge: '#8a6a4a', shine: '#ffe9c9', grip: '#8a6a4a', gem: null, trail: '#e8d8c0', offhand: { len: 15, width: 3, angleOffset: -0.5 } },
+    combo: [
+      atk(0.045, 0.070, 0.110, 6, 1, 9, 52, 165, LIGHT_CANCEL),
+      atk(0.045, 0.070, 0.110, 6, 1, 9, 52, 180, LIGHT_CANCEL),
+      atk(0.060, 0.080, 0.190, 9, 2, 11, 54, 205, END_CANCEL),
+    ],
+    heavy: atk(0.130, 0.100, 0.300, 15, 3, 20, 56, 235, END_CANCEL),
+    air: atk(0.040, 0.080, 0.130, 7, 1, 9, 52, 140, ['roll']),
+    plunge: atk(0.050, 0.260, 0.200, 13, 2, 15, 48, 0, END_CANCEL),
+  },
   greatsword: {
     id: 'greatsword', class: 'greatsword',
     name: { fa: 'شمشیر بزرگِ سپید', en: 'Pale Greatsword' },
@@ -889,7 +913,13 @@ export function resolveProjectileHit(p, targets) {
   for (const e of targets || []) {
     if (!e || e.dead || p.hitSet.has(e)) continue;
     if (!projectileCanHit(p, e.type === 'player' ? TEAM.PLAYER : TEAM.ENEMY)) continue;
-    if (projectileHitTest(p, e)) { p.hitSet.add(e); return e; }
+    if (projectileHitTest(p, e)) { p.hitSet.add(e);
+      // audit4 #11: stamp the REAL impact point on the target so
+      // hitEnemy -> resolveBossDamage tests the weak point where the
+      // projectile actually landed, not at the player's position.
+      // hitEnemy consumes (clears) this; loop.js needs no change.
+      e._lastProjHit = { x: p.x, y: p.y, kind: p.kind || null };
+      return e; }
   }
   return null;
 }

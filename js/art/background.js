@@ -94,7 +94,24 @@ function cathedral(g,bx,by,s,ruined){ // by = base; s = scale
   for(let i=0;i<6;i++)px(g,bx+u(8+i*25),by-u(60),u(6),u(60),sh);          // buttresses
 }
 
-export function deadTree(g,x,y,h,seed){ // gnarled: tapered forked limbs, snow on top faces
+// v7.2 perf: the recursive fractal tree was redrawn every frame (thousands
+// of fillRects). Bake each (h,seed) once to an offscreen sprite; per frame
+// it is one drawImage plus a barely-there sway (period ~14s, top moves
+// under a pixel) so trees feel alive without visibly moving.
+const treeCache=new Map();
+export function deadTree(g,x,y,h,seed,t){
+  const key=h+'|'+seed; let spr=treeCache.get(key);
+  if(!spr){ const W=Math.ceil(h*2.6),H=Math.ceil(h+28);
+    const [c,cg]=mkCanvas(W,H); deadTreeRaw(cg,W/2,H-10,h,seed);
+    spr={c,ax:W/2,ay:H-10};
+    if(treeCache.size>28)treeCache.delete(treeCache.keys().next().value);
+    treeCache.set(key,spr); }
+  if(t===undefined){ g.drawImage(spr.c,Math.round(x-spr.ax),Math.round(y-spr.ay)); return; }
+  const ang=Math.sin(t*0.45+(seed%17)*0.37)*0.0032;
+  g.save(); g.translate(x,y); g.rotate(ang);
+  g.drawImage(spr.c,-spr.ax,-spr.ay); g.restore();
+}
+function deadTreeRaw(g,x,y,h,seed){ // gnarled: tapered forked limbs, snow on top faces
   const rnd=makeRnd(seed);
   function branch(bx,by,ang,len,w,depth){
     const mx=bx+Math.sin(ang)*len*.52,my=by-Math.cos(ang)*len*.52;
@@ -161,15 +178,21 @@ export function bakeBackground(){
   fogBand(ng,326,22,.22,29);
   return{sky,far,mid,near,W:BG_W,H:BG_H};
 }
+const fogStrips=new Map();
+export function fogStrip(alpha){ let c=fogStrips.get(alpha);
+  if(!c){ const [cv,cg]=mkCanvas(170,7);
+    dither(cg,0,0,128,7,PAL.fog+alpha+")",4); c=cv; fogStrips.set(alpha,c); }
+  return c; }
 export function drawBackground(g,bg,camX,t){
   g.drawImage(bg.sky,0,0);
   const layer=(c,f)=>{const o=-(((camX*f)%BG_W)+BG_W)%BG_W;
     g.drawImage(c,o,0);g.drawImage(c,o+BG_W,0)};
   layer(bg.far,.10);layer(bg.mid,.26);layer(bg.near,.48);
-  // live fog drift in front of near plane, behind gameplay
-  for(let i=0;i<4;i++){const y=292+i*17;
-    for(let x=-160;x<760;x+=170){const fx=x-(((t*(6+i*3))+i*83)%170);
-      dither(g,fx,y,128,7,PAL.fog+(0.10+i*0.035)+")",4)}}
+  // live fog drift in front of near plane, behind gameplay (baked strip,
+  // two drawImages per band instead of ~1500 dither fillRects)
+  for(let i=0;i<4;i++){const y=292+i*17,strip=fogStrip(0.10+i*0.035);
+    const o=-(((t*(6+i*3))+i*83)%170);
+    for(let x=o-170;x<700;x+=170)g.drawImage(strip,Math.round(x),y)}
 }
 
 /* ============================================================
@@ -178,7 +201,21 @@ export function drawBackground(g,bg,camX,t){
    supports:true}. Detail is hashed from worldX so it is stable
    while scrolling. Call per platform; depth defaults to 150.
    ============================================================ */
+// v7.2 perf: ground detail (strata/stones/snowcap/supports) is a pure
+// function of (worldX,w,depth,supports) — bake per segment, drawImage per
+// frame. Callers pass a fixed depth so the key is stable while camY lerps.
+const groundCache=new Map();
 export function drawGroundSegment(g,x,y,w,opts){
+  opts=opts||{}; const depth=opts.depth||150;
+  const key=(opts.worldX||0)+'|'+w+'|'+depth+'|'+(opts.supports===false?0:1);
+  let spr=groundCache.get(key);
+  if(!spr){ const [c,cg]=mkCanvas(Math.max(1,Math.ceil(w)),depth+20);
+    drawGroundRaw(cg,0,20,w,opts); spr=c;
+    if(groundCache.size>72)groundCache.delete(groundCache.keys().next().value);
+    groundCache.set(key,spr); }
+  g.drawImage(spr,Math.round(x),Math.round(y)-20);
+}
+function drawGroundRaw(g,x,y,w,opts){
   opts=opts||{};const wx0=opts.worldX||0,depth=opts.depth||150;
   const H1=n=>hashN(wx0*.37+n);
   px(g,x,y+4,w,depth,PAL.rockSh);
@@ -237,7 +274,20 @@ export function drawGroundSegment(g,x,y,w,opts){
    SHRINE — drawShrine(g,x,y,t,lit)  x=center, y=ground line.
    Ornate golden reliquary ~56 wide, 118 tall. t = seconds.
    ============================================================ */
+// v7.2 perf: shrine body is static per lit state — bake it; only the
+// candle flames, one soft glow and the ember stay dynamic.
+const shrineCache=new Map();
 export function drawShrine(g,x,y,t,lit){
+  let spr=shrineCache.get(lit?1:0);
+  if(!spr){ const [c,cg]=mkCanvas(168,176); // glows baked in (alpha sprite)
+    drawShrineBody(cg,84,164,0,lit,true); spr=c; shrineCache.set(lit?1:0,spr); }
+  g.drawImage(spr,Math.round(x-84),Math.round(y-164));
+  if(lit){ const fl=Math.round(Math.sin(t*11+x)*1.6+Math.sin(t*23)*.8);
+    for(let i=-1;i<=1;i++){const cx=x+i*8,fh=11+fl*(i===0?1:.5);
+      px(g,cx-2,y-32-fh,5,fh,PAL.flame);px(g,cx-1,y-30-fh,3,fh-3,PAL.candle)}
+    if(hashN((t*2)|0)>.4)px(g,x+Math.sin(t*3)*14,y-70-((t*14)%26),2,2,PAL.goldHi); }
+}
+function drawShrineBody(g,x,y,t,lit,bake=false){ // bake: glows in, flames/ember out
   const G=lit?PAL:{...PAL,goldHi:"#cfc4a4",goldLit:"#b3a37e",goldMid:"#8a7a54",
                    goldSh:"#5f5138",flame:"#7a6a4a",candle:"#a89a7c"};
   if(lit)glowDither(g,x,y-52,74,"255,196,96",.30);
@@ -253,8 +303,9 @@ export function drawShrine(g,x,y,t,lit){
   const fl=lit?Math.round(Math.sin(t*11+x)*1.6+Math.sin(t*23)*.8):0;
   if(lit){glowDither(g,x,y-42,30,"255,180,80",.5);
     for(let i=-1;i<=1;i++){const cx=x+i*8,fh=11+fl*(i===0?1:.5);
-      px(g,cx-2,y-32,5,7,"#e8dcc0");px(g,cx-2,y-32-fh,5,fh,G.flame);
-      px(g,cx-1,y-30-fh,3,fh-3,G.candle)}}
+      px(g,cx-2,y-32,5,7,"#e8dcc0");
+      if(!bake){px(g,cx-2,y-32-fh,5,fh,G.flame);
+      px(g,cx-1,y-30-fh,3,fh-3,G.candle)}}}
   else px(g,x-3,y-44,7,12,G.goldSh);
   for(let d=-3;d<=3;d++){linePx(g,x-20,y-58+Math.abs(d)*0+d*8,x+20,y-58+32+d*8-8,2,G.goldMid);
     linePx(g,x+20,y-58+d*8,x-20,y-58+32+d*8-8,2,G.goldSh)}
@@ -277,7 +328,7 @@ export function drawShrine(g,x,y,t,lit){
   px(g,x-1,y-122,3,3,G.goldHi);
   [-26,23].forEach(dx=>{linePx(g,x+dx+2,y-66,x+dx+2,y-56,2,G.goldSh);    // bells
     px(g,x+dx,y-56,6,6,G.goldLit);px(g,x+dx-1,y-51,8,2,G.goldMid)});
-  if(lit&&hashN((t*2)|0)>.4)px(g,x+Math.sin(t*3)*14,y-70-((t*14)%26),2,2,G.goldHi); // ember
+  if(!bake&&lit&&hashN((t*2)|0)>.4)px(g,x+Math.sin(t*3)*14,y-70-((t*14)%26),2,2,G.goldHi); // ember
 }
 
 /* ============================================================

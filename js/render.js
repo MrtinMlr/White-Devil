@@ -15,10 +15,10 @@ import { ghostAt } from './systems/extras.js';
 export const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
 ctx.imageSmoothingEnabled=false;
 // Interpolated render positions (loop.js snapshots pre-step state).
-const ix=e=>{const p=G.prevPos?.get(e);if(!p||Math.abs(e.x-p.x)>90)return e.x;
- return p.x+(e.x-p.x)*(G.alpha??1)};
-const iy=e=>{const p=G.prevPos?.get(e);if(!p||Math.abs(e.y-p.y)>90)return e.y;
- return p.y+(e.y-p.y)*(G.alpha??1)};
+const ix=e=>{if(e._px===undefined||Math.abs(e.x-e._px)>90)return e.x;
+ return e._px+(e.x-e._px)*(G.alpha??1)};
+const iy=e=>{if(e._py===undefined||Math.abs(e.y-e._py)>90)return e.y;
+ return e._py+(e.y-e._py)*(G.alpha??1)};
 const camX=()=>{const p=G.prevCam;
  const base=!p||Math.abs(G.cam.x-p.x)>90?G.cam.x
   :p.x+(G.cam.x-p.x)*(G.alpha??1);
@@ -27,31 +27,37 @@ const camX=()=>{const p=G.prevCam;
 const camY=()=>{const p=G.prevCam;if(!p||Math.abs(G.cam.y-p.y)>90)return G.cam.y;
  return p.y+(G.cam.y-p.y)*(G.alpha??1)};
 // Scene rendering: parallax, world props, actors, particles, vignette.
+let _tombCache=null,_tombPlats=null;
+function tombstones(){ if(_tombPlats===plats&&_tombCache)return _tombCache;
+ _tombPlats=plats;_tombCache=[];
+ for(let i=0;i<80;i++){const wx=i*72+hash(i*3)*40;
+  if(plats.some(p=>p[1]>=GY&&wx>p[0]&&wx<p[0]+p[2]))
+   _tombCache.push({wx,h:10+hash(i*7)*18});}
+ return _tombCache; }
 export function drawWorld(){
  const cx=camX(),cy=camY();
  plats.forEach(p=>{const x=p[0]-cx,y=p[1]-cy;
   if(x+p[2]<-30||x>W+30)return;
   const ground=p[1]>=GY;
   drawRegionGround(ctx,G.region,G.regionData?.palette,x,y,p[2],{worldX:p[0],
-    depth:ground?H-y+60:18,supports:ground,ledge:!ground})});
+    depth:ground?168:18,supports:ground,ledge:!ground})});
  /* environmental storytelling: tombstones, broken crosses, banners */
- for(let i=0;G.region==='frostfall'&&i<80;i++){const wx=i*72+hash(i*3)*40,x=Math.round(wx-cx);
+ if(G.region==='frostfall'){const y=GY-cy;
+  for(const tb of tombstones()){const x=Math.round(tb.wx-cx);
   if(x<-30||x>W+30)continue;
-  const onGround=plats.some(p=>p[1]>=GY&&wx>p[0]&&wx<p[0]+p[2]);
-  if(!onGround)continue;
-  const h=10+hash(i*7)*18,y=GY-cy;
+  const h=tb.h;
   px(ctx,x-5,y-h,10,h,'#4a5462');px(ctx,x-5,y-h,10,3,'#eef4fc');
   px(ctx,x-5,y-h+5,10,2,'#333c48');
   if(h>21){px(ctx,x-1,y-h-9,3,10,'#4a5462');px(ctx,x-6,y-h-7,13,3,'#4a5462');
-   px(ctx,x-6,y-h-7,13,1,'#eef4fc')}}
+   px(ctx,x-6,y-h-7,13,1,'#eef4fc')}}}
  shrines.forEach(s=>{const x=s.x-cx,y=GY-cy;
   if(x>-90&&x<W+90)drawShrine(ctx,x,y,G.time,s.lit)});
  drawRegionDecor(ctx,G.regionData,cx,cy,G.time,GY);
  {const tr=G.regionData?.training;if(tr){const x=tr.x-cx;
   if(x>-180&&x<W+180)drawTrainingArena(ctx,x,GY-cy,G.time,G.training,G.lang,Math.abs(P.x-tr.x)<190)}}
  /* hero tree by first shrine, like reference */
- {const x=430-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,196,31)}
- {const x=3560-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,168,97)}
+ {const x=430-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,196,31,G.time)}
+ {const x=3560-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,168,97,G.time)}
  drawDecals(cx,cy);
  drawWorldObjects(cx,cy);
  // traps / movers / pickups / npcs / echo / gate (v6 regions)
@@ -113,6 +119,13 @@ function heroState(){
  if(!P.onG)return[P.vy<0?'jump':'fall',0];
  if(Math.abs(P.vx)>40)return['run',Math.floor(P.runPh*6)%6];
  return['idle',0]}
+let _vig=null;
+function vignette(){ if(_vig)return _vig;
+ const c=document.createElement('canvas');c.width=W;c.height=H;
+ const g=c.getContext('2d');
+ const gr=g.createRadialGradient(W/2,H/2,H*.42,W/2,H/2,H*1.02);
+ gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(4,4,10,.42)');
+ g.fillStyle=gr;g.fillRect(0,0,W,H);_vig=c;return c; }
 export function draw(){
  // v7.1 world tick (zones/shortcuts/destructibles/patrols/cinematic).
  // Integrator may move this into loop.js update(); dt guard prevents doubles.
@@ -174,9 +187,12 @@ export function draw(){
   glowDither(ctx,x,y,p.r>10?p.r+8:15,col,.5);
   px(ctx,x-4,y-4,8,8,p.kind==='holy'?'#fff3cf':'#e6ccff');
   px(ctx,x-2,y-2,4,4,'#ffffff')});
- POOL.forEach(p=>{if(!p.on)return;ctx.globalAlpha=clamp(p.life/p.max,0,1);
-  px(ctx,p.x-RCX,p.y-RCY,p.sz,p.sz,p.col)});ctx.globalAlpha=1;
- G.snow.forEach(s=>px(ctx,s.x,s.y,s.sz,s.sz,G.regionData?.palette?.particle||'rgba(248,250,252,.9)'));
+ for(let i=0;i<POOL.length;i++){const p=POOL[i];if(!p.on)continue;
+  ctx.globalAlpha=clamp(p.life/p.max,0,1);
+  px(ctx,p.x-RCX,p.y-RCY,p.sz,p.sz,p.col)}ctx.globalAlpha=1;
+ {const scol=G.regionData?.palette?.particle||'rgba(248,250,252,.9)';
+  for(let i=0;i<G.snow.length;i++){const s=G.snow[i];
+   px(ctx,s.x,s.y,s.sz,s.sz,scol)}}
  ctx.font='bold 13px Vazirmatn,Tahoma';ctx.textAlign='center';
  G.floaters.forEach(f=>{ctx.globalAlpha=1-f.t/0.85;ctx.fillStyle=f.col;
   ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=3;
@@ -189,20 +205,24 @@ export function draw(){
   ctx.fillRect(x,0,10,H);ctx.fillRect(x-3,0,16,16);ctx.fillRect(x-3,H-18,16,18);
   ctx.fillStyle='rgba(238,244,252,.35)';ctx.fillRect(x-3,0,16,3);
   ctx.fillStyle='rgba(16,14,24,.30)'}
- if(G.S.qual){const g=ctx.createRadialGradient(W/2,H/2,H*.42,W/2,H/2,H*1.02);
-  g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(4,4,10,.42)');
-  ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+ if(G.S.qual)ctx.drawImage(vignette(),0,0);
+ /* daily fog modifier visual (audit4 #4): sight really shrinks */
+ if(G.dailyMods?.fog&&G.state==='play'){const fg=ctx.createRadialGradient(W/2,H/2,H*0.22,W/2,H/2,H*0.72);
+  fg.addColorStop(0,'rgba(180,190,205,0)');fg.addColorStop(1,'rgba(180,190,205,0.55)');
+  ctx.fillStyle=fg;ctx.fillRect(0,0,W,H)}
  /* low-hp heartbeat vignette */
  if(G.state==='play'&&P.hp<=25&&!P.dead){
   ctx.fillStyle=`rgba(140,10,16,${0.10+0.08*Math.sin(G.time*5.2)})`;
   ctx.fillRect(0,0,W,14);ctx.fillRect(0,H-14,W,14);
   ctx.fillRect(0,0,14,H);ctx.fillRect(W-14,0,14,H)}
- if(G.debug){ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(8,8,230,86);
+ if(G.debug){ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(8,8,250,102);
   ctx.fillStyle='#9fe8a8';ctx.font='11px monospace';ctx.textAlign='left';
   ctx.fillText(`region ${G.region} state ${G.state}`,14,24);
   ctx.fillText(`P ${Math.round(P.x)},${Math.round(P.y)} v ${Math.round(P.vx)},${Math.round(P.vy)} hp ${Math.round(P.hp)}`,14,40);
   ctx.fillText(`enemies ${G.enemies.filter(e=>!e.dead).length} boss ${G.boss?G.boss.state+' ph'+G.boss.phase:'-'}`,14,56);
   ctx.fillText(`mor ${Math.round(P.mor)} souls ${P.souls} cam ${Math.round(G.cam.x)}`,14,72);
+  {const pf=window.__wdPerf?.stats;
+   ctx.fillText(pf?`frame avg ${pf.avgMs}ms 1%low ${pf.low1Fps}fps spike ${pf.spikes}`:'frame -',14,88);}
   ctx.strokeStyle='rgba(255,80,80,.8)';ctx.strokeRect(P.x-RCX-9,P.y-RCY,18,42)}
  ctx.restore();
  drawOverlays()}
@@ -221,11 +241,17 @@ function setText(pxSize,weight=700,spacing=0){
  ctx.direction=isFa()?'rtl':'ltr';
  try{ctx.letterSpacing=(isFa()?0:spacing)+'px'}catch(e){}}
 // Fit elegant type inside the ornate frame at any name length / language.
+const _fitCache=new Map();
 function fitText(text,size,weight,spacing,maxW){
+ const key=text+'|'+size+'|'+weight+'|'+spacing+'|'+maxW+'|'+G.lang;
+ const hit=_fitCache.get(key);
+ if(hit){setText(hit[0],weight,hit[1]);return hit[0]}
  setText(size,weight,spacing);
  const w=ctx.measureText(text).width+(isFa()?0:spacing*text.length);
  if(w>maxW){size=Math.max(15,Math.floor(size*maxW/w));
   spacing=Math.max(1,spacing*maxW/w);setText(size,weight,spacing)}
+ if(_fitCache.size>128)_fitCache.clear();
+ _fitCache.set(key,[size,spacing]);
  return size}
 function diamond(cx,cy,r,col){ctx.fillStyle=col;ctx.beginPath();
  ctx.moveTo(cx,cy-r);ctx.lineTo(cx+r*0.62,cy);ctx.lineTo(cx,cy+r);
@@ -295,13 +321,13 @@ const envelope=(t,dur,fadeIn=0.45,fadeOut=0.55)=>
  clamp(Math.min(t/fadeIn,(dur-t)/fadeOut),0,1);
 
 /* ---------- decals ---------- */
+const DECAL_COLS={blood:['90,13,22','125,20,32'],scorch:['10,7,5','26,16,10'],
+ rubble:['58,50,42','84,72,58'],holy:['160,124,52','220,180,90']};
 function drawDecals(cx,cy){
  for(const d of DECALS){const x=d.x-cx,y=d.y-cy;
   if(x<-70||x>W+70)continue;
   const a=decalAlpha(d);if(a<=0)continue;
-  const cols={blood:['90,13,22','125,20,32'],scorch:['10,7,5','26,16,10'],
-    rubble:['58,50,42','84,72,58'],holy:['160,124,52','220,180,90']}[d.kind]
-    ||['90,13,22','125,20,32'];
+  const cols=DECAL_COLS[d.kind]||DECAL_COLS.blood;
   ctx.save();
   for(let i=0;i<6;i++){const h1=hash(d.seed+i*7.3),h2=hash(d.seed+i*13.7);
    const bx=x+(h1-0.5)*d.scale*1.7,by=y+(h2-0.5)*4+1;
@@ -423,9 +449,7 @@ function drawCinematic(c){
  const ng=ctx.createLinearGradient(0,cy-20,0,cy+20);
  ng.addColorStop(0,'#fff8e6');ng.addColorStop(0.55,INK);
  ng.addColorStop(1,accent);
- ctx.shadowColor='rgba(0,0,0,.9)';ctx.shadowBlur=16;
  ctx.fillStyle=ng;ctx.fillText(c.name,cx,cy);
- ctx.shadowBlur=0;
  filigree(cx,cy+(boss?26:34),boss?430:360,accent,a);
  if(c.sub&&!boss){fitText(c.sub,14,600,2,470);ctx.globalAlpha=a*0.9;
   ctx.fillStyle='#e6d9b8';ctx.fillText(c.sub,cx,cy+56)}
@@ -496,10 +520,13 @@ function drawWorldPrompt(){
  plaque(cx,cy,pr.text,'',pr.locked?'#c98a6a':GOLD,0.96,13)}
 
 /* ---------- boss HP bar identity ---------- */
+let _bossBarEl=undefined;
+function _bossDomBar(){ if(_bossBarEl===undefined)
+  _bossBarEl=typeof document!=='undefined'?document.getElementById('bossbar'):null;
+ return _bossBarEl; }
 function drawBossBar(){
  const e=G.boss;
- const domBar=typeof document!=='undefined'
-   ?document.getElementById('bossbar'):null;
+ const domBar=_bossDomBar();
  if(!e||e.dead||!e.awake||G.state!=='play'){
   G._bossBarA=0;if(domBar&&!domBar.classList.contains('hidden'))
    domBar.classList.add('hidden');return}

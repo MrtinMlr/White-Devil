@@ -293,3 +293,25 @@ export const QuestManager = { start: startQuest, handleEvent: handleQuestEvent,
   fail: failQuest, status: questStatus, active: activeQuests,
   onEvent: onQuestEvent, visible: visibleQuests,
   discoverSecrets: discoverSecretQuests, outcomes: questOutcomesOf };
+
+// Quest objective HUD data (audit4 idea: quest HUD): plain rows the HUD /
+// pause screen renders without re-deriving stage state. Active first,
+// ready-to-claim flagged; claimed/failed/available excluded.
+export function questObjectiveHud(progress, lang = 'en') {
+  if (!progress) return [];
+  return activeQuests(progress).map(st => {
+    const stage = st.stageDef || {};
+    const need = stage.objective?.count || 1;
+    return { questId: st.quest.id,
+      title: st.quest.title?.[lang] || st.quest.id,
+      objective: st.status === 'ready'
+        ? (lang === 'fa' ? 'آمادهٔ تحویل' : 'Ready to claim')
+        : (stage.title?.[lang] || stage.id || ''),
+      objectiveType: stage.objective?.type || null,
+      region: stage.objective?.region || st.quest.region || null,
+      count: Math.min(st.count || 0, need), need,
+      stage: st.stage + 1, stages: st.quest.stages.length,
+      status: st.status };
+  }).sort((a, b) => (a.status === 'ready' ? -1 : 0) -
+    (b.status === 'ready' ? -1 : 0));
+}
