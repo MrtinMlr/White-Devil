@@ -1,17 +1,17 @@
 import { G,P } from '../core/state.js';
 import { H } from '../core/utils.js';
-import { plats,T } from '../world/level.js';
+import { plats,T,movers } from '../world/level.js';
 import { actHeld } from '../input.js';
 import { hurtPlayer } from '../entities/player.js';
 // Axis-separated AABB collision (v5 audit fix): solid ground blocks sides +
 // ceilings; floating ledges are one-way (land from above, pass from below).
 // Entity body: x = centre, y = top. plats: [x,y,w,h,solid]
 export function bodyOf(e){return e===P?{hw:9,hh:42}:e.type==='boss'?{hw:30,hh:58}
- :e.type==='brute'?{hw:17,hh:50}:e.type==='wraith'?{hw:11,hh:34}:{hw:11,hh:40}}
+ :e.type==='brute'?{hw:17,hh:50}:(e.type==='wraith'||e.type==='shade')?{hw:11,hh:34}:{hw:11,hh:40}}
 export function collide(e,dt){const {hw,hh}=bodyOf(e);
  const g=e!==P?T.grav:e.vy>0?T.grav*T.fallMul:
    (Math.abs(e.vy)<90&&actHeld('jump'))?T.grav*T.apexMul:T.grav;
- if(e.type!=='wraith')e.vy=Math.min(e.vy+g*dt,T.maxFall);
+ if(e.type!=='wraith'&&e.type!=='shade')e.vy=Math.min(e.vy+g*dt,T.maxFall);
  const was=e.onG;e.wall=0;
  // X axis vs solid platforms
  e.x+=e.vx*dt;
@@ -21,6 +21,9 @@ export function collide(e,dt){const {hw,hh}=bodyOf(e);
    e.vx=0}}
  // Y axis vs solid + one-way ledges
  const prevBottom=e.y+hh;e.y+=e.vy*dt;e.onG=false;
+ for(const m of movers){ // moving platforms carry the rider
+  if(e.x+hw>m.x&&e.x-hw<m.x+m.w&&e.vy>=0&&prevBottom<=m.y+10&&e.y+hh>=m.y){
+   e.y=m.y-hh;e.vy=0;e.onG=true;e.x+=(m.vx||0)*dt;e.y+=(m.vy||0)*dt}}
  for(const p of plats){
   if(e.x+hw<=p[0]||e.x-hw>=p[0]+p[2])continue;
   if(e.vy>=0&&prevBottom<=p[1]+8&&e.y+hh>=p[1]){e.y=p[1]-hh;e.vy=0;e.onG=true}

@@ -1,81 +1,50 @@
-# شیطان سپید | White Devil — Demo v5
+# شیطان سپید | White Devil — v6 FULL
 
-دموی قابل بازی یک پلتفرمر پیکسلی دارک (وایب Blasphemous / Souls-like).
-انسانی که آرام‌آرام شیطان می‌شود… یا فرشته؛ نوار شرافتمندی با انتخاب‌های بازیکن
-بالا و پایین می‌رود و ظاهر شخصیت (شاخ / هاله نور، رنگ شنل و چشم) را عوض می‌کند.
+A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
+five cursed regions; every choice pushes him toward angel, devil, or the
+harder road of staying human. Four endings.
 
-## اجرا
-نسخه ۵ چندفایلی و بدون مرحله بیلد است (ES Modules). روی GitHub Pages مستقیم
-کار می‌کند. برای اجرای محلی باید با یک سرور http سرو شود (ماژول‌ها با
-`file://` لود نمی‌شوند):
+**Play:** https://mrtinmlr.github.io/White-Devil/
 
-```sh
-cd white-devil
-python3 -m http.server 8000
-# http://localhost:8000
-```
+## The game
+- **5 connected regions**, each lazy-loaded only when you reach it (the game
+  stays light): Frostfall Pass, Hollow Cathedral, Crimson Forest, Ashen
+  Fortress, The Abyss — distinct palette, enemies, music and atmosphere.
+- **4 bosses** (Gate Guardian, Pale Bishop, Ashen Warden, Abyss Sovereign)
+  with attack libraries, phases, weak points, stagger finishers, boss souls.
+- **3 weapon classes** (greatsword / longsword / daggers), data-driven
+  attacks, branching combos, charged heavy, air attack, plunge, parry,
+  perfect dodge, posture, status effects (bleed/frost/burn/curse/corruption),
+  damage types and enemy resistances.
+- **Morality as a system**: decisions, factions, NPC trust, journal; angel
+  lifesteal and holy power, devil damage, human soul/regen bonuses; gradual
+  appearance change; ascension / damnation / humanity / balance endings.
+- **Progression**: Holy/Abyssal/Human skill trees, relics with slots,
+  inventory + equipment, map with discovery and fast travel, merchant and
+  blacksmith, soul economy, soul echo on death, 3 save slots, NG+ scaling.
+- NPC dialogue trees, 6 side quests, codex, secrets, traps, moving
+  platforms, ability gates (Holy Seal, Shadow Dash), shrine services.
+- Staged tutorial, accessibility (reduced motion, contrast, text size,
+  difficulty), gamepad, key remapping, quality profiles, touch controls.
 
-رندر داخلی 640×360 با بزرگ‌نمایی پیکسلی. نسخه تک‌فایلی قبلی برای مرجع در
-`legacy-v3.html` نگه داشته شده است.
+## Controls
+Move ←→/AD · Jump Space · Attack J (hold = heavy) · Roll K · Block/Parry L ·
+Heal Q · Interact E · Map M · Bag I · Skills U · Weapon R · Pause Esc.
+Phone: analog stick + buttons; landscape prompt in portrait.
 
-## ساختار پروژه
-```
-index.html            پوسته صفحه (HUD، منوها، دکمه‌های لمسی)
-css/style.css         استایل گوتیک HUD/منو/لمسی
-js/main.js            نقطه ورود، اتصال ماژول‌ها، هوک‌های QA
-js/core/              utils (ریاضی/رویداد)، state (وضعیت مرکزی G و بازیکن)،
-                      i18n (فارسی/English)، viewport (فیت/چرخش/تمام‌صفحه)
-js/engine/            loop (شبیه‌سازی ثابت 60Hz، دوربین، برف)، physics
-js/input.js           انتزاع اکشن: کیبورد + جوی‌استیک آنالوگ + دکمه‌های لمسی
-js/audio.js           موسیقی تطبیقی سه‌لایه + افکت‌های WebAudio تصادفی
-js/art/pixel.js       پالت سپیده‌دم و پریمیتیوهای پیکسل‌آرت
-js/art/background.js  پس‌زمینه پارالاکس بیک‌شده، زمین، زیارتگاه، درخت مرده
-js/art/sprites.js     شخصیت اصلی و دشمنان/باس (پوزهای مفصلی و انیمیشن)
-js/entities/          player (مبارزه/حرکت)، enemies (هاسک/کالتیست)، boss
-js/world/level.js     چیدمان مرحله، تیونینگ حرکت، جای دشمنان
-js/systems/           morality (محور شیطان↔فرشته)، save، particles
-js/ui/                hud (مدالیون/نوارها/فلاسک/روح)، menu (منو/تنظیمات/انتخاب)
-js/render.js          رندر صحنه
-legacy-v3.html        نسخه ۳ تک‌فایلی (فقط مرجع، سرو نمی‌شود)
-shots/                اسکرین‌شات‌های QA
-```
+## Tech
+No build step; ES modules; 640×360 pixel canvas; fixed 60Hz simulation;
+seeded RNG streams; versioned, validated, backed-up saves (v3, migration
+from v2); region modules via dynamic `import()`. Run over http(s) —
+`file://` blocks modules.
 
-## کنترل
-- کامپیوتر: حرکت ←→ / A D — پرش Space (ارتفاع متغیر) — حمله کمبویی J —
-  غلت K — دفاع/دفع L — درمان با فلاسک Q — تعامل E — توقف Esc — تمام‌صفحه F
-- گوشی: جوی‌استیک آنالوگ پایین چپ + دکمه‌های گرد طلایی سمت راست
-  (حمله، پرش، غلت، درمان، سپر، تعامل). در حالت عمودی پیام
-  «گوشی را افقی کنید» با دکمه تمام‌صفحه و قفل افقی نمایش داده می‌شود.
+## Tests
+`node tests/run.mjs` — weapons/stats/skills/relics/resistances, narrative
+graph integrity, region geometry + lazy chain, save migration/validation.
+CI runs tests + syntax check on every push.
 
-## سیستم‌های دمو
-منوی مزین به سبک Hollow Knight / Shadows of Elysium (ادامه، بازی جدید،
-تنظیمات، افزونه‌ها)، تنظیمات غنی با ذخیره‌سازی، HUD به سبک Blasphemous
-(مدالیون، جان/استامینا/شرافتمندی، فلاسک، شمارنده روح)، پس‌زمینه پیکسلی
-زنده چندلایه (کوه‌های برفی، کلیسای گوتیک با پنجره‌های روشن، درخت مرده،
-برف و مه و خاکستر)، مبارزه شمشیری سه‌ضربه‌ای با گارد شمشیر بالا، hit-stop
-و دفع حمله، دو نوع دشمن، باس نگهبان دروازه سه‌فازی با کمبوی شمشیر،
-زیارتگاه و ذخیره پیشرفت، انتخاب اخلاقی رحم/بی‌رحمی، موسیقی تطبیقی سه‌لایه
-(اکتشاف/مبارزه/باس) و افکت‌های WebAudio تصادفی‌سازی‌شده (بدون پخش خودکار)،
-پایان دمو بر اساس شرافتمندی، فارسی/English.
-
-## هوک‌های QA
-`window.render_game_to_text()` وضعیت را JSON می‌دهد،
-`window.advanceTime(ms)` شبیه‌سازی را قطعی جلو می‌برد و `window.WD`
-دسترسی تست (تلپورت، فشردن کلید و…) فراهم می‌کند.
-لینک‌های دمو: `?demo=1&x=400&mor=-60&boss=1&touch=1`
-
-## اعتبار
-اصول پیکسل‌آرت لایه‌ای از اسکیل [pixelcore](https://github.com/xikhar/pixelcore)
-(مجوز MIT) و چک‌لیست game-feel-qa الهام گرفته شده؛ کد و آرت این دمو
-به‌صورت رویه‌ای و اختصاصی برای همین پروژه نوشته شده است.
-
-## نسخه ۵ — ممیزی و اصلاح (2026-12-30)
-برخورد محور-به‌محور (زمین جامد: دیوار و سقف؛ سکوهای شناور یک‌طرفه)، افتادن در
-چاله با بازگشت به آخرین زمین امن، ذخیره نسخه‌دار و اعتبارسنجی‌شده با بک‌آپ
-(ذخیره خراب دیگر Continue را قفل نمی‌کند)، برخورد پرتابه با زمین و موانع،
-هیت‌باکس قوسی شمشیر، کنترل لمسی با pointer capture و چندلمسی، حمله سنگین
-شارژی (نگه‌داشتن J)، حمله هوایی و شیرجه (پایین+J در هوا)، دیوارسر و
-دیوارپرش، جاخالی کامل و ضدحمله بعد از پری، سیستم poise/stagger برای دشمنان
-و باس، دو دشمن جدید (بروت زره‌پوش و رِیث پرنده)، توانایی اخلاقی (شیطان:
-آسیب بیشتر؛ فرشته: درمان قوی‌تر و بازیابی جان با کشتن)، تنظیم اندازه و
-شفافیت دکمه‌های لمسی.
+## Honest limits
+Region art reuses the hand-drawn Frostfall background set with per-region
+palette, landmark silhouettes, particles and music; bespoke tilesets per
+region and a dedicated training-dummy arena are the next art milestone.
+Enemy sprites for new types are palette/role variants of the core set.

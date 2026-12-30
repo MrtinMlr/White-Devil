@@ -1,7 +1,7 @@
 import { G,P } from './core/state.js';
 import { W,H,clamp,hash } from './core/utils.js';
 import { I18N } from './core/i18n.js';
-import { GY,plats,shrines,T } from './world/level.js';
+import { GY,plats,shrines,T,traps,movers,pickups,npcs } from './world/level.js';
 import { px,dither,glowDither } from './art/pixel.js';
 import { bakeBackground,drawBackground,drawGroundSegment,drawShrine,deadTree } from './art/background.js';
 import { drawHero,drawEnemySprite,drawWounded,heroPose } from './art/sprites.js';
@@ -11,6 +11,29 @@ ctx.imageSmoothingEnabled=false;
 const BG=bakeBackground();
 // Scene rendering: parallax, world props, actors, particles, vignette.
 export function drawWorld(){
+ // region landmarks silhouette (distinct atmosphere per region)
+ {const pal=G.regionData?.palette;const off=-(G.cam.x*0.35%360);
+  ctx.globalAlpha=0.55;
+  for(let i=-1;i<3;i++){const bx=off+i*360;
+   if(G.region==='cathedral'){ctx.fillStyle=pal?.mid||'#2a3350';
+    ctx.fillRect(bx+60,60,26,258);ctx.fillRect(bx+220,60,26,258);
+    ctx.beginPath();ctx.arc(bx+153,86,93,Math.PI,0);ctx.fill();
+    ctx.fillStyle=pal?.accent||'#e8c877';ctx.globalAlpha=0.35;
+    ctx.fillRect(bx+140,90,26,120);ctx.globalAlpha=0.55}
+   else if(G.region==='crimson'){ctx.fillStyle=pal?.near||'#2a0d14';
+    ctx.fillRect(bx+150,120,16,198);
+    ctx.beginPath();ctx.arc(bx+158,104,86,0,7);ctx.arc(bx+96,140,52,0,7);
+    ctx.arc(bx+222,140,52,0,7);ctx.fill()}
+   else if(G.region==='ashen'){ctx.fillStyle=pal?.mid||'#33231c';
+    ctx.fillRect(bx+90,90,90,228);ctx.fillRect(bx+80,74,110,20);
+    ctx.fillStyle=pal?.accent||'#ff8a3c';ctx.globalAlpha=0.8;
+    ctx.fillRect(bx+122,150,10,16);ctx.fillRect(bx+150,210,10,16);ctx.globalAlpha=0.55}
+   else if(G.region==='abyss'){ctx.fillStyle=pal?.accent||'#9a6aff';
+    ctx.beginPath();ctx.moveTo(bx+150,318);ctx.lineTo(bx+178,120);
+    ctx.lineTo(bx+206,318);ctx.fill();
+    ctx.beginPath();ctx.moveTo(bx+60,318);ctx.lineTo(bx+78,190);
+    ctx.lineTo(bx+96,318);ctx.fill()}}}
+  ctx.globalAlpha=1}
  const cx=G.cam.x,cy=G.cam.y;
  plats.forEach(p=>{const x=p[0]-cx,y=p[1]-cy;
   if(x+p[2]<-30||x>W+30)return;
@@ -32,17 +55,34 @@ export function drawWorld(){
  /* hero tree by first shrine, like reference */
  {const x=430-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,196,31)}
  {const x=3560-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,168,97)}
- /* gate */
- {const x=5440-cx,y=GY-cy;
-  if(x>-220&&x<W+90){
-   px(ctx,x,y-196,22,196,'#3d4654');px(ctx,x+112,y-196,22,196,'#3d4654');
-   px(ctx,x,y-196,22,4,'#eef4fc');px(ctx,x+112,y-196,22,4,'#eef4fc');
-   dither(ctx,x,y-196,22,196,'#2c343f',6);dither(ctx,x+112,y-196,22,196,'#2c343f',6);
-   px(ctx,x-10,y-214,154,20,'#46525e');px(ctx,x-10,y-214,154,4,'#dfe9f2');
-   ctx.fillStyle=G.bossDead?'rgba(255,232,175,.5)':'rgba(18,16,30,.95)';
-   ctx.fillRect(x+22,y-194,90,194);
-   for(let i=0;i<7;i++)px(ctx,x+28+i*13,y-194,4,194,'#14101f');
-   if(G.bossDead)glowDither(ctx,x+67,y-96,110,"255,224,160",.4)}}
+ // traps / movers / pickups / npcs / echo / gate (v6 regions)
+ traps.forEach(t=>{const x=t.x-cx,y=t.y-cy;if(x+t.w<-20||x>W+20)return;
+  const h=t.active?22:t.warn?10+Math.sin(G.time*30)*3:6;
+  for(let i=0;i<t.w;i+=10){px(ctx,x+i,y-h,3,h,t.active?'#e8e2cc':'#8a8272');
+   px(ctx,x+i+1,y-h-4,2,5,t.active?'#c81e1e':'#5a5462')}
+  if(t.warn)px(ctx,x,y-3,t.w,3,'rgba(220,40,40,.55)')});
+ movers.forEach(m=>{const x=m.x-cx,y=m.y-cy;if(x+m.w<-20||x>W+20)return;
+  drawGroundSegment(ctx,x,y,m.w,{worldX:m.ox,depth:16,supports:false});
+  px(ctx,x,y-3,m.w,3,G.regionData?.palette?.accent||'#c9a44a')});
+ pickups.forEach(p=>{if(p.taken)return;const x=p.x-cx,y=p.y-cy+Math.sin(G.time*3+p.x)*3;
+  if(x<-20||x>W+20)return;glowDither(ctx,x,y,16,'242,211,138',.45);
+  px(ctx,x-3,y-5,7,10,'#f2d38a');px(ctx,x-1,y-8,3,4,'#fff3cf')});
+ npcs.forEach(n=>{const x=n.x-cx,y=GY-cy;if(x<-40||x>W+40)return;
+  if(n.id==='wounded-knight'&&G.wounded&&!G.wounded.done)return;
+  drawEnemySprite(ctx,'cultist',x,y,Math.sign(P.x-n.x)||1,G.time,false,null);
+  if(Math.abs(P.x-n.x)<60){ctx.fillStyle='#f2ead6';
+   ctx.font='bold 12px Vazirmatn,Tahoma';ctx.textAlign='center';
+   ctx.fillText('E',x,y-72)}});
+ if(G.echo&&G.echo.region===G.region){const x=G.echo.x-cx,y=GY-cy;
+  if(x>-40&&x<W+40){glowDither(ctx,x,y-24,34,'160,200,255',.5);
+   px(ctx,x-4,y-34,9,20,'rgba(190,220,255,.85)');px(ctx,x-2,y-42,5,8,'#eaf4ff')}}
+ {const d=G.regionData;if(d&&d.gate){const x=d.gate.x-cx,y=GY-cy;
+  if(x>-160&&x<W+160){px(ctx,x,y-190,18,190,'#3d4654');px(ctx,x+94,y-190,18,190,'#3d4654');
+   px(ctx,x-8,y-208,128,18,'#46525e');
+   ctx.fillStyle=G.bossDead?'rgba(255,232,175,.45)':'rgba(14,10,24,.92)';
+   ctx.fillRect(x+18,y-188,76,188);
+   for(let i=0;i<6;i++)px(ctx,x+24+i*12,y-188,4,188,'#14101f');
+   if(G.bossDead)glowDither(ctx,x+56,y-94,100,'255,224,160',.35)}}}
  if(G.wounded&&!G.wounded.done){const x=G.wounded.x-cx,y=GY-cy;
   if(x>-70&&x<W+70){drawWounded(ctx,x,y,G.time);
    if(Math.abs(P.x-G.wounded.x)<60){ctx.fillStyle='#2a2118';
@@ -62,6 +102,15 @@ export function draw(){
  if(G.trauma>0){const sh=G.trauma*G.trauma*11;
   ctx.translate(Math.round(Math.sin(G.time*91)*sh),Math.round(Math.cos(G.time*113)*sh))}
  drawBackground(ctx,BG,G.state==='menu'?G.time*22:G.cam.x,G.time);
+ {const pal=G.regionData?.palette;
+  if(pal&&G.region!=='frostfall'){
+   const gr=ctx.createLinearGradient(0,0,0,H);
+   gr.addColorStop(0,pal.sky[0]);gr.addColorStop(0.55,pal.sky[2]);
+   gr.addColorStop(1,pal.near);
+   ctx.globalAlpha=0.52;ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+   ctx.globalAlpha=0.28;ctx.fillStyle=pal.accent;
+   ctx.fillRect(0,H*0.62,W,H*0.38);ctx.globalAlpha=1;
+   ctx.fillStyle=pal.fog;ctx.fillRect(0,H-90,W,90)}}
  /* light rays */
  if(G.S.qual){ctx.fillStyle='rgba(255,244,200,.05)';
   for(let i=0;i<3;i++){const rx=120+i*210-((G.cam.x*0.06)%210);
@@ -69,7 +118,7 @@ export function draw(){
    ctx.lineTo(rx+150,H);ctx.lineTo(rx+40,H);ctx.fill()}}
  drawWorld();
  G.enemies.forEach(e=>{if(e.dead||Math.abs(e.x-G.cam.x-W/2)>W/2+90)return;
-  drawEnemySprite(ctx,e.type==='cult'?'cultist':e.type,e.x-G.cam.x,e.y-G.cam.y+(e.type==='brute'?50:e.type==='wraith'?34:40),
+  drawEnemySprite(ctx,({cult:'cultist',acolyte:'cultist',thorn:'brute',ember:'brute',shade:'wraith'})[e.type]||e.type,e.x-G.cam.x,e.y-G.cam.y+((e.type==='brute'||e.type==='thorn'||e.type==='ember')?50:(e.type==='wraith'||e.type==='shade')?34:40),
    e.dir,G.time,e.hurt>0.08,e);
   if(e.hp<e.maxhp){const x=e.x-G.cam.x,y=e.y-G.cam.y;
    px(ctx,x-16,y-14,32,5,'#0a0605');px(ctx,x-15,y-13,30*clamp(e.hp/e.maxhp,0,1),3,'#c81e1e')}});
@@ -108,4 +157,11 @@ export function draw(){
   ctx.fillStyle=`rgba(140,10,16,${0.10+0.08*Math.sin(G.time*5.2)})`;
   ctx.fillRect(0,0,W,14);ctx.fillRect(0,H-14,W,14);
   ctx.fillRect(0,0,14,H);ctx.fillRect(W-14,0,14,H)}
+ if(G.debug){ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(8,8,230,86);
+  ctx.fillStyle='#9fe8a8';ctx.font='11px monospace';ctx.textAlign='left';
+  ctx.fillText(`region ${G.region} state ${G.state}`,14,24);
+  ctx.fillText(`P ${Math.round(P.x)},${Math.round(P.y)} v ${Math.round(P.vx)},${Math.round(P.vy)} hp ${Math.round(P.hp)}`,14,40);
+  ctx.fillText(`enemies ${G.enemies.filter(e=>!e.dead).length} boss ${G.boss?G.boss.state+' ph'+G.boss.phase:'-'}`,14,56);
+  ctx.fillText(`mor ${Math.round(P.mor)} souls ${P.souls} cam ${Math.round(G.cam.x)}`,14,72);
+  ctx.strokeStyle='rgba(255,80,80,.8)';ctx.strokeRect(P.x-G.cam.x-9,P.y-G.cam.y,18,42)}
  ctx.restore()}

@@ -1,0 +1,1163 @@
+// Narrative data for White Devil (شیطان سپید): NPCs, side quests, moral
+// decisions, endings, codex and factions. Pure data + one pure function;
+// no DOM, no state imports, so it can be loaded anywhere (game, tests, tools).
+//
+// Localized fields are always { fa, en }. Dialogue `effect` strings are a
+// small machine-readable vocabulary the game layer interprets:
+//   'morality:+10' / 'morality:-15'  shift the morality axis (see morality.js)
+//   'flag:<name>'                    set a story flag
+//   'quest:start:<questId>'          begin a side quest from QUESTS
+//   'shop:<npcId>'                   open that NPC's shop / upgrade screen
+//   'item:give:<itemId>'             grant an item
+//   'map:unlock:<regionId>'          reveal a region on the map
+// A choice with next:null ends the conversation.
+//
+// Morality axis matches morality.js: -100 (devil) .. +100 (angel), with the
+// devil/angel forms beyond -25 / +25. endingFor() uses the same thresholds.
+
+// ---------------------------------------------------------------- NPCs
+// Each NPC: { id, name, role, faction, region, startNode, dialogue }
+// dialogue is a flat list of nodes { id, text:{fa,en}, choices:[...] };
+// a choice is { text:{fa,en}, next, effect? } where next is a node id or null.
+export const NPCS = [
+  {
+    id: 'blacksmith',
+    name: { fa: 'بهرام، آهنگرِ سوخته', en: 'Bahram, the Ashen Smith' },
+    role: { fa: 'آهنگر؛ ارتقای سلاح و زره', en: 'Blacksmith; weapon and armor upgrades' },
+    faction: 'forsaken',
+    region: 'ashen_city',
+    startNode: 'start',
+    dialogue: [
+      {
+        id: 'start',
+        text: {
+          fa: 'شمشیرت را بده ببینم… هوم. لبه‌اش از سرما ترک خورده، نه از جنگ. این گذرگاه با آهن هم همان کاری را می‌کند که با آدم‌ها می‌کند.',
+          en: 'Hand me that blade… Hm. Its edge cracked from the cold, not from battle. This pass does to iron what it does to men.',
+        },
+        choices: [
+          { text: { fa: 'می‌توانی درستش کنی؟', en: 'Can you mend it?' }, next: 'temper' },
+          { text: { fa: 'چرا در شهرِ سوخته مانده‌ای؟', en: 'Why stay in a burned city?' }, next: 'story' },
+          { text: { fa: 'خداحافظ، استاد.', en: 'Farewell, smith.' }, next: null },
+        ],
+      },
+      {
+        id: 'temper',
+        text: {
+          fa: 'آهن را با خونِ مقدس آب می‌دهم یا با خاکسترِ مغاک. اولی پاک است، دومی تشنه. انتخاب با توست؛ بهایش هم با توست.',
+          en: 'I can quench the steel in holy blood, or in abyss ash. The first is clean. The second is thirsty. The choice is yours; so is the price.',
+        },
+        choices: [
+          { text: { fa: 'با خونِ مقدس آبش بده.', en: 'Quench it in holy blood.' }, next: 'holy', effect: 'morality:+5' },
+          { text: { fa: 'با خاکسترِ مغاک.', en: 'In abyss ash.' }, next: 'abyss', effect: 'morality:-5' },
+          { text: { fa: 'فعلاً نه.', en: 'Not yet.' }, next: 'start' },
+        ],
+      },
+      {
+        id: 'holy',
+        text: {
+          fa: 'باشد. تیغه‌ات سبک‌تر می‌شود و دستت پاک‌تر. فقط یادت باشد: شمشیرِ پاک، صاحبِ پاک نمی‌سازد.',
+          en: 'So be it. Your blade grows lighter, your hand cleaner. Just remember: a clean sword does not make a clean man.',
+        },
+        choices: [
+          { text: { fa: 'ممنونم.', en: 'Thank you.' }, next: null, effect: 'shop:blacksmith' },
+        ],
+      },
+      {
+        id: 'abyss',
+        text: {
+          fa: 'خاکستر، خونِ دشمن را می‌خواهد و هر بار کمی بیشتر. اگر روزی صدای تیغه‌ات را شنیدی، تعجب نکن.',
+          en: 'The ash will want enemy blood, and a little more each time. If one day you hear your blade whisper, do not be surprised.',
+        },
+        choices: [
+          { text: { fa: 'قبول است.', en: 'I accept.' }, next: null, effect: 'shop:blacksmith' },
+        ],
+      },
+      {
+        id: 'story',
+        text: {
+          fa: 'شهر سوخت و همه رفتند. من ماندم، چون کوره‌ام هنوز گرم بود. آدم وقتی جایی برای رفتن ندارد، اسمش را می‌گذارد وفاداری. زغالِ کوره‌ام تمام شده؛ اگر از معدنِ یخ‌زده برایم بیاوری، بدهکارت نمی‌مانم.',
+          en: 'The city burned and everyone left. I stayed because my forge was still warm. When a man has nowhere to go, he calls it loyalty. My coal is spent; bring me some from the frozen mine and I will owe you.',
+        },
+        choices: [
+          { text: { fa: 'برایت زغال می‌آورم.', en: 'I will bring you coal.' }, next: 'quest', effect: 'quest:start:cold_iron' },
+          { text: { fa: 'شاید بعداً.', en: 'Perhaps later.' }, next: null },
+        ],
+      },
+      {
+        id: 'quest',
+        text: {
+          fa: 'معدن، شمالِ شهر است؛ جایی که مرده‌ها هنوز کلنگ می‌زنند. زغالِ سیاه را بیاور، نه آن خاکستری‌ها را. آن‌ها استخوان‌اند.',
+          en: 'The mine is north of the city, where the dead still swing their picks. Bring the black coal, not the grey kind. The grey kind is bone.',
+        },
+        choices: [
+          { text: { fa: 'برمی‌گردم.', en: 'I will return.' }, next: null },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'merchant',
+    name: { fa: 'لیلا، سوداگرِ خاکستر', en: 'Layla, the Ash Merchant' },
+    role: { fa: 'بازرگان دوره‌گرد؛ خرید و فروش', en: 'Wandering merchant; buy and sell' },
+    faction: 'forsaken',
+    region: 'snow_pass',
+    startNode: 'start',
+    dialogue: [
+      {
+        id: 'start',
+        text: {
+          fa: 'نزدیک‌تر بیا، شیطان سپید. نه، نترس؛ به همه همین را می‌گویم. اسم‌ها ارزان‌اند، جان‌ها گران.',
+          en: 'Come closer, White Devil. No, do not flinch; I call everyone that. Names are cheap. Lives are dear.',
+        },
+        choices: [
+          { text: { fa: 'چه می‌فروشی؟', en: 'What are you selling?' }, next: 'shop' },
+          { text: { fa: 'از کجا می‌دانی چه می‌شوم؟', en: 'How do you know what I will become?' }, next: 'name' },
+          { text: { fa: 'چیزی نمی‌خواهم.', en: 'I want nothing.' }, next: null },
+        ],
+      },
+      {
+        id: 'shop',
+        text: {
+          fa: 'فلاسکِ خونِ مقدس، نمکِ گور، کلیدِ درهایی که نباید باز شوند. هر چه برای زنده ماندن لازم است و چند چیز برای پشیمان شدن.',
+          en: 'Flasks of holy blood, grave salt, keys to doors that should stay shut. Everything you need to survive, and a few things to regret.',
+        },
+        choices: [
+          { text: { fa: 'نشانم بده.', en: 'Show me.' }, next: null, effect: 'shop:merchant' },
+          { text: { fa: 'اول یک سؤال.', en: 'A question first.' }, next: 'name' },
+        ],
+      },
+      {
+        id: 'name',
+        text: {
+          fa: 'در این دره، هر که زنده برگشته یا شاخ داشته یا هاله. تو هنوز هیچ‌کدام را کامل نداری. همین، تو را از همه گران‌بهاتر می‌کند.',
+          en: 'In this valley, everyone who came back alive had horns or a halo. You have neither, not yet. That makes you the most valuable thing here.',
+        },
+        choices: [
+          { text: { fa: 'برای کی گران‌بها؟', en: 'Valuable to whom?' }, next: 'debt' },
+          { text: { fa: 'خداحافظ.', en: 'Farewell.' }, next: null },
+        ],
+      },
+      {
+        id: 'debt',
+        text: {
+          fa: 'برای هر دو طرف. محفلِ نور برای روحت دعا می‌خواند و دربارِ مغاک برایش قیمت گذاشته. من فقط واسطه‌ام؛ خاکستر می‌خرم، خاکستر می‌فروشم. یک محموله‌ام در برف گم شده؛ پیدایش کن، نصفش مال تو.',
+          en: 'To both sides. The Order of Light prays for your soul; the Abyss Court has named its price. I am only a broker; I buy ash, I sell ash. One of my shipments is lost in the snow. Find it, and half is yours.',
+        },
+        choices: [
+          { text: { fa: 'محموله را پیدا می‌کنم.', en: 'I will find the shipment.' }, next: 'quest', effect: 'quest:start:price_of_ash' },
+          { text: { fa: 'با مغاک معامله نمی‌کنم.', en: 'I do not deal with the Abyss.' }, next: 'refuse', effect: 'morality:+5' },
+        ],
+      },
+      {
+        id: 'quest',
+        text: {
+          fa: 'صندوقِ آهنی، زیرِ پلِ شکسته. اگر صدایی از تویش شنیدی، بازش نکن. آن صدا، جنسِ من نیست؛ جنسِ خودش است.',
+          en: 'An iron chest, under the broken bridge. If you hear a voice from inside, do not open it. That voice is not my merchandise. It is its own.',
+        },
+        choices: [
+          { text: { fa: 'فهمیدم.', en: 'Understood.' }, next: null },
+        ],
+      },
+      {
+        id: 'refuse',
+        text: {
+          fa: 'چه پاک. ببینیم تا کی. در این سرما، پاکی هم مثل بقیهٔ چیزها یخ می‌زند و می‌شکند.',
+          en: 'How pure. We shall see for how long. In this cold, purity freezes and cracks like everything else.',
+        },
+        choices: [
+          { text: { fa: 'می‌بینیم.', en: 'We shall see.' }, next: null },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'pilgrim',
+    name: { fa: 'پیرمردِ زائر', en: 'The Old Pilgrim' },
+    role: { fa: 'راهنمای گذرگاه؛ نقشه و راه‌های پنهان', en: 'Guide of the pass; maps and hidden paths' },
+    faction: 'order_of_light',
+    region: 'snow_pass',
+    startNode: 'start',
+    dialogue: [
+      {
+        id: 'start',
+        text: {
+          fa: 'راه را گم کرده‌ای، یا راه تو را گم کرده است؟ در برف، هر دو یکی است.',
+          en: 'Have you lost the road, or has the road lost you? In the snow, they are the same thing.',
+        },
+        choices: [
+          { text: { fa: 'راهِ دروازه کجاست؟', en: 'Which way to the Gate?' }, next: 'road' },
+          { text: { fa: 'تو کی هستی؟', en: 'Who are you?' }, next: 'who' },
+          { text: { fa: 'همراهم می‌آیی؟', en: 'Will you walk with me?' }, next: 'join' },
+        ],
+      },
+      {
+        id: 'road',
+        text: {
+          fa: 'از کنارِ زیارتگاه بگذر و ردِّ زنگ‌ها را بگیر؛ هر جا صدا قطع شد، همان‌جا نگهبان خوابیده است. از پلِ شکسته نرو، مگر آن‌که برای افتادن آماده باشی.',
+          en: 'Pass the shrine and follow the bells; where their sound stops, the Guardian sleeps. Do not cross the broken bridge unless you are ready to fall.',
+        },
+        choices: [
+          { text: { fa: 'ممنونم، پیرمرد.', en: 'Thank you, old man.' }, next: null, effect: 'map:unlock:abyss_gate' },
+          { text: { fa: 'تو کی هستی؟', en: 'Who are you?' }, next: 'who' },
+        ],
+      },
+      {
+        id: 'who',
+        text: {
+          fa: 'زائری بودم. به زیارتگاه رسیدم و دیدم خدا خانه نیست. از آن روز فقط راه می‌روم؛ شاید راه، خودش مقصد باشد.',
+          en: 'I was a pilgrim. I reached the shrine and found that God was not home. Since that day I only walk; perhaps the road itself is the destination.',
+        },
+        choices: [
+          { text: { fa: 'ایمانت را از دست دادی؟', en: 'Did you lose your faith?' }, next: 'faith' },
+          { text: { fa: 'راهِ دروازه را نشانم بده.', en: 'Show me the way to the Gate.' }, next: 'road' },
+        ],
+      },
+      {
+        id: 'faith',
+        text: {
+          fa: 'نه. ایمانم را جایی جا گذاشتم و حالا دنبالش می‌گردم. تو هم اگر چیزی جا گذاشته‌ای، از همین حالا برگرد؛ برف، ردِّ پا را زود می‌پوشاند.',
+          en: 'No. I left my faith somewhere, and now I search for it. If you have left something behind, turn back now; the snow covers footprints quickly.',
+        },
+        choices: [
+          { text: { fa: 'برنمی‌گردم.', en: 'I will not turn back.' }, next: 'join' },
+        ],
+      },
+      {
+        id: 'join',
+        text: {
+          fa: 'من با کسی راه نمی‌روم؛ راهم از راهِ همه جداست. اما زائرانِ جوانی در برف مانده‌اند و چراغشان رو به خاموشی است. اگر پیدایشان کنی و به زیارتگاه برسانی، راه، بدهکارِ تو می‌شود.',
+          en: 'I walk with no one; my road parts from every other. But young pilgrims are stranded in the snow and their lantern is dying. Find them, lead them to the shrine, and the road itself will owe you.',
+        },
+        choices: [
+          { text: { fa: 'پیدایشان می‌کنم.', en: 'I will find them.' }, next: 'quest', effect: 'quest:start:pilgrims_road' },
+          { text: { fa: 'وقت ندارم.', en: 'I have no time.' }, next: null },
+        ],
+      },
+      {
+        id: 'quest',
+        text: {
+          fa: 'شرقِ گذرگاه، زیرِ صخرهٔ کج. چراغشان را که دیدی، اسمشان را صدا نزن؛ در برف، اسم را باد می‌برد و چیزهای دیگر برمی‌گردانند.',
+          en: 'East of the pass, beneath the leaning rock. When you see their lantern, do not call their names; in the snow, the wind carries names away and other things bring them back.',
+        },
+        choices: [
+          { text: { fa: 'می‌روم.', en: 'I am going.' }, next: null },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'wounded_knight',
+    name: { fa: 'کاوه، شوالیهٔ زخمی', en: 'Kaveh, the Wounded Knight' },
+    role: { fa: 'شوالیهٔ محفلِ نور؛ سوگند و شمشیر', en: 'Knight of the Order of Light; oath and sword' },
+    faction: 'order_of_light',
+    region: 'snow_pass',
+    startNode: 'start',
+    dialogue: [
+      {
+        id: 'start',
+        text: {
+          fa: 'شمشیرت را بکش یا غلاف کن؛ این بلاتکلیفی از زخمم بیشتر درد دارد.',
+          en: 'Draw your sword or sheathe it; this hesitation hurts more than my wound.',
+        },
+        choices: [
+          { text: { fa: 'کی زخمی‌ات کرد؟', en: 'Who wounded you?' }, next: 'wound' },
+          { text: { fa: 'درمانت می‌کنم.', en: 'I will treat your wound.' }, next: 'heal', effect: 'morality:+10' },
+          { text: { fa: 'دردت را تمام می‌کنم.', en: 'I will end your pain.' }, next: 'kill', effect: 'morality:-15' },
+        ],
+      },
+      {
+        id: 'wound',
+        text: {
+          fa: 'برادرانِ خودم. محفلِ نور گفت دروازه باید بسته بماند، به هر قیمت. من پرسیدم قیمت را کی می‌پردازد. جوابشان همین زخم بود.',
+          en: 'My own brothers. The Order said the Gate must stay shut, at any price. I asked who pays the price. This wound was their answer.',
+        },
+        choices: [
+          { text: { fa: 'درمانت می‌کنم.', en: 'I will treat your wound.' }, next: 'heal', effect: 'morality:+10' },
+          { text: { fa: 'پس محفل، دروغ گفته است.', en: 'Then the Order has lied.' }, next: 'oath' },
+        ],
+      },
+      {
+        id: 'heal',
+        text: {
+          fa: '…دستت نمی‌لرزد. یا فرشته‌ای، یا هنوز آدمی. شمشیرم را بگیر؛ سوگندم را به تو می‌سپارم: دروازه را باز کن، اما نگذار چیزی از آن طرف، تو را با خودش برگرداند.',
+          en: '…Your hand does not tremble. Either you are an angel, or still a man. Take my sword; I leave my oath with you: open the Gate, but let nothing from the other side bring you back with it.',
+        },
+        choices: [
+          { text: { fa: 'سوگندت را نگه می‌دارم.', en: 'I will keep your oath.' }, next: null, effect: 'quest:start:knights_oath' },
+        ],
+      },
+      {
+        id: 'oath',
+        text: {
+          fa: 'دروغ نه؛ نیم‌حقیقت. و نیم‌حقیقت از دروغ خطرناک‌تر است، چون می‌شود رویش نماز خواند.',
+          en: 'Not a lie; a half-truth. And a half-truth is more dangerous than a lie, because you can pray upon it.',
+        },
+        choices: [
+          { text: { fa: 'زنده بمان و خودت بگو.', en: 'Live, and say it yourself.' }, next: 'heal', effect: 'morality:+10' },
+          { text: { fa: 'خداحافظ، شوالیه.', en: 'Farewell, knight.' }, next: null },
+        ],
+      },
+      {
+        id: 'kill',
+        text: {
+          fa: 'پس شیطان سپید، بالاخره رنگش را نشان داد… بزن. فقط وقتی شاخ‌هایت کامل شد، یادت باشد اولینشان از رحمِ من جوانه زد، نه از خشمِ تو.',
+          en: 'So the White Devil shows his color at last… Strike, then. Only remember, when your horns are grown: the first of them sprouted from my mercy, not your anger.',
+        },
+        choices: [
+          { text: { fa: '…', en: '…' }, next: null, effect: 'flag:knight_killed' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'forsaken_child',
+    name: { fa: 'نیلوفر، کودکِ رهاشده', en: 'Niloofar, the Forsaken Child' },
+    role: { fa: 'کودکِ گمشدهٔ شهرِ خاکستر', en: 'Lost child of the Ashen City' },
+    faction: 'forsaken',
+    region: 'ashen_city',
+    startNode: 'start',
+    dialogue: [
+      {
+        id: 'start',
+        text: {
+          fa: 'تو هم صدای زنگ را می‌شنوی؟ مامان گفت هر وقت زنگ زد، قایم شوم. ولی دیگر جایی برای قایم شدن نیست.',
+          en: 'Do you hear the bell too? Mama said whenever it rings, I should hide. But there is nowhere left to hide.',
+        },
+        choices: [
+          { text: { fa: 'اسمت چیست؟', en: 'What is your name?' }, next: 'name' },
+          { text: { fa: 'مامانت کجاست؟', en: 'Where is your mother?' }, next: 'mother' },
+          { text: { fa: 'بیا با من، اینجا امن نیست.', en: 'Come with me; it is not safe here.' }, next: 'escort', effect: 'morality:+10' },
+        ],
+      },
+      {
+        id: 'name',
+        text: {
+          fa: 'نیلوفر. مامان می‌گفت نیلوفر توی مرداب هم گل می‌دهد. ولی اینجا فقط برف است و خاکستر. گل‌ها کجا می‌روند وقتی می‌میرند؟',
+          en: 'Niloofar. Mama said a lotus blooms even in a swamp. But here there is only snow and ash. Where do flowers go when they die?',
+        },
+        choices: [
+          { text: { fa: 'زیرِ برف می‌خوابند تا بهار.', en: 'They sleep under the snow until spring.' }, next: 'mother' },
+          { text: { fa: 'نمی‌دانم.', en: 'I do not know.' }, next: 'mother' },
+        ],
+      },
+      {
+        id: 'mother',
+        text: {
+          fa: 'مامان رفت عروسکم را بیاورد و برنگشت. گاهی شب‌ها صدایش را از توی کوچه می‌شنوم، ولی وقتی نگاه می‌کنم، فقط یک سایه است که بلد نیست در بزند.',
+          en: 'Mama went to fetch my doll and never came back. Some nights I hear her voice in the alley, but when I look, it is only a shadow that does not know how to knock.',
+        },
+        choices: [
+          { text: { fa: 'عروسکت را برایت می‌آورم.', en: 'I will bring your doll back.' }, next: 'quest', effect: 'quest:start:childs_doll' },
+          { text: { fa: 'بیا با من، نیلوفر.', en: 'Come with me, Niloofar.' }, next: 'escort', effect: 'morality:+10' },
+          { text: { fa: 'همین‌جا بمان.', en: 'Stay here.' }, next: 'leave', effect: 'morality:-10' },
+        ],
+      },
+      {
+        id: 'quest',
+        text: {
+          fa: 'خانه‌مان تهِ کوچهٔ سوخته است. عروسکم پارچه‌ای است، یک چشمش افتاده. اگر مامان را دیدی… بهش بگو دیگر از تاریکی نمی‌ترسم. دروغ بگو، اشکالی ندارد.',
+          en: 'Our house is at the end of the burned alley. My doll is cloth, and one eye has fallen out. If you see Mama… tell her I am not afraid of the dark anymore. Lie to her; it is all right.',
+        },
+        choices: [
+          { text: { fa: 'برمی‌گردم، قول می‌دهم.', en: 'I will come back. I promise.' }, next: null },
+        ],
+      },
+      {
+        id: 'escort',
+        text: {
+          fa: 'دستت سرد است… مثل دستِ مامان، آخرهایش. ولی اشکالی ندارد. سرد بودن یعنی هنوز هستی.',
+          en: 'Your hand is cold… like Mama’s hand, near the end. But it is all right. Being cold means you are still here.',
+        },
+        choices: [
+          { text: { fa: 'نزدیکم بمان.', en: 'Stay close to me.' }, next: null, effect: 'flag:child_escorted' },
+        ],
+      },
+      {
+        id: 'leave',
+        text: {
+          fa: 'باشد. من همین‌جا می‌مانم و به زنگ گوش می‌دهم. تو برو. آدم‌بزرگ‌ها همیشه می‌روند.',
+          en: 'All right. I will stay here and listen to the bell. You go. Grown-ups always go.',
+        },
+        choices: [
+          { text: { fa: '…', en: '…' }, next: null, effect: 'flag:child_left' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'bishop_ghost',
+    name: { fa: 'یونس، اسقفِ بی‌گور', en: 'Yunes, the Unburied Bishop' },
+    role: { fa: 'روحِ اسقفِ اعظم؛ اعتراف و حقیقتِ دروازه', en: 'Ghost of the Archbishop; confession and the truth of the Gate' },
+    faction: 'order_of_light',
+    region: 'white_shrine',
+    startNode: 'start',
+    dialogue: [
+      {
+        id: 'start',
+        text: {
+          fa: 'زانو بزن، فرزندم. نه برای من؛ برای چیزی که هنوز در تو زنده است.',
+          en: 'Kneel, my child. Not for me; for the thing in you that is still alive.',
+        },
+        choices: [
+          { text: { fa: 'تو مرده‌ای، اسقف.', en: 'You are dead, Bishop.' }, next: 'dead' },
+          { text: { fa: 'می‌خواهم اعتراف کنم.', en: 'I wish to confess.' }, next: 'confess' },
+          { text: { fa: 'حقیقتِ دروازه را بگو.', en: 'Tell me the truth of the Gate.' }, next: 'truth' },
+        ],
+      },
+      {
+        id: 'dead',
+        text: {
+          fa: 'مرده‌ام، اما گناهم نمرده است. ما دروازه را بستیم و اسمش را گذاشتیم نجات. شهر را به خاکستر سپردیم و اسمش را گذاشتیم قربانی.',
+          en: 'I am dead, but my sin is not. We shut the Gate and called it salvation. We gave the city to the ash and called it sacrifice.',
+        },
+        choices: [
+          { text: { fa: 'پس چرا هنوز اینجایی؟', en: 'Then why are you still here?' }, next: 'truth' },
+          { text: { fa: 'اعتراف می‌کنم.', en: 'I will confess.' }, next: 'confess' },
+        ],
+      },
+      {
+        id: 'confess',
+        text: {
+          fa: 'بگو. اما بدان: من مرده‌ام و بخششم هم مرده است. این اعتراف برای توست، نه برای خدا.',
+          en: 'Speak. But know this: I am dead, and my absolution is dead with me. This confession is for you, not for God.',
+        },
+        choices: [
+          { text: { fa: 'راستش را می‌گویم؛ همه‌اش را.', en: 'I will tell the truth; all of it.' }, next: 'absolve', effect: 'morality:+10' },
+          { text: { fa: 'گناهی ندارم.', en: 'I have no sins.' }, next: 'lie', effect: 'morality:-5' },
+        ],
+      },
+      {
+        id: 'absolve',
+        text: {
+          fa: 'شنیدم. سبک‌تر شدی، نه پاک‌تر؛ همین هم کم نیست. برو، و این بار دروغی برای خودت نساز.',
+          en: 'I heard you. You are lighter now, not cleaner; that is no small thing. Go, and this time build no lie for yourself.',
+        },
+        choices: [
+          { text: { fa: 'حقیقتِ دروازه؟', en: 'And the truth of the Gate?' }, next: 'truth' },
+          { text: { fa: 'خداحافظ.', en: 'Farewell.' }, next: null },
+        ],
+      },
+      {
+        id: 'lie',
+        text: {
+          fa: 'دروغ را از صدایت می‌شناسم، فرزندم؛ عمری با آن نماز خواندم. برو. وقتی شاخ یا هاله‌ات کامل شد، برگرد و دوباره دروغ بگو؛ آن وقت باورت می‌کنم.',
+          en: 'I know a lie by its voice, my child; I prayed with one my whole life. Go. When your horns or your halo are complete, return and lie to me again; then I will believe you.',
+        },
+        choices: [
+          { text: { fa: 'می‌روم.', en: 'I am going.' }, next: null },
+        ],
+      },
+      {
+        id: 'truth',
+        text: {
+          fa: 'دروازه نه به بهشت باز می‌شود نه به جهنم؛ به انتخاب باز می‌شود. نور از رحمتت سیر می‌شود و مغاک از خشمت، و هر دو تو را شیطان سپید می‌خوانند تا یادت برود آدمی. رازِ من همین بود؛ حالا رازِ توست. اعترافم را به شهر برسان، شاید گورم را پیدا کنم.',
+          en: 'The Gate opens neither to heaven nor to hell; it opens to choice. The Light feeds on your mercy and the Abyss on your wrath, and both call you the White Devil so you forget you are a man. That was my secret; now it is yours. Carry my confession to the city, and perhaps I shall find my grave.',
+        },
+        choices: [
+          { text: { fa: 'اعترافت را می‌رسانم.', en: 'I will carry your confession.' }, next: null, effect: 'quest:start:bishops_confession' },
+          { text: { fa: 'رازت پیشِ من می‌ماند.', en: 'Your secret stays with me.' }, next: null, effect: 'flag:bishop_secret_kept' },
+        ],
+      },
+    ],
+  },
+];
+
+// ---------------------------------------------------------------- Quests
+// Each quest: { id, giver, region, title, desc, stages, reward }
+// stages are ordered { id, title:{fa,en}, desc:{fa,en} };
+// reward is { souls, item, text:{fa,en} } (item may be null).
+export const QUESTS = [
+  {
+    id: 'cold_iron',
+    giver: 'blacksmith',
+    region: 'ashen_city',
+    title: { fa: 'آهنِ سرد', en: 'Cold Iron' },
+    desc: {
+      fa: 'کورهٔ بهرام خاموش شده و شهرِ خاکستر بی‌آهنگر مانده است. از معدنِ یخ‌زده زغالِ سیاه بیاور.',
+      en: 'Bahram’s forge has gone cold and the Ashen City has no smith. Bring black coal from the frozen mine.',
+    },
+    stages: [
+      {
+        id: 'to_mine',
+        title: { fa: 'به معدنِ یخ‌زده برو', en: 'Reach the frozen mine' },
+        desc: { fa: 'شمالِ شهر، جایی که مرده‌ها هنوز کلنگ می‌زنند.', en: 'North of the city, where the dead still swing their picks.' },
+      },
+      {
+        id: 'gather_coal',
+        title: { fa: 'سه تکه زغالِ سیاه جمع کن', en: 'Gather three lumps of black coal' },
+        desc: { fa: 'زغالِ خاکستری را برندار؛ آن‌ها استخوان‌اند و کوره را نفرین می‌کنند.', en: 'Leave the grey coal; it is bone, and it curses the forge.' },
+      },
+      {
+        id: 'return',
+        title: { fa: 'زغال را به بهرام برسان', en: 'Deliver the coal to Bahram' },
+        desc: { fa: 'کوره دوباره روشن می‌شود و بهرام شمشیرت را بی‌مزد آب می‌دهد.', en: 'The forge will burn again, and Bahram will temper your blade for free.' },
+      },
+    ],
+    reward: {
+      souls: 300,
+      item: 'ember_sigil',
+      text: { fa: '۳۰۰ روح و نشانِ اخگر؛ ارتقای سلاح نزد بهرام ارزان‌تر می‌شود.', en: '300 souls and the Ember Sigil; Bahram’s upgrades cost less.' },
+    },
+  },
+  {
+    id: 'price_of_ash',
+    giver: 'merchant',
+    region: 'snow_pass',
+    title: { fa: 'بهای خاکستر', en: 'The Price of Ash' },
+    desc: {
+      fa: 'محمولهٔ لیلا زیرِ پلِ شکسته گم شده است؛ صندوقی آهنی که از تویش صدا می‌آید.',
+      en: 'Layla’s shipment is lost beneath the broken bridge: an iron chest with a voice inside.',
+    },
+    stages: [
+      {
+        id: 'find_chest',
+        title: { fa: 'صندوقِ آهنی را پیدا کن', en: 'Find the iron chest' },
+        desc: { fa: 'زیرِ پلِ شکسته، میانِ برف و استخوان‌های قدیمی.', en: 'Beneath the broken bridge, among snow and old bones.' },
+      },
+      {
+        id: 'the_voice',
+        title: { fa: 'به صدای صندوق گوش بده یا مهرش کن', en: 'Hear the chest’s voice, or seal it shut' },
+        desc: {
+          fa: 'صدا، نامت را می‌داند و وعدهٔ قدرت می‌دهد. گوش دادن، ارزان نیست؛ نشنیدن هم.',
+          en: 'The voice knows your name and promises power. Listening has a price; so does refusing to hear.',
+        },
+      },
+      {
+        id: 'deliver',
+        title: { fa: 'صندوق را به لیلا برگردان', en: 'Return the chest to Layla' },
+        desc: { fa: 'نصفِ محموله مال توست؛ اگر چیزی از آن کم شده باشد، لیلا می‌فهمد.', en: 'Half the shipment is yours; if anything is missing, Layla will know.' },
+      },
+    ],
+    reward: {
+      souls: 450,
+      item: 'grave_salt',
+      text: { fa: '۴۵۰ روح و نمکِ گور؛ لیلا از این پس جنسِ نایاب هم نشان می‌دهد.', en: '450 souls and grave salt; Layla will show you her rare stock.' },
+    },
+  },
+  {
+    id: 'pilgrims_road',
+    giver: 'pilgrim',
+    region: 'snow_pass',
+    title: { fa: 'راهِ زائران', en: 'The Pilgrims’ Road' },
+    desc: {
+      fa: 'زائرانِ جوان در برف مانده‌اند و چراغشان رو به خاموشی است. به زیارتگاه برسانشان.',
+      en: 'Young pilgrims are stranded in the snow and their lantern is dying. Lead them to the shrine.',
+    },
+    stages: [
+      {
+        id: 'find_pilgrims',
+        title: { fa: 'زائران را زیرِ صخرهٔ کج پیدا کن', en: 'Find the pilgrims beneath the leaning rock' },
+        desc: { fa: 'شرقِ گذرگاه؛ چراغشان را ببین، اما اسمشان را صدا نزن.', en: 'East of the pass; look for their lantern, but do not call their names.' },
+      },
+      {
+        id: 'escort',
+        title: { fa: 'زائران را از گذرگاه عبور بده', en: 'Escort the pilgrims through the pass' },
+        desc: { fa: 'زائرانِ تهی بوی چراغ را می‌شنوند. نگذار چراغ خاموش شود.', en: 'The hollow pilgrims can smell the lantern. Do not let it go out.' },
+      },
+      {
+        id: 'shrine',
+        title: { fa: 'به زیارتگاهِ سپید برس', en: 'Reach the White Shrine' },
+        desc: { fa: 'زائران دعایت می‌کنند؛ در این سرما، دعا هم نوعی آتش است.', en: 'The pilgrims will pray for you; in this cold, a prayer is a kind of fire.' },
+      },
+    ],
+    reward: {
+      souls: 350,
+      item: 'pilgrim_lantern',
+      text: { fa: '۳۵۰ روح و چراغِ زائر؛ مهِ گذرگاه کمتر راه را می‌پوشاند.', en: '350 souls and the Pilgrim Lantern; the fog hides less of the road.' },
+    },
+  },
+  {
+    id: 'knights_oath',
+    giver: 'wounded_knight',
+    region: 'snow_pass',
+    title: { fa: 'سوگندِ شوالیه', en: 'The Knight’s Oath' },
+    desc: {
+      fa: 'کاوه سوگندش را به تو سپرده است: دروازه را باز کن، اما نگذار چیزی از آن طرف تو را برگرداند.',
+      en: 'Kaveh has left his oath with you: open the Gate, but let nothing from the other side bring you back.',
+    },
+    stages: [
+      {
+        id: 'take_sword',
+        title: { fa: 'شمشیرِ کاوه را بردار', en: 'Take Kaveh’s sword' },
+        desc: { fa: 'تیغه‌اش هنوز بوی خونِ مقدس می‌دهد.', en: 'Its blade still smells of holy blood.' },
+      },
+      {
+        id: 'confront_order',
+        title: { fa: 'با شوالیه‌های محفل روبه‌رو شو', en: 'Face the knights of the Order' },
+        desc: { fa: 'برادرانِ کاوه در کمینِ زیارتگاه‌اند و نیم‌حقیقتشان را با شمشیر می‌گویند.', en: 'Kaveh’s brothers wait in ambush at the shrine, and speak their half-truth with swords.' },
+      },
+      {
+        id: 'keep_oath',
+        title: { fa: 'سوگند را نزد دروازه نگه دار', en: 'Keep the oath at the Gate' },
+        desc: { fa: 'وقتی دروازه باز شد، برگرد و پشت سرت را نگاه نکن.', en: 'When the Gate opens, turn back and do not look behind you.' },
+      },
+    ],
+    reward: {
+      souls: 600,
+      item: 'oathblade',
+      text: { fa: '۶۰۰ روح و تیغهٔ سوگند؛ شمشیرِ کاوه، وفادارتر از صاحبش.', en: '600 souls and the Oathblade; Kaveh’s sword, more faithful than its master.' },
+    },
+  },
+  {
+    id: 'childs_doll',
+    giver: 'forsaken_child',
+    region: 'ashen_city',
+    title: { fa: 'عروسکِ نیلوفر', en: 'Niloofar’s Doll' },
+    desc: {
+      fa: 'مادرِ نیلوفر برای آوردنِ عروسک رفت و برنگشت. به خانهٔ سوخته برو و عروسک را بیاور؛ یا حقیقتش را.',
+      en: 'Niloofar’s mother went to fetch her doll and never returned. Go to the burned house and bring back the doll, or the truth.',
+    },
+    stages: [
+      {
+        id: 'burned_house',
+        title: { fa: 'به خانهٔ تهِ کوچهٔ سوخته برو', en: 'Reach the house at the end of the burned alley' },
+        desc: { fa: 'در، نیمه‌باز است و از توی خانه صدای لالایی می‌آید.', en: 'The door stands half open, and a lullaby drifts from inside.' },
+      },
+      {
+        id: 'the_mother',
+        title: { fa: 'با سایهٔ مادر روبه‌رو شو', en: 'Face the mother’s shadow' },
+        desc: {
+          fa: 'سایه هنوز عروسک را در آغوش دارد و بلد نیست رهایش کند. بجنگ، یا اسمِ نیلوفر را بگو.',
+          en: 'The shadow still cradles the doll and does not know how to let go. Fight it, or speak Niloofar’s name.',
+        },
+      },
+      {
+        id: 'return_doll',
+        title: { fa: 'عروسک را به نیلوفر برگردان', en: 'Return the doll to Niloofar' },
+        desc: { fa: 'و تصمیم بگیر حقیقتِ مادرش را می‌گویی یا دروغِ مهربانانه‌اش را.', en: 'And decide whether to tell her the truth about her mother, or her kind lie.' },
+      },
+    ],
+    reward: {
+      souls: 250,
+      item: 'cloth_doll',
+      text: { fa: '۲۵۰ روح و عروسکِ پارچه‌ای؛ در تاریکی، کمتر تنها می‌مانی.', en: '250 souls and the cloth doll; in the dark, you are less alone.' },
+    },
+  },
+  {
+    id: 'bishops_confession',
+    giver: 'bishop_ghost',
+    region: 'white_shrine',
+    title: { fa: 'اعترافِ اسقف', en: 'The Bishop’s Confession' },
+    desc: {
+      fa: 'روحِ اسقفِ بی‌گور اعترافش را به تو سپرده است. آن را به شهر برسان، یا برای همیشه پنهانش کن.',
+      en: 'The unburied bishop’s ghost has entrusted you with his confession. Carry it to the city, or bury it forever.',
+    },
+    stages: [
+      {
+        id: 'hear_confession',
+        title: { fa: 'اعترافِ اسقف را بشنو', en: 'Hear the bishop’s confession' },
+        desc: { fa: 'حقیقتِ دروازه و بهای بستنش، از زبانِ کسی که بستش.', en: 'The truth of the Gate and the price of shutting it, from the man who shut it.' },
+      },
+      {
+        id: 'carry_to_city',
+        title: { fa: 'اعتراف را به شهرِ خاکستر برسان', en: 'Carry the confession to the Ashen City' },
+        desc: { fa: 'محفلِ نور نمی‌خواهد شهر بداند؛ راه، پر از شوالیه‌های خاموش است.', en: 'The Order does not want the city to know; the road is full of silent knights.' },
+      },
+      {
+        id: 'read_or_burn',
+        title: { fa: 'اعتراف را در میدان بخوان یا بسوزان', en: 'Read the confession in the square, or burn it' },
+        desc: {
+          fa: 'خواندنش شهر را بیدار می‌کند و محفل را دشمن؛ سوزاندنش اسقف را برای همیشه بی‌گور می‌گذارد.',
+          en: 'Reading it wakes the city and makes an enemy of the Order; burning it leaves the bishop unburied forever.',
+        },
+      },
+    ],
+    reward: {
+      souls: 700,
+      item: 'bishops_seal',
+      text: { fa: '۷۰۰ روح و مُهرِ اسقف؛ درهای زیارتگاه به رویت باز می‌ماند.', en: '700 souls and the Bishop’s Seal; the shrine doors stay open to you.' },
+    },
+  },
+];
+
+// ---------------------------------------------------------------- Decisions
+// Moral decision definitions. Each choice carries the morality delta the game
+// applies (the wounded-man values match MORALITY in morality.js), tags that
+// endingFor() reads ('mercy'/'light' vs 'wrath'/'dark', plus 'balance'), and
+// faction standing changes.
+export const DECISIONS = [
+  {
+    id: 'wounded_man',
+    title: { fa: 'زخمیِ روی برف', en: 'The Wounded Man in the Snow' },
+    prompt: {
+      fa: 'زخمی روی برف افتاده، دستش را به طرفت دراز می‌کند: «نه… خواهش می‌کنم. بچه‌هام منتظرن…»',
+      en: 'A wounded man reaches toward you in the snow: "Please… my children are waiting…"',
+    },
+    region: 'snow_pass',
+    choices: [
+      {
+        id: 'spare_wounded',
+        text: { fa: 'رحم کن', en: 'Spare him' },
+        morality: 30,
+        tags: ['mercy', 'light'],
+        faction: { order_of_light: 1, abyss_court: -1 },
+        effect: 'flag:wounded_spared',
+      },
+      {
+        id: 'kill_wounded',
+        text: { fa: 'تمامش کن', en: 'Finish him' },
+        morality: -30,
+        tags: ['wrath', 'dark'],
+        faction: { order_of_light: -1, abyss_court: 1 },
+        effect: 'flag:wounded_killed',
+      },
+    ],
+  },
+  {
+    id: 'knights_fate',
+    title: { fa: 'سرنوشتِ شوالیه', en: 'The Knight’s Fate' },
+    prompt: {
+      fa: 'کاوه، شوالیهٔ زخمی، میانِ برف افتاده است و برادرانش رهایش کرده‌اند. جانش در دستِ توست.',
+      en: 'Kaveh, the wounded knight, lies in the snow, abandoned by his brothers. His life is in your hands.',
+    },
+    region: 'snow_pass',
+    choices: [
+      {
+        id: 'heal_knight',
+        text: { fa: 'درمانش کن و سوگندش را بپذیر', en: 'Heal him and accept his oath' },
+        morality: 15,
+        tags: ['mercy', 'light'],
+        faction: { order_of_light: 1, forsaken: 1 },
+        effect: 'flag:knight_healed',
+      },
+      {
+        id: 'kill_knight',
+        text: { fa: 'دردش را تمام کن و شمشیرش را بردار', en: 'End his pain and take his sword' },
+        morality: -15,
+        tags: ['wrath', 'dark'],
+        faction: { order_of_light: -2, abyss_court: 1 },
+        effect: 'flag:knight_killed',
+      },
+      {
+        id: 'leave_knight',
+        text: { fa: 'رهایش کن تا برف تصمیم بگیرد', en: 'Leave him for the snow to decide' },
+        morality: -5,
+        tags: ['wrath'],
+        faction: { forsaken: -1 },
+        effect: 'flag:knight_left',
+      },
+    ],
+  },
+  {
+    id: 'childs_fate',
+    title: { fa: 'کودکِ رهاشده', en: 'The Forsaken Child' },
+    prompt: {
+      fa: 'نیلوفر در شهرِ سوخته تنها مانده و به صدای زنگ گوش می‌دهد. راهِ تو از کنارش می‌گذرد.',
+      en: 'Niloofar is alone in the burned city, listening to the bell. Your road passes her by.',
+    },
+    region: 'ashen_city',
+    choices: [
+      {
+        id: 'escort_child',
+        text: { fa: 'دستش را بگیر و به زیارتگاه ببر', en: 'Take her hand and lead her to the shrine' },
+        morality: 20,
+        tags: ['mercy', 'light'],
+        faction: { forsaken: 2, order_of_light: 1 },
+        effect: 'flag:child_escorted',
+      },
+      {
+        id: 'leave_child',
+        text: { fa: 'بگذر؛ راهِ تو جای کودک نیست', en: 'Walk on; your road is no place for a child' },
+        morality: -15,
+        tags: ['dark'],
+        faction: { forsaken: -2, abyss_court: 1 },
+        effect: 'flag:child_left',
+      },
+    ],
+  },
+  {
+    id: 'merchant_chest',
+    title: { fa: 'صدای صندوق', en: 'The Voice in the Chest' },
+    prompt: {
+      fa: 'از توی صندوقِ آهنی صدایی نامت را صدا می‌زند و قدرت وعده می‌دهد. لیلا گفته بود بازش نکن.',
+      en: 'A voice inside the iron chest calls your name and promises power. Layla told you not to open it.',
+    },
+    region: 'snow_pass',
+    choices: [
+      {
+        id: 'seal_chest',
+        text: { fa: 'صندوق را مهر کن و برگردان', en: 'Seal the chest and return it' },
+        morality: 10,
+        tags: ['light'],
+        faction: { forsaken: 1, abyss_court: -1 },
+        effect: 'flag:chest_sealed',
+      },
+      {
+        id: 'open_chest',
+        text: { fa: 'بازش کن و به صدا گوش بده', en: 'Open it and listen to the voice' },
+        morality: -20,
+        tags: ['dark', 'wrath'],
+        faction: { abyss_court: 2, order_of_light: -1 },
+        effect: 'flag:chest_opened',
+      },
+    ],
+  },
+  {
+    id: 'bishops_confession_choice',
+    title: { fa: 'اعترافِ اسقف', en: 'The Bishop’s Confession' },
+    prompt: {
+      fa: 'اعترافِ اسقف در دستِ توست: حقیقتی که شهر را بیدار می‌کند و محفلِ نور را رسوا.',
+      en: 'The bishop’s confession is in your hands: a truth that would wake the city and shame the Order of Light.',
+    },
+    region: 'ashen_city',
+    choices: [
+      {
+        id: 'read_confession',
+        text: { fa: 'در میدان برای شهر بخوان', en: 'Read it to the city in the square' },
+        morality: 15,
+        tags: ['light', 'mercy'],
+        faction: { forsaken: 2, order_of_light: -2 },
+        effect: 'flag:confession_read',
+      },
+      {
+        id: 'burn_confession',
+        text: { fa: 'بسوزانش؛ شهر به خواب نیاز دارد', en: 'Burn it; the city needs its sleep' },
+        morality: -10,
+        tags: ['dark'],
+        faction: { order_of_light: 2, forsaken: -1 },
+        effect: 'flag:confession_burned',
+      },
+    ],
+  },
+  {
+    id: 'pilgrim_truth',
+    title: { fa: 'ایمانِ پیرمرد', en: 'The Old Man’s Faith' },
+    prompt: {
+      fa: 'پیرمردِ زائر می‌پرسد در زیارتگاه چه دیدی. حقیقت این است که زیارتگاه خالی بود.',
+      en: 'The old pilgrim asks what you saw in the shrine. The truth is that the shrine was empty.',
+    },
+    region: 'white_shrine',
+    choices: [
+      {
+        id: 'tell_pilgrim_truth',
+        text: { fa: 'حقیقت را بگو، هرچند تلخ باشد', en: 'Tell him the truth, bitter as it is' },
+        morality: 5,
+        tags: ['light'],
+        faction: { order_of_light: -1, forsaken: 1 },
+        effect: 'flag:pilgrim_told_truth',
+      },
+      {
+        id: 'lie_to_pilgrim',
+        text: { fa: 'دروغِ مهربانانه بگو تا راهش را ادامه دهد', en: 'Tell a kind lie so he can keep walking' },
+        morality: 5,
+        tags: ['mercy'],
+        faction: { order_of_light: 1 },
+        effect: 'flag:pilgrim_told_lie',
+      },
+    ],
+  },
+  {
+    id: 'last_gate',
+    title: { fa: 'دروازهٔ آخر', en: 'The Last Gate' },
+    prompt: {
+      fa: 'دروازه باز است. نور از یک سو صدایت می‌زند، مغاک از سوی دیگر، و برف پشتِ سرت هنوز ردِّ پای آدم را دارد.',
+      en: 'The Gate stands open. The Light calls from one side, the Abyss from the other, and the snow behind you still holds a man’s footprints.',
+    },
+    region: 'abyss_gate',
+    choices: [
+      {
+        id: 'open_heaven_gate',
+        text: { fa: 'به سوی نور بگذر', en: 'Cross toward the Light' },
+        morality: 25,
+        tags: ['light', 'mercy'],
+        faction: { order_of_light: 3, abyss_court: -3 },
+        effect: 'flag:ending_ascension',
+      },
+      {
+        id: 'take_abyss_throne',
+        text: { fa: 'تختِ مغاک را بگیر', en: 'Take the throne of the Abyss' },
+        morality: -25,
+        tags: ['dark', 'wrath'],
+        faction: { abyss_court: 3, order_of_light: -3 },
+        effect: 'flag:ending_damnation',
+      },
+      {
+        id: 'shatter_both_crowns',
+        text: { fa: 'هر دو تاج را بشکن و دروازه را ببند', en: 'Shatter both crowns and shut the Gate' },
+        morality: 0,
+        tags: ['balance'],
+        faction: { forsaken: 3, order_of_light: -1, abyss_court: -1 },
+        effect: 'flag:ending_balance',
+      },
+      {
+        id: 'walk_away',
+        text: { fa: 'برگرد؛ هنوز آدمی', en: 'Turn back; you are still a man' },
+        morality: 0,
+        tags: ['mercy'],
+        faction: { forsaken: 1 },
+        effect: 'flag:ending_humanity',
+      },
+    ],
+  },
+];
+
+// ---------------------------------------------------------------- Endings
+export const ENDINGS = {
+  ascension: {
+    id: 'ascension',
+    title: { fa: 'عروج', en: 'Ascension' },
+    text: {
+      fa: 'با قلبی روشن از دروازه گذشتی و برف، ردِّ پایت را با نور پر کرد. بال‌ها آمدند، اما سنگین‌تر از آن بودند که فکر می‌کردی؛ فرشته شدن یعنی دیگر حقِّ اشتباه نداری. شیطان سپید نامی بود که مردم بر تو گذاشتند؛ حالا آسمان نامِ دیگری برایت دارد.',
+      en: 'You crossed the Gate with a bright heart, and the snow filled your footprints with light. The wings came, heavier than you imagined; to become an angel is to lose the right to err. White Devil was the name men gave you. Heaven has another name for you now.',
+    },
+  },
+  damnation: {
+    id: 'damnation',
+    title: { fa: 'سقوط', en: 'Damnation' },
+    text: {
+      fa: 'با شاخ و آتش از دروازه گذشتی و مغاک، تختش را به تو سپرد. شیطان سپید متولد شد و شهرِ خاکستر از دور، چراغ‌هایش را خاموش کرد. قدرت همه‌چیز را به تو داد، جز آن دستِ کوچکی که روزی در برف به طرفت دراز شده بود.',
+      en: 'You crossed the Gate with horns and fire, and the Abyss yielded its throne. The White Devil was born, and far away the Ashen City put out its lights. Power gave you everything, except the small hand that once reached toward you in the snow.',
+    },
+  },
+  humanity: {
+    id: 'humanity',
+    title: { fa: 'انسان ماندن', en: 'Humanity' },
+    text: {
+      fa: 'از دروازه برگشتی و برف، ردِّ پایت را مثل ردِّ پای هر آدمی پوشاند. نه شاخی کامل شد، نه هاله‌ای؛ فقط مردی ماند که هنوز می‌تواند انتخاب کند. شاید همین، سخت‌ترین پایان باشد: انسان ماندن، هر روز از نو.',
+      en: 'You turned back from the Gate, and the snow covered your footprints as it covers any man’s. No horns grew full, no halo formed; only a man remained, still able to choose. Perhaps that is the hardest ending of all: staying human, every day anew.',
+    },
+  },
+  balance: {
+    id: 'balance',
+    title: { fa: 'تعادل', en: 'Balance' },
+    text: {
+      fa: 'هر دو تاج را شکستی و دروازه را با دست‌های خودت بستی؛ نه نور سیر شد، نه مغاک. شیطان سپید نه فرشته شد نه شیطان؛ نگهبانِ آستانه شد، جایی میانِ رحم و خشم، تا هیچ‌کس دیگری مجبور نباشد انتخاب کند. برف آرام گرفت. برای اولین بار، سکوت، سکوت بود.',
+      en: 'You shattered both crowns and shut the Gate with your own hands; neither the Light nor the Abyss was fed. The White Devil became neither angel nor devil, but keeper of the threshold, between mercy and wrath, so no one else would have to choose. The snow settled. For the first time, the silence was only silence.',
+    },
+  },
+};
+
+// ---------------------------------------------------------------- Codex
+// CODEX.enemies / .regions / .lore: lists of { id, title:{fa,en}, text:{fa,en} }.
+export const CODEX = {
+  enemies: [
+    {
+      id: 'hollow_pilgrim',
+      title: { fa: 'زائرِ تهی', en: 'Hollow Pilgrim' },
+      text: {
+        fa: 'زائرانی که به زیارتگاه رسیدند و چیزی آنجا پیدا نکردند؛ حالا در برف راه می‌روند و از هر چراغی می‌پرسند خدا کجاست. جواب را با شمشیر می‌گیرند.',
+        en: 'Pilgrims who reached the shrine and found nothing there. Now they walk the snow asking every lantern where God is, and take their answer by the sword.',
+      },
+    },
+    {
+      id: 'ash_hound',
+      title: { fa: 'تازیِ خاکستر', en: 'Ash Hound' },
+      text: {
+        fa: 'سگ‌های شهرِ سوخته که خاکستر، چشمشان را پر کرده و بوی خونِ مقدس را از دور می‌شنوند. گله‌ای حمله می‌کنند و از آتش نمی‌ترسند؛ آتش، خانه‌شان بوده است.',
+        en: 'Hounds of the burned city, eyes full of ash, who scent holy blood from afar. They hunt in packs and fear no fire; fire was their home.',
+      },
+    },
+    {
+      id: 'forsaken_knight',
+      title: { fa: 'شوالیهٔ رهاشده', en: 'Forsaken Knight' },
+      text: {
+        fa: 'شوالیه‌های محفلِ نور که سوگندشان را شکستند و محفل، نامشان را از دفتر پاک کرد. زرهشان هنوز می‌درخشد، اما از تویش صدای برف می‌آید.',
+        en: 'Knights of the Order who broke their oath and had their names struck from its rolls. Their armor still shines, but snow sighs inside it.',
+      },
+    },
+    {
+      id: 'abyss_acolyte',
+      title: { fa: 'مریدِ مغاک', en: 'Abyss Acolyte' },
+      text: {
+        fa: 'خدمتکارانِ دربارِ مغاک که به جای دعا، نامِ مردگان را زمزمه می‌کنند. هر نامی که کامل شود، سایه‌ای از برف بلند می‌شود.',
+        en: 'Servants of the Abyss Court who whisper the names of the dead instead of prayers. Each name completed raises a shadow from the snow.',
+      },
+    },
+    {
+      id: 'gate_guardian',
+      title: { fa: 'نگهبانِ دروازه', en: 'Gate Guardian' },
+      text: {
+        fa: 'نگهبان، نه فرشته است نه شیطان؛ پیمانی است که تن گرفته است. هر که به دروازه برسد باید از او بگذرد، و او از چشم‌هایت می‌خواند با چه قلبی آمده‌ای.',
+        en: 'The Guardian is neither angel nor devil; it is a pact given flesh. All who reach the Gate must pass it, and it reads in your eyes the heart you came with.',
+      },
+    },
+  ],
+  regions: [
+    {
+      id: 'snow_pass',
+      title: { fa: 'گذرگاهِ برفی', en: 'The Snow Pass' },
+      text: {
+        fa: 'دره‌ای باریک میانِ کوه‌های سپید که تنها راهِ رسیدن به دروازه است. برفش ردِّ پا را می‌پوشاند و صدای زنگِ زیارتگاه در آن گم می‌شود.',
+        en: 'A narrow valley between white mountains, the only road to the Gate. Its snow covers footprints, and the shrine bell loses its voice there.',
+      },
+    },
+    {
+      id: 'white_shrine',
+      title: { fa: 'زیارتگاهِ سپید', en: 'The White Shrine' },
+      text: {
+        fa: 'زیارتگاهی که زائران برایش از جان گذشتند و خدا در آن خانه نبود. با این همه، جان و فلاسک در کنارش برمی‌گردد؛ شاید عادتِ مکان، از ایمانِ آدم‌ها ماندگارتر است.',
+        en: 'The shrine pilgrims died to reach, where God was not home. Yet soul and flask return beside it; perhaps a place’s habit outlives men’s faith.',
+      },
+    },
+    {
+      id: 'ashen_city',
+      title: { fa: 'شهرِ خاکستر', en: 'The Ashen City' },
+      text: {
+        fa: 'شهری که محفلِ نور برای بستنِ دروازه قربانی‌اش کرد و اسمش را نجات گذاشت. بازماندگانش، رهاشدگان‌اند؛ نه نور آن‌ها را می‌خواهد، نه مغاک.',
+        en: 'The city the Order of Light sacrificed to shut the Gate, and called it salvation. Its survivors are the Forsaken; neither the Light nor the Abyss wants them.',
+      },
+    },
+    {
+      id: 'abyss_gate',
+      title: { fa: 'دروازهٔ مغاک', en: 'The Abyss Gate' },
+      text: {
+        fa: 'دروازه‌ای که نه به بهشت باز می‌شود نه به جهنم؛ به انتخاب باز می‌شود. هر که از آن بگذرد، دیگر آن آدمِ پیشین نیست.',
+        en: 'A gate that opens neither to heaven nor to hell, but to choice. Whoever crosses it is no longer the person they were.',
+      },
+    },
+  ],
+  lore: [
+    {
+      id: 'white_devil',
+      title: { fa: 'شیطان سپید', en: 'The White Devil' },
+      text: {
+        fa: 'نامی که مردمِ دره بر هر که به دروازه نزدیک شود می‌گذارند، پیش از آن‌که شاخ یا هاله‌اش کامل شود. شیطان سپید یک نفر نیست؛ سرنوشتی است که منتظرِ انتخابِ توست.',
+        en: 'The name the valley folk give anyone who nears the Gate, before horns or halo are complete. The White Devil is not a person; it is a destiny waiting on your choice.',
+      },
+    },
+    {
+      id: 'holy_blood',
+      title: { fa: 'خونِ مقدس', en: 'Holy Blood' },
+      text: {
+        fa: 'جرعه‌ای که زخم را می‌بندد و روح را سبک می‌کند. می‌گویند از رگِ اولین نگهبانِ دروازه گرفته شده است؛ کسی نمی‌پرسد او راضی بوده یا نه.',
+        en: 'A draught that closes wounds and lightens the soul. It is said to come from the veins of the first Gate Guardian; no one asks whether he consented.',
+      },
+    },
+    {
+      id: 'horns_and_halo',
+      title: { fa: 'شاخ و هاله', en: 'Horns and Halo' },
+      text: {
+        fa: 'بی‌رحمی شاخ می‌رویاند و رحم، هاله. بدن، پیش از آن‌که خودت بدانی، انتخاب‌هایت را لو می‌دهد.',
+        en: 'Mercilessness grows horns; mercy, a halo. The body betrays your choices before you know them yourself.',
+      },
+    },
+    {
+      id: 'the_pact',
+      title: { fa: 'پیمانِ بستنِ دروازه', en: 'The Pact of the Shut Gate' },
+      text: {
+        fa: 'محفلِ نور دروازه را بست و شهرِ خاکستر بهایش را پرداخت. اسقفِ اعظم اعترافش را با خودش به گور نبرد؛ گورش را هم پیدا نکرد.',
+        en: 'The Order of Light shut the Gate and the Ashen City paid the price. The Archbishop did not take his confession to the grave; he never found his grave.',
+      },
+    },
+    {
+      id: 'souls',
+      title: { fa: 'روح‌ها', en: 'Souls' },
+      text: {
+        fa: 'هر مرگی در دره روحی جا می‌گذارد و روح، پولِ این سرزمین است. سوداگران می‌خرند، آهنگرها آب می‌دهند و مغاک، حسابشان را نگه می‌دارد.',
+        en: 'Every death in the valley leaves a soul behind, and souls are this land’s coin. Merchants buy them, smiths quench with them, and the Abyss keeps the ledger.',
+      },
+    },
+  ],
+};
+
+// ---------------------------------------------------------------- Factions
+export const FACTIONS = [
+  {
+    id: 'order_of_light',
+    name: { fa: 'محفلِ نور', en: 'Order of Light' },
+    motto: { fa: 'دروازه بسته می‌ماند، به هر قیمت.', en: 'The Gate stays shut, at any price.' },
+    desc: {
+      fa: 'شوالیه‌ها و اسقف‌هایی که دروازه را بستند و شهر را قربانی کردند. از رحمتت سیر می‌شوند و نیم‌حقیقتشان را با نماز و شمشیر نگه می‌دارند.',
+      en: 'The knights and bishops who shut the Gate and sacrificed the city. They feed on your mercy and guard their half-truth with prayer and sword.',
+    },
+    lean: 1,
+    color: '#e8d9a0',
+  },
+  {
+    id: 'forsaken',
+    name: { fa: 'رهاشدگان', en: 'The Forsaken' },
+    motto: { fa: 'نه نور ما را خواست، نه مغاک؛ پس خودمان ماندیم.', en: 'Neither Light nor Abyss wanted us; so we remained ourselves.' },
+    desc: {
+      fa: 'بازماندگانِ شهرِ خاکستر: آهنگر، سوداگر و کودکانی که میانِ دو جهان جا مانده‌اند. وفاداری‌شان به آدم‌هاست، نه به تاج‌ها.',
+      en: 'Survivors of the Ashen City: smith, merchant and children left between two worlds. Their loyalty is to people, not to crowns.',
+    },
+    lean: 0,
+    color: '#9aa3ad',
+  },
+  {
+    id: 'abyss_court',
+    name: { fa: 'دربارِ مغاک', en: 'Abyss Court' },
+    motto: { fa: 'هر خشمی، سکه‌ای است و ما خزانه‌داریم.', en: 'Every wrath is a coin, and we keep the treasury.' },
+    desc: {
+      fa: 'درباری در آن سوی دروازه که برای روحِ شیطان سپید قیمت گذاشته و از خشمت سیر می‌شود. وعده‌اش قدرت است و بهایش، همان دستی که روزی به طرفت دراز شد.',
+      en: 'A court beyond the Gate that has named its price for the White Devil’s soul and feeds on your wrath. Its promise is power; its price is the hand that once reached toward you.',
+    },
+    lean: -1,
+    color: '#7a1f2b',
+  },
+];
+
+// ---------------------------------------------------------------- Ending logic
+// endingFor(morality, decisions) -> 'ascension' | 'damnation' | 'humanity' | 'balance'
+//
+// morality: number on the -100..+100 axis (clamped; non-finite counts as 0).
+//   It is the already-shifted total; decision deltas are NOT re-applied.
+// decisions: what the player chose, in any of these shapes:
+//   ['spare_wounded', 'open_chest']                 choice ids
+//   [{ id:'wounded_man', choice:'spare_wounded' }]  decision + choice
+//   { wounded_man:'spare_wounded', last_gate:'shatter_both_crowns' }
+//   null / undefined / []                           nothing chosen yet
+//
+// Rules, in order:
+//   1. An explicit last_gate choice decides the ending outright.
+//   2. Balance: near the centre (|morality| <= 15) with a genuinely mixed
+//      record — at least two mercy/light choices AND two wrath/dark ones —
+//      or a 'balance'-tagged choice with |morality| <= 40.
+//   3. Ascension above +25, damnation below -25 (morality.js thresholds).
+//   4. Otherwise humanity: still a man, for now.
+const CHOICE_INDEX = new Map();
+for (const decision of DECISIONS) {
+  for (const choice of decision.choices) CHOICE_INDEX.set(choice.id, choice);
+}
+const FINAL_ENDING = {
+  open_heaven_gate: 'ascension',
+  take_abyss_throne: 'damnation',
+  shatter_both_crowns: 'balance',
+  walk_away: 'humanity',
+};
+
+function chosenChoiceIds(decisions) {
+  const ids = [];
+  if (Array.isArray(decisions)) {
+    for (const entry of decisions) {
+      if (typeof entry === 'string') ids.push(entry);
+      else if (entry && typeof entry === 'object') {
+        const id = entry.choice ?? entry.choiceId ?? entry.id;
+        if (typeof id === 'string') ids.push(id);
+      }
+    }
+  } else if (decisions && typeof decisions === 'object') {
+    for (const value of Object.values(decisions)) {
+      if (typeof value === 'string') ids.push(value);
+    }
+  }
+  return ids;
+}
+
+export function endingFor(morality, decisions) {
+  const mor = Number.isFinite(morality)
+    ? Math.max(-100, Math.min(100, morality))
+    : 0;
+  const chosen = chosenChoiceIds(decisions);
+
+  for (const id of chosen) {
+    if (FINAL_ENDING[id]) return FINAL_ENDING[id];
+  }
+
+  let light = 0;
+  let dark = 0;
+  let balanceTagged = false;
+  for (const id of chosen) {
+    const choice = CHOICE_INDEX.get(id);
+    if (!choice) continue;
+    if (choice.tags.includes('mercy') || choice.tags.includes('light')) light += 1;
+    if (choice.tags.includes('wrath') || choice.tags.includes('dark')) dark += 1;
+    if (choice.tags.includes('balance')) balanceTagged = true;
+  }
+  if (Math.abs(mor) <= 15 && light >= 2 && dark >= 2) return 'balance';
+  if (balanceTagged && Math.abs(mor) <= 40) return 'balance';
+
+  if (mor > 25) return 'ascension';
+  if (mor < -25) return 'damnation';
+  return 'humanity';
+}

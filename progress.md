@@ -88,3 +88,16 @@ save Continue restores x/mor/souls/hp/flasks/dead enemies/choice; boss
 windup; death->respawn; mash no crash; phone landscape buttons 74x74 round;
 portrait rotate prompt. Zero page errors (font CDN tunnel only in sandbox).
 Not pushed; Martin approves publishing.
+
+## v6 FULL (2026-12-30) — out of demo
+All 22 audit-2 technical fixes; 5 lazy-loaded regions (Frostfall, Cathedral,
+Crimson, Ashen, Abyss) with gates/exits/story cards; 4 bosses with attack
+libraries/phases/weak points; 3 weapons, status/resistance/posture; skill
+trees, relics, inventory, map+fast travel, merchant/blacksmith, soul echo,
+3 save slots; dialogue/quests/journal/codex/factions; 4 endings; tutorial,
+accessibility, gamepad, remap, quality profiles, debug overlay (`).
+Tests: node tests/run.mjs (10 pass) + CI. Headless QA: menu/new/combat/
+panels/5 regions/bishop/death-respawn/corrupt-save/phone, ~44-58fps headless,
+zero page errors (only sandbox font tunnel). NOT pushed: awaiting Martin.
+Self-audit vs 9.5 bar: systems breadth ~9, art identity per region ~7.5
+(shared background set + palette/landmarks), overall honest ~8.5.

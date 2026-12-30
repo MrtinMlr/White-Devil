@@ -292,3 +292,21 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
 #settings .card{padding:12px 26px 10px}
 #settings .row{padding:6px 2px}
 #settings .flourish{width:150px}
+/* v6 full game panels */
+.card.wide{width:min(760px,96vw)}
+#posture{height:5px}#posture i{background:linear-gradient(90deg,#8a7a58,#e8c877)}
+#statusRow{display:flex;gap:4px;margin-top:3px}
+.statusChip{font-size:10px;padding:1px 7px;border:1px solid var(--gold-lo);border-radius:9px;background:rgba(10,8,18,.8)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;text-align:start;font-family:var(--fa);font-size:13px}
+.cell{border:1px solid rgba(201,164,74,.35);background:rgba(24,19,34,.85);padding:9px;line-height:1.7}
+.cell b{color:var(--gold-hi);display:block;font-size:14px}
+.cell button{margin-top:6px;padding:4px 14px;border:1px solid var(--gold);color:#ffe9b0;background:linear-gradient(180deg,#453213,#1c1206);font-family:var(--fa)}
+.cell button:disabled{opacity:.35}
+.cell.sel{outline:2px solid var(--gold);background:rgba(70,52,20,.9)}
+.mapRow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;font-family:var(--fa)}
+.mapNode{border:1px solid var(--gold-lo);padding:12px 16px;background:rgba(16,13,26,.92);min-width:118px;line-height:1.8}
+.mapNode.cur{outline:2px solid var(--gold);color:#fff3cf}
+.mapNode.lock{opacity:.38}
+body.contrast{filter:contrast(1.18) saturate(1.1)}
+#loading{background:radial-gradient(ellipse at 50% 42%,rgba(20,16,34,.92),rgba(2,2,6,.98))}
+#dialogue{justify-content:flex-end;padding-bottom:clamp(14px,6vh,44px);background:linear-gradient(180deg,transparent 42%,rgba(3,3,8,.82))}

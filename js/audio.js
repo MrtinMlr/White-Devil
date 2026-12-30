@@ -5,7 +5,7 @@ import { G } from './core/state.js';
    randomized SFX (never identical twice), compressor = no clipping. */
 export const AudioSys=(()=>{
 let AC,master,musicG,sfxG,verbIn,noiseW,noiseP,started=false,intensity=0,combatG,bossG;
-let nextChord=0,chordI=0,nextBell=4,nextDrum=3,nextStrings=14;
+let nextChord=0,chordI=0,nextBell=4,nextDrum=3,nextStrings=14,regionRoot=146.83,regionMode='minor';
 const R=(a,b)=>a+Math.random()*(b-a),jit=(f,c=0.04)=>f*R(1-c,1+c);
 function makeNoise(pink){const n=AC.sampleRate*2,b=AC.createBuffer(1,n,AC.sampleRate),
   d=b.getChannelData(0);let l=0;
@@ -62,6 +62,7 @@ function noise(t,dur,peak,o={}){const s=AC.createBufferSource();
 const now=()=>AC.currentTime;
 const CHORDS=[[146.83,174.61,220.00],[116.54,146.83,174.61],
   [98.00,146.83,196.00],[110.00,164.81,220.00,233.08]]; // D harmonic minor
+function chordsFor(){const r=regionRoot/146.83;return CHORDS.map(c=>c.map(f=>f*r))}
 function pad(chord,t){chord.forEach(fr=>{[-7,6].forEach(det=>{
     const s=AC.createOscillator();s.type='sawtooth';s.frequency.value=fr;s.detune.value=det;
     const vib=AC.createOscillator();vib.frequency.value=R(4.2,4.9);
@@ -92,9 +93,9 @@ function stringsSwell(t){[73.42,110,174.61].forEach(fr=>{[-9,0,8].forEach(det=>{
     const g=envG(t,0.016,3.4,8.5);s.connect(f);f.connect(g);
     route(g,'music',0.8,R(-0.2,0.2));s.start(t);s.stop(t+8.8)})})}
 function scheduler(){if(!started)return;const ahead=now()+0.9;
-  while(nextChord<ahead){pad(CHORDS[chordI++%4],Math.max(nextChord,now()));nextChord+=9}
+  while(nextChord<ahead){pad(chordsFor()[chordI++%4],Math.max(nextChord,now()));nextChord+=9}
   while(nextBell<ahead){if(nextBell>now())
-      bell([146.83,146.83,174.61,220,116.54][Math.random()*5|0],nextBell,R(0.05,0.085));
+      bell([1,1,1.189,1.498,0.794].map(m=>m*regionRoot)[Math.random()*5|0],nextBell,R(0.05,0.085));
     nextBell+=R(9,17)/(1+intensity*0.35)}
   while(nextDrum<ahead){if(nextDrum>now()){
       drum(nextDrum,R(0.10,0.15),'combat');              // combat layer drums
@@ -147,7 +148,7 @@ const sfx={
     noise(t,0.16,0.13,{f0:640,f1:240,q:1.3});flesh(0.14)},
   jump(){noise(now(),0.13,0.07,{f0:480,f1:1050,q:1.1,atk:0.03})},
   land(){snowCrunch(0.20,6);osc('sine',96,48,now(),0.14,0.12)},
-  step:()=>snowCrunch(0.075,4),
+  step(surface){if(surface==='stone'||surface==='cathedral'){const t=now();noise(t,0.06,0.09,{f0:900,f1:420,q:1.4});osc('sine',140,80,t,0.07,0.05)}else if(surface==='forest'||surface==='crimson'){noise(now(),0.12,0.08,{pink:true,f0:600,f1:240,q:0.8})}else if(surface==='ash'||surface==='abyss'){snowCrunch(0.05,3)}else snowCrunch(0.075,4)},
   roll(){const t=now();noise(t,0.30,0.13,{pink:true,f0:340,f1:880,q:0.9,atk:0.09});
     noise(t+0.14,0.18,0.08,{pink:true,f0:820,f1:360,q:0.9,atk:0.05});snowCrunch(0.06,3)},
   telegraph(){osc('sawtooth',jit(196,0.03),185,now(),0.4,0.045,{lp:900,send:0.5,atk:0.08})},
@@ -169,6 +170,9 @@ const sfx={
     osc('sawtooth',58.27,41.2,t,2.2,0.16,{lp:420,send:0.9});
     bell(116.54,t+0.1,0.10)}};
 Object.keys(sfx).forEach(k=>{const f=sfx[k];sfx[k]=(...a)=>{if(AC)f(...a)}});
-return{initAudio,startMusic,sfx,setVolumes,setMusicIntensity,get AC(){return AC}}})();
-export const {initAudio,startMusic,sfx,setVolumes,setMusicIntensity}=AudioSys;
+function setRegionMusic(m){if(m&&m.root)regionRoot=m.root;if(m&&m.mode)regionMode=m.mode}
+return{initAudio,startMusic,sfx,setVolumes,setMusicIntensity,setRegionMusic,get AC(){return AC}}})();
+export const {initAudio,startMusic,sfx,setVolumes,setMusicIntensity,setRegionMusic}=AudioSys;
+// Audio events (audit2 #96): game emits names, audio maps them.
+export const audioEvent=(name)=>{const map={'player.parry.success':'parry','boss.phase.changed':'boss','player.died':'die','shrine.lit':'shrine','soul.gained':'soul','choice.spare':'spare','choice.kill':'kill'};const k=map[name];if(k&&sfx[k])sfx[k]()};
 export function audio(){initAudio({music:G.S.music/100,sfx:G.S.sfx/100});startMusic()}
