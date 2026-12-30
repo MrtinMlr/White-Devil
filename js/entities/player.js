@@ -61,7 +61,23 @@ export function hurtPlayer(dmg,fall,fromX,opts={}){if(P.dead)return;
  if(P.hp<=0){P.hp=0;P.dead=1;P.deadT=0;G.deaths=(G.deaths||0)+1;sfx.die();audioEvent('player.died');setMusicIntensity(0);
   setTimeout(()=>{if(G.state==='play')G.ui.show('over')},1250)}}
 export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();const st=stats();
- if(e.type==='dummy'){G.floaters.push({x:e.x,y:e.y-8,txt:(crit?'✦':'')+dmg,t:0,col:crit?'#ffe9a8':'#f2d38a'});sfx.hit();return}
+ if(e.type==='dummy'){ // training arena: real damage numbers + combo/stagger stats
+  let d=Math.round(dmg*(1+ (st.damageMul-1))); const isCrit=rnd()<st.critChance;
+  if(isCrit)d=Math.round(d*st.critMul);
+  if(P.counterT>0){d=Math.round(d*st.counterMul);P.counterT=0}
+  const tr=G.training=G.training||{hits:0,total:0,last:0,max:0,combo:0,maxCombo:0,staggers:0,poise:5,lastAt:-9};
+  tr.combo=(G.time-tr.lastAt<1.4)?tr.combo+1:1; tr.lastAt=G.time;
+  tr.maxCombo=Math.max(tr.maxCombo,tr.combo);
+  tr.hits++; tr.total+=d; tr.last=d; tr.max=Math.max(tr.max,d);
+  tr.poise-=poiseDmg||1;
+  if(tr.poise<=0){tr.poise=5;tr.staggers++;e.state='stagger';e.st=0;
+    toast(I18N[G.lang].stagger);sfx.parry();G.hitstop=Math.max(G.hitstop,0.1);
+    burst(e.x,e.y+10,18,'#ffe9a8',160,0.7,-40,2)}
+  e.hurt=0.22; sfx.hit(); G.combatT=4;
+  G.hitstop=Math.max(G.hitstop,P.combo===2?0.08:0.045); addShake(P.combo===2?0.34:0.22);
+  burst(e.x,e.y+22,10,'#e2c98a',150,0.55);
+  G.floaters.push({x:e.x,y:e.y-8,txt:(isCrit?'✦':'')+d,t:0,col:isCrit?'#ffe9a8':'#f2d38a'});
+  return}
  dmg=damageAfterResistance(dmg,'physical',e.type);
  if(atk&&atk.elementalDamage)dmg+=damageAfterResistance(atk.elementalDamage,atk.elementalType,e.type);
  let crit=false;if(rnd()<st.critChance){crit=true;dmg=Math.round(dmg*st.critMul)}

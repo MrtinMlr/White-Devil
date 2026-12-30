@@ -101,3 +101,23 @@ panels/5 regions/bishop/death-respawn/corrupt-save/phone, ~44-58fps headless,
 zero page errors (only sandbox font tunnel). NOT pushed: awaiting Martin.
 Self-audit vs 9.5 bar: systems breadth ~9, art identity per region ~7.5
 (shared background set + palette/landmarks), overall honest ~8.5.
+
+## v6.1 art pass (2026-12-30) — tilesets + training arena
+Bespoke baked tileset + parallax per region (js/art/regions-art.js, baked
+once on first entry, drawImage per frame): Frostfall snow-rock/timber,
+Cathedral blue-marble checker/gold grout + rose window/pillars/candles,
+Crimson root-soil/red moss + twisted trees/red moon/spores, Ashen
+basalt/riveted iron + battlements/banners/lava cracks, Abyss
+obsidian/runes + floating rocks/black sun. Region decor/landmarks from
+data now drawn. Distinct enemy sprites: acolyte sun-priest, thorn antler
+brute, ember furnace knight, shade split-mask; boss identity overlays
+(bishop mitre, warden chimney helm, sovereign void crown). Training
+arena in Frostfall (x=1140): invulnerable dummy + live stats board
+(last/max/total damage, combo/best, staggers). Fixed dummy hitEnemy
+crit TDZ bug found on the way.
+QA: node tests/run.mjs 11/11; headless Chromium screenshots of all 5
+regions + training + bishop inspected and iterated (rose window panes,
+abyss crystal density, fog checker, board size); training verified live:
+6 hits, total 92, combo 6, 1 stagger; 60fps; zero page errors.
+Self-audit: art identity ~8.7, systems ~9, overall honest ~8.9 — closer
+to 9.5, not claimed. NOT pushed: awaiting Martin.

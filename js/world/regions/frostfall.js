@@ -43,6 +43,7 @@ export default {
     { type: 'wraith', x: 4480, y: GY - 120 },
   ],
   shrines: [260, 2760, 4300],
+  training: { x: 1140 }, // training arena: dummy + live damage/combo/stagger stats
   npcs: [{ id: 'wounded-knight', x: 560 }, { id: 'pilgrim', x: 2860 }],
   pickups: [
     { id: 'frostfall-souls-1', kind: 'souls', x: 710, y: 190 },

@@ -10,6 +10,7 @@ const ta = async (name, fn) => { try { await fn(); pass++; console.log('ok', nam
 const prog = await import('../js/systems/progression.js');
 const narr = await import('../js/systems/narrative.js');
 const regions = await import('../js/world/regions/index.js');
+const art = await import('../js/art/regions-art.js');
 
 t('weapons: 3 classes distinct', () => {
   assert.equal(Object.keys(prog.WEAPONS).length, 3);
@@ -85,5 +86,13 @@ t('save: v2 migrates, unknown rejected, corrupt rejected', () => {
   const clamped = save.validateProgress({ mor: 9999, souls: -5, hp: 1e9 });
   assert.equal(clamped.mor, 100); assert.equal(clamped.souls, 0);
   assert.ok(clamped.hp <= 400);
+});
+await ta('region art: bespoke tileset+landmark each, training arena', async () => {
+  assert.deepEqual(Object.keys(art.REGION_ART).sort(),
+    ['abyss','ashen','cathedral','crimson','frostfall']);
+  const tiles = new Set(Object.values(art.REGION_ART).map(a => a.tileset));
+  assert.equal(tiles.size, 5);
+  const frost = await regions.loadRegion('frostfall');
+  assert.ok(frost.training && frost.training.x > 0);
 });
 console.log(`\n${pass} tests passed${process.exitCode ? ' (with failures)' : ''}`);

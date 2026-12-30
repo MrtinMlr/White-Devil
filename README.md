@@ -1,4 +1,4 @@
-# شیطان سپید | White Devil — v6 FULL
+# شیطان سپید | White Devil — v6.1 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the
@@ -43,8 +43,18 @@ from v2); region modules via dynamic `import()`. Run over http(s) —
 graph integrity, region geometry + lazy chain, save migration/validation.
 CI runs tests + syntax check on every push.
 
+## Art (v6.1)
+Every region has a bespoke baked tileset and parallax background:
+snow-rock/timber (Frostfall), blue marble checker + gold grout with rose
+window, pillars and candles (Cathedral), root soil + red moss under a red
+moon (Crimson), basalt + riveted iron with battlements, banners and lava
+cracks (Ashen), obsidian + glowing runes with floating rocks and a black
+sun (Abyss). Region enemy types have distinct sprites (sun-priest acolyte,
+antlered thorn brute, furnace ember knight, split-mask shade) and bosses
+have identity overlays (bishop mitre, warden chimney helm, sovereign void
+crown). A training arena in Frostfall Pass has an invulnerable dummy with a
+live stats board (last/max/total damage, combo, staggers).
+
 ## Honest limits
-Region art reuses the hand-drawn Frostfall background set with per-region
-palette, landmark silhouettes, particles and music; bespoke tilesets per
-region and a dedicated training-dummy arena are the next art milestone.
-Enemy sprites for new types are palette/role variants of the core set.
+Art is procedural pixel work baked at runtime, not hand-painted sprite
+sheets; character animation is articulated rather than frame-by-frame.

@@ -24,7 +24,7 @@ export const ENEMY_STATS = {
   cultist: { hp: 36, poise: 2, souls: 90, h: 40 }, wraith: { hp: 34, poise: 2, souls: 80, h: 34 },
   brute: { hp: 130, poise: 9, souls: 160, h: 50 }, acolyte: { hp: 52, poise: 3, souls: 110, h: 40 },
   thorn: { hp: 58, poise: 4, souls: 120, h: 40 }, ember: { hp: 70, poise: 5, souls: 150, h: 44 },
-  shade: { hp: 44, poise: 2, souls: 140, h: 38 } };
+  shade: { hp: 44, poise: 2, souls: 140, h: 38 }, dummy: { hp: 1e9, poise: 5, souls: 0, h: 48 } };
 const normPlat = p => Array.isArray(p) ? p.slice(0, 5)
   : [p.x, p.y, p.w, p.h ?? (p.y >= GY ? 120 : 12), p.oneway ? 0 : (p.solid ?? (p.y >= GY ? 1 : 0))];
 function mkEnemy(spec) {
@@ -53,6 +53,13 @@ export function applyRegion(data) {
   secrets = (data.secrets || []).map(s => ({ ...s,
     found: !!G.progress?.secrets.includes(s.id || `${data.id}:${s.x}`) }));
   G.enemies = (data.enemies || []).map(mkEnemy);
+  if (data.training) { // training arena dummy: invulnerable, stats tracked
+    G.training = G.training || { hits:0,total:0,last:0,max:0,combo:0,maxCombo:0,staggers:0,poise:5,lastAt:-9 };
+    G.enemies.push({ type:'dummy', x:data.training.x, y:GY-48, vx:0, vy:0,
+      hp:1e9, maxhp:1e9, poise:5, maxPoise:5, dir:-1, t:0, state:'idle', st:0,
+      cd:0, hurt:0, home:data.training.x, dead:false, hitDone:false, alert:0,
+      elite:false, souls:0, status:{} });
+  }
   G.enemies.forEach(e => { if (e.type === 'wraith' || e.type === 'shade') e.y = Math.min(e.y, GY - 110); });
   const BOSS_DEFS={ 'frost-guardian':{hp:420,poise:12,souls:800,name:{fa:'نگهبان دروازه',en:'GATE GUARDIAN'}},
     'pale-bishop':{hp:520,poise:10,souls:1200,name:{fa:'اسقف سپید',en:'THE PALE BISHOP'}},

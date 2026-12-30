@@ -362,6 +362,113 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     if (wind) for (let i = 0; i < 5; i++) { const a = t * 7 + i * 1.26; // spiralling charge
       px(g, sx + Math.cos(a) * (10 + charge * 8), topY + Math.sin(a) * 8, 2, 2, '#c99aff'); }
   }
+  else if (type === 'acolyte') { // cathedral sun-priest: mitre, white-gold robe, sun staff
+    const bob = Math.sin(t * 2.8 + x * 0.01) * 1.5, wind = st === 'windup', charge = wind ? clamp01(stT / 0.8) : 0;
+    const hem=[]; for(let i=0;i<=5;i++) hem.push([x-15+i*6,y-2-Math.abs(Math.sin(t*3+i*1.6))*4]);
+    poly(g, [[x-10,y-45+bob],[x+10,y-45+bob],...hem.reverse()], F('#ddd2b8'));
+    poly(g, [[x-10,y-45+bob],[x-2,y-45+bob],[x-6,y-4],[x-15,y-4]], F('#b8ab8a'));
+    linePx(g,x,y-42+bob,x,y-8,3,F('#c49a3f')); px(g,x-7,y-30+bob,14,4,F('#8a6420'));
+    const hy=y-52+bob;
+    poly(g,[[x-8,hy+8],[x-6,hy-16],[x,hy-24],[x+6,hy-16],[x+8,hy+8]],F('#f0e6cc'));
+    px(g,x-2,hy-20,4,18,F('#c49a3f')); px(g,x-6,hy-13,12,3,F('#c49a3f'));
+    px(g,x-5,hy-3,10,10,F('#caa27e')); px(g,x+dir*1,hy+1,3,2,'#f59a3c'); px(g,x-dir*4,hy+1,2,2,'#f59a3c');
+    const sx=X(17), topY=y-70+bob-charge*5;
+    linePx(g,sx,y-2,sx,topY+8,3,F('#6b4e30'));
+    limb(g,X(7),y-39+bob,sx,y-31+bob,5,F('#ddd2b8'),F('#8a7a5e'));
+    glowDither(g,sx,topY,20+charge*18,'255,205,110',.4+charge*.4);
+    for(let i=0;i<8;i++){const a=i*Math.PI/4+t*.8;
+      linePx(g,sx+Math.cos(a)*6,topY+Math.sin(a)*6,sx+Math.cos(a)*(11+charge*5),topY+Math.sin(a)*(11+charge*5),2,F('#e8c877'))}
+    px(g,sx-4,topY-4,8,8,F('#ffe9a8')); px(g,sx-2,topY-2,4,4,'#ffffff');
+  }
+  else if (type === 'thorn') { // crimson forest brute: bark hide, antlers, vine club
+    const wind=st==='windup',act=st==='active',stag=st==='stagger';
+    const bob=Math.sin(t*2.2+x*.01)*1.3,lean=wind?-7:act?10:stag?-5:3;
+    const hipY=y-30+bob,shY=y-52+bob,shX=X(lean);
+    limb(g,x,hipY,X(14),y-3,11,F('#3d241c'),F('#170d10'),F('#5d3a2c'));
+    limb(g,x,hipY,X(-14),y-3,11,F('#2c1814'),F('#170d10'));
+    poly(g,[[shX-17,shY],[shX+17,shY],[x+12,hipY+2],[x-12,hipY+2]],F('#4a2c24'));
+    poly(g,[[shX-17,shY],[shX,shY],[x-2,hipY],[x-12,hipY+2]],F('#6b4234'));
+    for(let i=0;i<7;i++) linePx(g,shX-14+i*5,shY+4,shX-10+i*4,hipY,2,F('#241014'));
+    for(let i=0;i<6;i++) px(g,shX-13+i*5,shY+8+(i%3)*8,4,4,F('#7d2434'));
+    const hx=shX+dir*3,hy=shY-10;
+    px(g,hx-8,hy-8,16,15,F('#5d4034')); px(g,hx-8,hy-8,16,4,F('#7d5a48'));
+    px(g,hx-6,hy+1,12,5,F('#170d10')); px(g,hx+dir*1,hy+2,3,3,'#ff5040'); px(g,hx-dir*5,hy+2,2,3,'#ff5040');
+    for(const sgn of [1,-1]){ // branching antlers
+      linePx(g,hx+sgn*6,hy-7,hx+sgn*15,hy-22,4,F('#b8ab90'));
+      linePx(g,hx+sgn*11,hy-15,hx+sgn*18,hy-18,3,F('#b8ab90'));
+      linePx(g,hx+sgn*13,hy-19,hx+sgn*14,hy-27,2,F('#cfc8b4'));}
+    const ang=wind?mix(.5,-2.7,easeOut(clamp01(stT/.85))):act?1.3:stag?.9:.55;
+    const handX=X(wind?4:18),handY=shY+(wind?-12:12);
+    limb(g,shX+dir*12,shY+5,handX,handY,9,F('#4a2c24'),F('#170d10'));
+    const tx=handX+Math.sin(ang)*dir*42,ty=handY-Math.cos(ang)*42;
+    linePx(g,handX,handY,tx,ty,7,F('#33181c')); linePx(g,handX,handY,tx,ty,3,F('#5d3430'));
+    for(let i=1;i<=4;i++){const f=i/4,cx=handX+(tx-handX)*f,cy=handY+(ty-handY)*f;
+      poly(g,[[cx-3,cy],[cx+dir*8,cy-7],[cx+3,cy+3]],F('#cfc8b4'))}
+    if(wind) glowDither(g,tx,ty,12,'255,80,64',.45+.3*Math.sin(t*22));
+  }
+  else if (type === 'ember') { // ashen furnace knight: charred plate, glowing chest, hammer
+    const wind=st==='windup',act=st==='active',stag=st==='stagger';
+    const bob=Math.sin(t*2.5+x*.01)*1.2,lean=wind?-7:act?10:stag?-5:3;
+    const hipY=y-30+bob,shY=y-52+bob,shX=X(lean);
+    limb(g,x,hipY,X(14),y-3,11,F('#33241e'),F('#140d0b'),F('#5d4034'));
+    limb(g,x,hipY,X(-14),y-3,11,F('#241612'),F('#140d0b'));
+    boot(g,X(14),y-2,dir,F('#1c1210'),F('#140d0b')); boot(g,X(-14),y-2,dir,F('#1c1210'),F('#140d0b'));
+    poly(g,[[shX-17,shY],[shX+17,shY],[x+12,hipY+2],[x-12,hipY+2]],F('#4a342c'));
+    poly(g,[[shX-17,shY],[shX,shY],[x-2,hipY],[x-12,hipY+2]],F('#6b4c3c'));
+    glowDither(g,shX,shY+15,17,'255,120,40',.5+.25*Math.sin(t*5));
+    px(g,shX-6,shY+9,12,13,F('#2c1810'));
+    for(let i=0;i<3;i++) px(g,shX-4,shY+11+i*4,8,2,F('#ffb066'));
+    linePx(g,shX-14,shY+6,shX-4,hipY-2,2,F('#ff7a30')); linePx(g,shX+13,shY+8,shX+5,hipY,2,F('#ff7a30'));
+    const hx=shX+dir*3,hy=shY-10;
+    px(g,hx-8,hy-8,16,15,F('#5d4034')); px(g,hx-8,hy-8,16,4,F('#7d5a48'));
+    px(g,hx-9,hy-13,18,6,F('#33241e')); // chimney helm
+    px(g,hx-6,hy+1,12,5,F('#140d0b')); px(g,hx+dir*1,hy+2,3,3,'#ffb066'); px(g,hx-dir*5,hy+2,2,3,'#ffb066');
+    const ang=wind?mix(.5,-2.7,easeOut(clamp01(stT/.85))):act?1.3:stag?.9:.55;
+    const handX=X(wind?4:18),handY=shY+(wind?-12:12);
+    limb(g,shX+dir*12,shY+5,handX,handY,9,F('#4a342c'),F('#140d0b'));
+    const tx=handX+Math.sin(ang)*dir*40,ty=handY-Math.cos(ang)*40;
+    linePx(g,handX,handY,tx,ty,5,F('#3a2c20'));
+    px(g,tx-11,ty-8,22,16,F('#33241e')); px(g,tx-11,ty-8,22,4,F('#6b4c3c'));
+    px(g,tx-3,ty-3,6,6,F('#ffb066')); glowDither(g,tx,ty,15,'255,130,50',wind?.65:.3);
+  }
+  else if (type === 'shade') { // abyss shade: split mask, void cloak, crystal claws
+    const wind=st==='windup',act=st==='active',stag=st==='stagger';
+    const bob=Math.sin(t*3.6+x*.02)*2.6,cy=y-26+bob,flap=Math.sin(t*(act?16:8))*(act?10:7);
+    glowDither(g,x,cy,34,'140,90,255',wind?.4:.22);
+    poly(g,[[x,cy-8],[X(-32),cy-20-flap],[X(-22),cy-2],[X(-32),cy+5],[x-dir*4,cy+7]],F('#170d29'));
+    poly(g,[[x,cy-8],[X(-25),cy-15-flap],[X(-16),cy]],F('#3d2666'));
+    const hem=[];for(let i=0;i<=4;i++)hem.push([x-13+i*6.5,cy+28-Math.abs(Math.sin(t*5.4+i*1.9))*8]);
+    poly(g,[[x-11,cy-14],[x+11,cy-14],...hem.reverse()],F('#1d1233'));
+    poly(g,[[x-11,cy-14],[x-2,cy-14],[x-6,cy+22],[x-13,cy+18]],F('#3d2666'));
+    for(let i=0;i<4;i++)px(g,x-8+i*5,cy+2+(i%2)*8,3,3,F('#a678ff'));
+    const hy=cy-21;
+    poly(g,[[x-10,hy+9],[x-7,hy-8],[x,hy-15],[x+7,hy-8],[x+10,hy+9]],F('#0d0716'));
+    px(g,x-6,hy-5,6,11,F('#e9dcff')); px(g,x,hy-5,6,11,F('#241638')); // split mask
+    px(g,x+dir*1,hy,3,3,'#c4a6ff'); px(g,x-dir*4,hy,2,3,'#7fd4ff');
+    px(g,x-1,hy+4,2,5,F('#a678ff'));
+    const ang=wind?mix(.6,-2.2,easeOut(clamp01(stT/.6))):act?1.25:.6;
+    const handX=X(act?17:11),handY=cy+(wind?-9:4);
+    limb(g,X(6),cy-8,handX,handY,4,F('#3d2666'),F('#0d0716'));
+    for(let i=-1;i<=1;i++){const tx=handX+Math.sin(ang+i*.22)*dir*30,ty=handY-Math.cos(ang+i*.22)*30;
+      linePx(g,handX,handY,tx,ty,3,F('#a678ff')); px(g,tx-2,ty-2,4,4,F('#e9dcff'))}
+    if(stag)for(let i=0;i<3;i++)px(g,x-10+i*9,hy-17+Math.sin(t*9+i*2.1)*2,3,3,'#e9dcff');
+  }
+  else if (type === 'dummy') { // training dummy: straw man on a post, wobbles when hit
+    const wob = e && e.hurt > 0 ? Math.sin(t * 42) * 3 * e.hurt : Math.sin(t * 1.8) * .6;
+    px(g,x-3,y-46,7,46,F('#4c3b2e')); px(g,x-3,y-46,2,46,F('#8a6a42'));
+    px(g,x-22,y-4,44,5,F('#3a2c20')); px(g,x-22,y-4,44,2,F('#eef4fc'));
+    linePx(g,x-24+wob,y-38,x+24+wob,y-38,6,F('#6b4e30')); // crossbar arms
+    poly(g,[[x-13+wob,y-44],[x+13+wob,y-44],[x+10,y-12],[x-10,y-12]],F('#a8894f'));
+    poly(g,[[x-13+wob,y-44],[x+wob,y-44],[x-2,y-12],[x-10,y-12]],F('#c9a85e'));
+    for(let i=0;i<5;i++)linePx(g,x-11+wob,y-40+i*6,x+11+wob,y-36+i*6,2,F('#7d6234'));
+    px(g,x-13+wob,y-30,26,5,F('#7d1420')); px(g,x-2+wob,y-44,5,32,F('#7d1420')); // target cross
+    px(g,x-8+wob,y-62,16,17,F('#c9a85e')); px(g,x-8+wob,y-62,16,4,F('#e2c98a'));
+    px(g,x-4+wob,y-54,3,3,F('#241a12')); px(g,x+3+wob,y-54,3,3,F('#241a12'));
+    linePx(g,x-4+wob,y-48,x+5+wob,y-49,2,F('#7d6234'));
+    for(let i=0;i<7;i++)linePx(g,x-8+i*3+wob,y-62,x-11+i*4+wob,y-70-hashN(i*7)*5,2,F('#d8ba72'));
+    if(e&&e.hurt>0)for(let i=0;i<6;i++)
+      px(g,x-16+hashN(i*11+t)*32,y-52+hashN(i*5)*30,3,2,'#e2c98a');
+  }
   else if (type === 'brute') {
     const wind = st === 'windup', act = st === 'active', stag = st === 'stagger';
     const bob = Math.sin(t * 2.4 + x * 0.01) * 1.2, lean = wind ? -7 : act ? 10 : stag ? -5 : 3;
@@ -414,10 +521,14 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
   else { // boss — Gate Guardian, ~84px
     const bob = Math.sin(t * 1.8) * 1.6;
     const wind = st === 'windup', act = st === 'active', rec = st === 'recover';
-    const phase = e ? e.phase : 1, awake = e ? e.awake : true;
+    const phase = e ? e.phase : 1, awake = e ? e.awake : true, bossId = e ? e.id : null;
     const lean = wind ? -6 : act ? 12 : rec ? 6 : 2;
     const hipY = y - 38 + bob, shY = y - 64 + bob, shX = X(lean);
     if (phase >= 2 && awake) glowDither(g, x, y - 42, 52, phase === 3 ? '255,48,80' : '176,96,255', 0.16);
+    if (bossId === 'pale-bishop') { // white-gold vestments + mitre + sun staff aura
+      glowDither(g, x, y - 46, 56, '255,220,150', .22);
+    } else if (bossId === 'ashen-warden') glowDither(g, x, y - 42, 54, '255,120,40', .24);
+    else if (bossId === 'abyss-sovereign') glowDither(g, x, y - 46, 60, '150,100,255', .30);
     // great cape
     const sway = Math.sin(t * 2.2) * 4;
     poly(g, [[shX - dir * 8, shY], [X(-30 - sway), y - 6], [X(-18), y - 14], [X(-8), y - 4],
@@ -444,6 +555,23 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     if (awake) { px(g, hx + dir * 1, hy + 3, 4, 3, '#ff3050'); px(g, hx - dir * 6, hy + 3, 3, 3, '#ff3050');
       glowDither(g, hx, hy + 4, 11, '255,48,80', 0.4); }
     px(g, hx - 2, hy + 8, 4, 6, F('#c49a3f')); // crest jewel
+    if (bossId === 'pale-bishop') { // tall mitre over helm
+      poly(g, [[hx - 10, hy - 6], [hx - 6, hy - 34], [hx, hy - 42], [hx + 6, hy - 34], [hx + 10, hy - 6]], F('#f0e6cc'));
+      px(g, hx - 2, hy - 38, 4, 28, F('#c49a3f')); px(g, hx - 7, hy - 28, 14, 4, F('#c49a3f'));
+      px(g, hx - 10, hy - 8, 20, 4, F('#c49a3f'));
+    } else if (bossId === 'ashen-warden') { // furnace chimney helm + ember cracks
+      px(g, hx - 8, hy - 26, 16, 18, F('#33241e')); px(g, hx - 11, hy - 30, 22, 6, F('#241612'));
+      px(g, hx - 3, hy - 22, 6, 10, F('#ffb066'));
+      linePx(g, shX - 13, shY + 6, shX - 3, hipY - 2, 3, F('#ff7a30'));
+      linePx(g, shX + 12, shY + 8, shX + 4, hipY, 3, F('#ffb066'));
+    } else if (bossId === 'abyss-sovereign') { // void crown + crystal shards
+      for (let i = -2; i <= 2; i++) {
+        const cx2 = hx + i * 7, ch = 18 - Math.abs(i) * 4;
+        poly(g, [[cx2 - 4, hy - 8], [cx2, hy - 8 - ch], [cx2 + 4, hy - 8]], F('#7a52c9'));
+        px(g, cx2 - 1, hy - 8 - ch + 4, 2, ch - 6, F('#e9dcff'));
+      }
+      for (let i = 0; i < 5; i++) px(g, shX - 12 + i * 6, shY + 10 + (i % 2) * 9, 3, 3, F('#c4a6ff'));
+    }
     // huge sword: overhead telegraph, slam arc, recover drag
     const tele = phase === 3 ? 0.45 : phase === 2 ? 0.55 : 0.65;
     const ang = wind ? mix(0.5, -2.55, easeOut(clamp01(stT / tele)))

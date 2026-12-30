@@ -9,7 +9,7 @@ import { updateBoss } from './boss.js';
 // caster, wraith flyer (swoop), brute armored (overhead slam, high poise).
 // Stagger interrupts any state; separation stops stacking.
 export function separate(e){for(const o of G.enemies){
- if(o===e||o.dead||o.type==='wraith'||o.type==='shade')continue;
+ if(o===e||o.dead||o.type==='wraith'||o.type==='shade'||o.type==='dummy')continue;
  const d=e.x-o.x;if(Math.abs(d)<34&&Math.abs(e.y-o.y)<50){
   const push=Math.sign(d||1)*(34-Math.abs(d))*0.5;
   const nx=e.x+push; // audit2 #7: never separate through a solid wall
@@ -25,6 +25,7 @@ export function perceives(e,range=260){const dx=P.x-e.x,dy=Math.abs(P.y-e.y);
  const x0=Math.min(e.x,P.x),x1=Math.max(e.x,P.x);
  return !plats.some(pl=>pl[4]&&pl[1]<e.y+20&&pl[0]>x0&&pl[0]+pl[2]<x1&&pl[3]>60)}
 export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
+ if(e.type==='dummy'){if(e.hurt>0)e.hurt-=dt;if(e.state==='stagger'){e.st+=dt;if(e.st>=0.8){e.state='idle';e.st=0}}return}
  if(e.hurt>0)e.hurt-=dt;if(e.cd>0)e.cd-=dt;tickStatus(e,dt,false);
  if(e.hp<=0&&!e.dead&&e.type!=='dummy'){e.dead=true}
  const dx=P.x-e.x,adx=Math.abs(dx),dy=Math.abs(P.y-e.y);
