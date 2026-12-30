@@ -51,26 +51,27 @@ export default {
   enemies: [
     { type: 'thorn', x: 720, y: GY - 40, patrol: [560, 800] },
     { type: 'husk', x: 1150, y: 294 },
-    { type: 'thorn', x: 1520, y: GY - 40 },
+    { type: 'thorn', x: 1520, y: GY - 40, elite: true },
     { type: 'shade', x: 1950, y: 170 },                            // canopy shade
     { type: 'husk', x: 2300, y: GY - 40, patrol: [2140, 2440] },
     { type: 'thorn', x: 2865, y: 186 },                            // witch floor guard
     { type: 'shade', x: 3050, y: 360 },                            // cellar shade
     { type: 'husk', x: 3600, y: 294 },
-    { type: 'shade', x: 4280, y: 180 },                            // mother tree canopy
+    { type: 'shade', x: 4280, y: 180, elite: true },               // mother tree canopy (elite)
+    { type: 'husk', x: 3900, y: GY - 40, patrol: [3760, 4060] },   // root patrol
   ],
   shrines: [230, 2660, 4140],
   npcs: [{ id: 'herbalist', x: 420 }, { id: 'thorn-witch', x: 2720 },
     { id: 'pilgrim', x: 4200 }],
   pickups: [
-    { id: 'crimson-antidote-1', kind: 'consumable', x: 630, y: 192 },
+    { id: 'crimson-antidote-1', kind: 'consumable', item: 'cleansing_salt', x: 630, y: 192 },
     { id: 'crimson-souls-1', kind: 'souls', x: 1355, y: 184 },
     { id: 'crimson-flask-1', kind: 'flask', x: 3900, y: 184 },
     { id: 'crimson-souls-2', kind: 'souls', x: 4430, y: 184 },
     { id: 'crimson-souls-3', kind: 'souls', x: 820, y: 146 },
-    { id: 'crimson-tonic-1', kind: 'consumable', x: 2240, y: 178 },
+    { id: 'crimson-tonic-1', kind: 'consumable', item: 'stamina_tonic', x: 2240, y: 178 },
     { id: 'crimson-souls-4', kind: 'souls', x: 3150, y: 416 },
-    { id: 'crimson-antidote-2', kind: 'consumable', x: 3560, y: 228 },
+    { id: 'crimson-antidote-2', kind: 'consumable', item: 'cleansing_salt', x: 3560, y: 228 },
   ],
   traps: [ // fast, nervous rhythm: short warn, short bite
     { kind: 'thorns', x: 990, y: 334, w: 100, period: 2.0, activeDur: 0.8, warnDur: 0.3 },
@@ -123,11 +124,19 @@ export default {
   ],
   miniboss: {
     id: 'crimson-mothers-thorn', type: 'thorn', x: 4020, y: GY - 40,
-    hp: 380, poise: 11, souls: 750, arena: [3920, 4120], lockY: GY,
+    // v8.3 decision (audit9 content): Crimson keeps mainBoss:null by
+    // design — the Mother's Thorn IS the region climax, now a real
+    // set-piece: lock-in arena, two add waves (66% / 33%), elite shade
+    // finale. A fabricated 5th main boss would break the dash-gate
+    // pacing the region is built around. See docs/BALANCE-TTK.md.
+    hp: 440, poise: 11, souls: 900, arena: [3920, 4120], lockY: GY,
     name: { fa: 'خارِ درخت مادر', en: "THE MOTHER'S THORN" },
     sub: { fa: 'جنگل، نامت را می‌داند', en: 'The forest knows your name' },
-    adds: [{ type: 'shade', x: 3900, y: 180 }],
-    reward: 'item:grave_ash', bonusSouls: 300,
+    adds: [{ type: 'shade', x: 3900, y: 180 },
+      { type: 'thorn', x: 4140, y: GY - 40 }],
+    adds2: [{ type: 'shade', x: 3900, y: 180, elite: true },
+      { type: 'husk', x: 4140, y: GY - 40 }],
+    reward: 'item:grave_salt', bonusSouls: 500,
   },
   secrets: [
     { id: 'crimson:560', x: 560, y: 152, w: 140, h: 62, reward: 'relic:blood_rose',
@@ -136,7 +145,7 @@ export default {
       clue: { x: 2050, y: GY, text: { fa: 'هاگ‌ها بالا می‌روند…', en: 'Spores drift upward…' } } },
     { id: 'crimson:cellar-cache', x: 2724, y: 372, w: 110, h: 66, reward: 'souls:300',
       clue: { x: 3000, y: 438, text: { fa: 'ریشهٔ غربی توخالی است…', en: 'The west root is hollow…' } } },
-    { id: 'crimson:mother-cache', x: 4280, y: 98, w: 180, h: 62, reward: 'souls:450',
+    { id: 'crimson:mother-cache', x: 4280, y: 98, w: 180, h: 62, reward: 'weapon:daggers', // v8.3: daggers found in the world, not only sold
       clue: { x: 4210, y: 252, text: { fa: 'رون، شاخه را صدا می‌زند…', en: 'The rune calls the branch…' } } },
   ],
   rooms: [

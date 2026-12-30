@@ -33,12 +33,17 @@ export function heroPose(P, T) {
   o.vx = P.vx; o.vy = P.vy; o.runPh = P.runPh; o.landT = P.landT;
   o.landV = P.landV || 0; o.hurt = P.hurt; o.block = !!P.block;
   o.healT = P.healT; o.deadT = P.deadT || 0;
-  o.rollP = 0; o.combo = 0; o.seg = null; o.p = 0; o.healP = 0;
+  o.rollP = 0; o.combo = 0; o.seg = null; o.p = 0; o.healP = 0; o.kind = null;
   if (P.dead) o.mode = 'dead';
   else if (P.rollT !== undefined) { o.mode = 'roll'; o.rollP = clamp01(P.rollT / T.rollTime); }
   else if (P.atkT !== undefined) {
-    const a = P.atkKind==='heavy'?T.heavy:P.atkKind==='air'?T.air:P.atkKind==='plunge'?T.plunge:T.atk[P.combo];
-    o.mode = 'attack'; o.combo = P.combo;
+    // Anim/hitbox sync (audit9 #20): key from the SNAPSHOT atkDef of
+    // the equipped weapon, not global longsword timings.
+    const snap = P._atkDef;
+    const a = snap ? { ant: snap.ant, act: snap.act, rec: snap.rec }
+      : P.atkKind==='heavy'?T.heavy:P.atkKind==='air'?T.air
+      :P.atkKind==='plunge'?T.plunge:T.atk[P.combo % T.atk.length];
+    o.mode = 'attack'; o.combo = P.combo; o.kind = P.atkKind || 'combo';
     o.seg = P.atkT < a.ant ? 'ant' : P.atkT < a.ant + a.act ? 'act' : 'rec';
     o.p = clamp01(o.seg === 'ant' ? P.atkT / a.ant
             : o.seg === 'act' ? (P.atkT - a.ant) / a.act
@@ -192,11 +197,19 @@ export function drawHero(g, x, y, dir, pose, t, mor, flash, weapon) {
     const { combo, seg, p } = pose;
     // keyframes: [handX, handY, swordAng, lean, crouch] guard -> windup -> strike -> guard
     const guard = [11, -36, 0.48, 1.5, 1];
-    const keys = [
-      { wind: [2, -46, -2.35, -4, 3], hit: [15, -30, 1.15, 7, 4] },   // overhead chop
-      { wind: [14, -24, 1.95, 5, 4], hit: [8, -44, -1.55, -2, 1] },   // rising backhand
-      { wind: [0, -36, -1.15, -5, 4], hit: [24, -34, 1.52, 10, 5] },  // lunge thrust
-    ][combo];
+    // Per-kind keyframes (audit9 #21) + daggers 4th hit (#10).
+    const keys = pose.kind === 'heavy'
+      ? { wind: [-2, -52, -2.8, -7, 6], hit: [18, -22, 1.35, 12, 8] }
+      : pose.kind === 'plunge'
+      ? { wind: [10, -48, -0.4, 2, 0], hit: [14, -18, 2.95, 6, 2] }
+      : pose.kind === 'air'
+      ? { wind: [2, -44, -2.1, -3, 0], hit: [16, -32, 1.5, 8, 1] }
+      : [
+      { wind: [2, -46, -2.35, -4, 3], hit: [15, -30, 1.15, 7, 4] },
+      { wind: [14, -24, 1.95, 5, 4], hit: [8, -44, -1.55, -2, 1] },
+      { wind: [0, -36, -1.15, -5, 4], hit: [24, -34, 1.52, 10, 5] },
+      { wind: [16, -20, 2.2, 6, 5], hit: [10, -46, -1.9, -3, 2] },
+    ][combo % 4];
     let k;
     if (seg === 'ant') { const e = easeOut(p); k = keys.wind.map((v, i) => mix(guard[i], v, e)); }
     else if (seg === 'act') { const e = easeIn(p); k = keys.hit.map((v, i) => mix(keys.wind[i], v, e));
@@ -664,11 +677,28 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     poly(g, [[shX - dir * 8, shY], [X(-30 - sway), y - 6], [X(-18), y - 14], [X(-8), y - 4],
              [X(6), shY + 16]], F('#241a30'));
     poly(g, [[shX - dir * 8, shY], [X(-24 - sway), y - 10], [X(-6), shY + 14]], F('#6e2434'));
-    // armored legs
-    limb(g, x, hipY, X(13), y - 3, 10, F('#3a3049'), F('#17131f'), F('#5a4a6e'));
-    limb(g, x, hipY, X(-13), y - 3, 10, F('#2c2438'), F('#17131f'));
-    boot(g, X(13), y - 2, dir, F('#241a30'), F('#17131f'));
-    boot(g, X(-13), y - 2, dir, F('#241a30'), F('#17131f'));
+    if (bossId === 'abyss-sovereign') {
+      // Floating sovereign (audit9 #17): void robe tail, NO legs.
+      robePoly(g, x, hipY - 4, 15, x - 20, 8, 5, y + 16, 7, t, 4.2, 1.8,
+        F('#241638'));
+      poly(g, [[x - 15, hipY - 4], [x - 4, hipY - 4], [x - 8, y + 12],
+               [x - 18, y + 8]], F('#3d2666'));
+      for (let i = 0; i < 5; i++)
+        px(g, x - 12 + i * 6, hipY + 8 + (i % 2) * 9, 3, 3, F('#a678ff'));
+      glowDither(g, x, y + 14, 30, '150,100,255', 0.3);
+    } else if (bossId === 'pale-bishop') {
+      // Vestment robe over the legs: processional, not armored.
+      robePoly(g, x, hipY - 6, 14, x - 19, 7.6, 5, y - 2, 4, t, 2.6, 1.6,
+        F('#ddd2b8'));
+      poly(g, [[x - 14, hipY - 6], [x - 3, hipY - 6], [x - 7, y - 3],
+               [x - 17, y - 3]], F('#b8ab8a'));
+      linePx(g, x, hipY - 4, x, y - 4, 3, F('#c49a3f'));
+    } else {
+      limb(g, x, hipY, X(13), y - 3, 10, F('#3a3049'), F('#17131f'), F('#5a4a6e'));
+      limb(g, x, hipY, X(-13), y - 3, 10, F('#2c2438'), F('#17131f'));
+      boot(g, X(13), y - 2, dir, F('#241a30'), F('#17131f'));
+      boot(g, X(-13), y - 2, dir, F('#241a30'), F('#17131f'));
+    }
     // torso: plate, glowing core, belt
     poly(g, [[shX - 15, shY], [shX + 15, shY], [x + 11, hipY + 2], [x - 11, hipY + 2]], F('#4a3d5e'));
     poly(g, [[shX - 15, shY], [shX, shY], [x - 2, hipY], [x - 11, hipY + 2]], F('#77688f'));
@@ -711,18 +741,74 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
       }
       for (let i = 0; i < 5; i++) px(g, shX - 12 + i * 6, shY + 10 + (i % 2) * 9, 3, 3, F('#c4a6ff'));
     }
-    // huge sword: overhead telegraph, slam arc, recover drag
+    // Per-attack poses (audit9 #17/#18) + identity weapon per boss:
+    // bishop = sun staff, warden = forge hammer, guardian = sword +
+    // tower shield, sovereign = void blade.
+    const atkName = e ? e.atkName : null;
     const tele = phase === 3 ? 0.45 : phase === 2 ? 0.55 : 0.65;
-    const ang = wind ? mix(0.5, -2.55, easeOut(clamp01(stT / tele)))
+    const wp = clamp01(stT / tele);
+    let ang = wind ? mix(0.5, -2.55, easeOut(wp))
               : act ? mix(-2.55, 1.35, easeIn(clamp01(stT / 0.16)))
               : rec ? 1.15 : awake ? 0.45 + Math.sin(t * 1.8) * 0.08 : 1.5;
-    const handX = X(wind ? 6 : act ? 20 : 16), handY = shY + (wind ? -10 : 12);
+    let handOff = wind ? 6 : act ? 20 : 16, handDy = wind ? -10 : 12;
+    if (atkName === 'charge') { ang = wind ? -0.7 : 1.9;
+      handOff = wind ? 2 : 22; handDy = 14; }
+    else if (atkName === 'shieldBash') { ang = 0.2; handOff = act ? 24 : 12; }
+    else if (['volley', 'gravity', 'spellCircle', 'emberRain']
+        .includes(atkName)) { ang = wind ? mix(0.3, -0.25, wp) : -0.25;
+      handOff = 14; handDy = wind ? -22 : -16; }
+    else if (atkName === 'teleport') { ang = wind ? 2.4 : 1.5;
+      handOff = wind ? -2 : 22; handDy = wind ? 6 : 10; }
+    else if (atkName === 'wave' || atkName === 'flameWave') {
+      ang = wind ? -1.4 : 2.2; handDy = wind ? -4 : 20; }
+    else if (atkName === 'arenaShift' || atkName === 'voidRift') {
+      ang = -0.1; handOff = 18; handDy = -24; }
+    const handX = X(handOff), handY = shY + handDy;
     for (let i = 0; i < 3; i++) px(g, shX + dir * 6 - 9 + i * 2, shY - 5 + i * 6, 19 - i * 3, 6,
-                                   F(i ? '#3a3049' : '#55466a')); // massive pauldron
+                                   F(i ? '#3a3049' : '#55466a'));
     limb(g, shX + dir * 10, shY + 6, handX, handY, 8, F('#55466a'), F('#17131f'));
-    drawSword(g, handX, handY, dir, ang, 54, -80, act ? 1.4 : 0);
-    if (wind) glowDither(g, handX + Math.sin(ang) * dir * 50, handY - Math.cos(ang) * 50,
-                         13, '255,48,80', 0.45 + 0.3 * Math.sin(t * 24));
+    const tipX = handX + Math.sin(ang) * dir * 54,
+          tipY = handY - Math.cos(ang) * 54;
+    if (bossId === 'pale-bishop') { // sun staff, orb flares on cast
+      linePx(g, handX, handY + 16, tipX, tipY, 4, F('#6b4e30'));
+      const orb = wind ? 7 + wp * 7 : 8;
+      glowDither(g, tipX, tipY, orb * 2.6, '255,220,150',
+        wind ? 0.75 : 0.45);
+      for (let i = 0; i < 8; i++) { const a2 = i * Math.PI / 4 + t;
+        linePx(g, tipX + Math.cos(a2) * orb * 0.7,
+          tipY + Math.sin(a2) * orb * 0.7,
+          tipX + Math.cos(a2) * orb * 1.25,
+          tipY + Math.sin(a2) * orb * 1.25, 2, F('#e8c877')); }
+      px(g, tipX - orb / 2, tipY - orb / 2, orb, orb, F('#ffe9a8'));
+      px(g, tipX - 2, tipY - 2, 4, 4, '#ffffff');
+    } else if (bossId === 'ashen-warden') { // forge hammer, glowing head
+      linePx(g, handX, handY, tipX, tipY, 5, F('#3a2c20'));
+      px(g, tipX - 14, tipY - 10, 28, 20, F('#33241e'));
+      px(g, tipX - 14, tipY - 10, 28, 5, F('#6b4c3c'));
+      px(g, tipX - 4, tipY - 4, 8, 8, F('#ffb066'));
+      glowDither(g, tipX, tipY, wind ? 26 : 16, '255,130,50',
+        wind ? 0.7 : 0.4);
+      glowDither(g, shX, shY + 14, 20, '255,120,40', 0.35); // forge glow
+    } else {
+      drawSword(g, handX, handY, dir, ang, 54, -80, act ? 1.4 : 0,
+        bossId === 'abyss-sovereign'
+          ? { len: 54, width: 4, guard: 7, blade: '#c4a6ff',
+              edge: '#341266', shine: '#ffffff', grip: '#241638',
+              gem: '#a678ff', trail: '#a678ff', offhand: null }
+          : undefined);
+      if (bossId === 'frost-guardian') { // tower shield, bash-forward
+        const sx = X(atkName === 'shieldBash' && act ? 26 : 18);
+        poly(g, [[sx - 8, shY - 16], [sx + 8, shY - 16], [sx + 8, y - 14],
+                 [sx, y - 4], [sx - 8, y - 14]], F('#2c445e'));
+        poly(g, [[sx - 6, shY - 14], [sx + 6, shY - 14], [sx + 6, y - 16],
+                 [sx, y - 8], [sx - 6, y - 16]], F('#4a6a8a'));
+        px(g, sx - 2, shY - 6, 4, 26, F('#bfe0ff'));
+        px(g, sx - 6, shY + 2, 12, 4, F('#bfe0ff'));
+      }
+    }
+    if (wind) glowDither(g, tipX, tipY, 13,
+      e && e._teleKind === 'unblockable' ? '255,48,80' : '255,176,64',
+      0.45 + 0.3 * Math.sin(t * 24));
   }
 }
 

@@ -13,9 +13,14 @@ import { updateHUD, toast } from '../ui/hud.js';
 import { latchInputs } from '../input.js';
 import { draw } from '../render.js';
 import { saveProgress } from '../systems/save.js';
-import { ITEMS, RELICS, gateState, unsealGate, normalizeProjectile,
-  resolveProjectileHit, stepProjectile, grantItem } from '../systems/progression.js';
-import { RELIC_ALIASES } from '../systems/extras.js';
+import { tutorialText } from '../world/level.js';
+import { ITEMS, RELICS, WEAPONS, gateState, unsealGate,
+  normalizeProjectile, resolveProjectileHit, stepProjectile,
+  projectileSweptHit,
+  grantItem } from '../systems/progression.js';
+import { collectPickup, collectSecret } from '../systems/collect.js';
+import { decisionPointFor, DECISION_POINTS } from '../systems/narrative.js';
+import { shiftMorality, MORALITY } from '../systems/morality.js';
 import { questEvent, questPoll, tickExtras, recordEchoOutcome,
   checkAchievements } from '../systems/live.js';
 // Fixed 60Hz simulation: two-tier AI (audit2 #6), traps, pickups, secrets,
@@ -46,7 +51,8 @@ function tickTutorial(dt) {
   _tutTimer -= dt;
   if (_tutShownStep !== pr.tutorial || _tutTimer <= 0) {
     _tutShownStep = pr.tutorial; _tutTimer = 30;
-    toast(step[G.lang]);
+    toast(tutorialText(step, G.lang, G.lastInput));
+    G.ui?.tutorialPulse?.(step.id);
   }
 }
 export function gateOpen() {
@@ -79,14 +85,24 @@ function inGateZone() {
 async function transition(to) {
   if (transitioning) return; transitioning = true;
   try {
-    if (to === 'ending') { G.ui.showEnding?.(); return; }
+    if (to === 'ending') {
+      // v8.3 (audit9 #53): the Last Gate decision comes first; its
+      // choice feeds endingFor() in showEnding.
+      const pt = DECISION_POINTS.find(x => x.decision === 'last_gate');
+      const undecided = pt && !G.progress?.decisions
+        ?.some(d => d.id === 'last_gate');
+      if (undecided && G.ui.openDecision)
+        G.ui.openDecision(pt, () => G.ui.showEnding?.());
+      else G.ui.showEnding?.();
+      return;
+    }
     G.ui.showLoading?.(to);
     await loadRegion(to);
     const d = G.regionData;
     G.ui.hideLoading?.();
     toast(d.name[G.lang] + ' — ' + (d.subtitle?.[G.lang] || ''));
     if (d.story?.intro) G.ui.storyCard?.(d.name[G.lang], d.story.intro[G.lang]);
-    saveProgress();
+    saveProgress({ immediate: true });
   } catch (e) {
     G.ui.hideLoading?.();
     toast(G.lang === 'fa' ? 'بارگذاری منطقه ناموفق بود' : 'Region failed to load');
@@ -100,11 +116,18 @@ normalizeProjectile(p);
 if (rndFx() < .65) burst(p.x, p.y, 1,
   p.kind === 'holy' ? '#ffe9a8' : p.friendly ? '#ffd98a' : '#b060ff',
   8, 0.28, 0, 2);
+const px0 = p.x, py0 = p.y; // swept collision (audit9 #16)
 if (!stepProjectile(p, dt)) return false;
-if (!p.ground && pointHitsPlatform(p.x, p.y)) {
+if (!p.ground && (pointHitsPlatform(p.x, p.y) ||
+    pointHitsPlatform((px0 + p.x) / 2, (py0 + p.y) / 2))) {
   burst(p.x, p.y, 10, '#b060ff', 90, 0.4, 60, 2); return false; }
 if (p.friendly) {
-  const hit = resolveProjectileHit(p, targets);
+  let hit = resolveProjectileHit(p, targets);
+  if (!hit) for (const e of targets) {
+    if (e && !e.dead && !p.hitSet.has(e) &&
+        projectileSweptHit(p, px0, py0, e)) {
+      p.hitSet.add(e); e._lastProjHit = { x: p.x, y: p.y, kind: p.kind };
+      hit = e; break; } }
   if (hit) { hitEnemy(hit, p.damageType !== 'physical' ? p.damage * 0.6 : p.damage, p.poise || 1,
     { elementalDamage: p.damageType !== 'physical' ? p.damage * 0.4 : 0,
       elementalType: p.damageType,
@@ -112,7 +135,8 @@ if (p.friendly) {
     return !!p.pierce; }
   return true;
 }
-if (Math.abs(p.x - P.x) < 16 && p.y > P.y && p.y < P.y + 44) {
+if ((Math.abs(p.x - P.x) < 16 && p.y > P.y && p.y < P.y + 44) ||
+    projectileSweptHit(p, px0, py0, { x: P.x, y: P.y, type: 'player' })) {
   hurtPlayer(p.damage, false, p.x - p.vx * 0.02,
     { status: p.status, buildup: p.buildup }); return false; }
 return true;
@@ -186,36 +210,58 @@ export function update(dt) { G.time += dt;
       if (active && P.onG && P.x > t.x && P.x < t.x + t.w &&
           Math.abs(P.y + 42 - t.y) < 16 && P.ifr <= 0)
         hurtPlayer(16, false, t.x + t.w / 2, { status: 'bleed', buildup: 30 }); });
-    // pickups
+    // pickups (v8.3 collect.js: independent key ids; a failed grant
+    // leaves the pickup in the world and fires NO quest event)
     pickups.forEach(p => { if (p.taken) return;
       if (Math.abs(P.x - p.x) < 30 && Math.abs(P.y + 21 - p.y) < 44) {
-        p.taken = true; const pr = G.progress;
+        const pr = G.progress;
+        const r = collectPickup(pr, p, P);
+        if (!r.consumed) {
+          if ((G._bagFullT || 0) <= 0) { G._bagFullT = 3;
+            toast(G.lang === 'fa'
+              ? 'کیف پر است — اول جا باز کن'
+              : 'Bag full — make room first'); }
+          return;
+        }
+        p.taken = true;
         if (pr && !pr.pickups.includes(p.id)) pr.pickups.push(p.id);
-        if (p.kind === 'souls') { P.souls += 150; toast('+150'); }
-        else if (p.kind === 'flask') { P.maxFlasks = Math.min(8, P.maxFlasks + 1);
-          P.flasks = P.maxFlasks; toast(G.lang === 'fa' ? 'فلاسک بیشتر!' : 'Flask upgraded!'); }
-        else { const itemId = p.kind === 'key' ? 'shrine_key'
-            : p.kind === 'shard' ? 'soul_shard' : 'stamina_tonic';
-          if (pr) { const g = grantItem(pr, itemId, 1, { overflowSouls: true }); P.souls += g.soulsDelta; }
-          questEvent({ type: 'collect', item: itemId, count: 1 });
-          toast(ITEMS[itemId].name[G.lang]); }
-        sfx.soul(); burst(p.x, p.y, 18, '#f2d38a', 120, 0.8, -50, 2); saveProgress(); } });
-    // secrets
+        if (r.questItem)
+          questEvent({ type: 'collect', item: r.questItem, count: 1 });
+        toast(r.kind === 'flask'
+          ? (G.lang === 'fa' ? 'فلاسک بیشتر!' : 'Flask upgraded!')
+          : r.kind === 'souls' ? '+' + r.soulsDelta
+          : r.kind === 'weapon' ? (WEAPONS[r.item]?.name[G.lang] || r.item)
+          : (ITEMS[r.item]?.name[G.lang] || r.item) +
+            (r.converted && r.soulsDelta ? ' +' + r.soulsDelta : ''));
+        sfx.soul(); burst(p.x, p.y, 18, '#f2d38a', 120, 0.8, -50, 2);
+        saveProgress(); } });
+    if ((G._bagFullT || 0) > 0) G._bagFullT -= dt;
+    // secrets (same overflow policy: soulValue-0 rewards stay unclaimed)
     secrets.forEach(s => { if (s.found) return;
       if (P.x > s.x && P.x < s.x + (s.w || 60) && P.y + 42 > s.y && P.y < s.y + (s.h || 80)) {
-        s.found = true; const pr = G.progress;
+        const pr = G.progress;
+        const r = collectSecret(pr, s, P);
+        if (!r.consumed) {
+          if ((G._bagFullT || 0) <= 0) { G._bagFullT = 3;
+            toast(G.lang === 'fa'
+              ? 'کیف پر است — راز سر جایش ماند'
+              : 'Bag full — the secret stays put'); }
+          return;
+        }
+        s.found = true;
         const sid = s.id || `${G.region}:${s.x}`;
         if (pr && !pr.secrets.includes(sid)) pr.secrets.push(sid);
-        const [kind, rawVal] = String(s.reward || 'souls:200').split(':');
-        const val = RELIC_ALIASES[rawVal] || rawVal;
-        if (kind === 'relic' && RELICS[val]) {
-          if (pr && !pr.relicsOwned.includes(val)) pr.relicsOwned.push(val);
-          toast((G.lang === 'fa' ? 'راز پیدا شد: ' : 'Secret: ') + RELICS[val].name[G.lang]);
-        } else if (kind === 'item' && ITEMS[val]) {
-          if (pr) { const g = grantItem(pr, val, 1, { overflowSouls: true }); P.souls += g.soulsDelta; }
-          questEvent({ type: 'collect', item: val, count: 1 });
-          toast(ITEMS[val].name[G.lang]);
-        } else { P.souls += +val || 200; toast('+' + (+val || 200)); }
+        if (r.questItem)
+          questEvent({ type: 'collect', item: r.questItem, count: 1 });
+        toast(r.kind === 'relic'
+          ? (G.lang === 'fa' ? 'راز پیدا شد: ' : 'Secret: ') +
+            (RELICS[r.relic]?.name[G.lang] || r.relic)
+          : r.kind === 'weapon'
+            ? (G.lang === 'fa' ? 'سلاح تازه: ' : 'New weapon: ') +
+              (WEAPONS[r.weapon]?.name[G.lang] || r.weapon)
+            : r.kind === 'item'
+              ? (ITEMS[r.item]?.name[G.lang] || r.item)
+              : '+' + r.soulsDelta);
         checkAchievements();
         sfx.shrine(); saveProgress(); } });
     // soul echo recovery
@@ -236,6 +282,10 @@ export function update(dt) { G.time += dt;
     const sealNear = sealedGates.find(g => !g.open &&
       Math.abs(P.x - g.x) < 64 && g.id !== d?.gate?.id);
     const shrineNear = shrines.find(sh => Math.abs(P.x - sh.x) < 40);
+    const decisionNear = decisionPointFor(G.region, P.x, G.progress);
+    // Spare verb (audit9 #45): a staggered regular enemy can be spared.
+    const spareNear = G.enemies.find(e => !e.dead && !e.miniboss &&
+      e.state === 'stagger' && Math.abs(e.x - P.x) < 64);
     if (finisherAvailable(G.boss, P.x)) {
       prm.x = G.boss.x; prm.y = GY - 96;
       prm.text = fa ? 'E — ضربهٔ نهایی!' : 'E — Finisher!'; }
@@ -247,6 +297,10 @@ export function update(dt) { G.time += dt;
     else if (G.wounded && !G.wounded.done && Math.abs(P.x - G.wounded.x) < 52) {
       prm.x = G.wounded.x; prm.y = GY - 66;
       prm.text = fa ? 'E — نزدیک شو' : 'E — Approach'; }
+    else if (decisionNear) { prm.x = decisionNear.x; prm.y = GY - 84;
+      prm.text = decisionNear.label[G.lang]; }
+    else if (spareNear) { prm.x = spareNear.x; prm.y = GY - 84;
+      prm.text = fa ? 'E — ببخشش' : 'E — Spare'; }
     else if (npcNear) { prm.x = npcNear.x; prm.y = GY - 84;
       prm.text = fa ? 'E — گفت‌وگو' : 'E — Talk'; }
     else if (shrineNear && !npcNear) { prm.x = shrineNear.x; prm.y = GY - 92;
@@ -274,6 +328,17 @@ export function update(dt) { G.time += dt;
           saveProgress();
         } else toast(fa ? 'مهر مقدس را نداری — از نگهبان دروازه بگیرش'
           : 'You lack the Holy Seal — take it from the Gate Guardian'); }
+      else if (decisionNear && G.ui.openDecision) {
+        P.intBuf = 0; G.ui.openDecision(decisionNear); }
+      else if (spareNear) {
+        P.intBuf = 0;
+        spareNear.dead = true; spareNear.spared = true;
+        shiftMorality(MORALITY.spareEnemy);
+        const ex = G.progress?.extras;
+        if (ex?.counters) ex.counters.spared = (ex.counters.spared || 0) + 1;
+        burst(spareNear.x, spareNear.y + 20, 26, '#ffe9a8', 140, 0.9, -60, 3);
+        toast(fa ? 'بخشیدی‌اش. +اخلاق' : 'You spare it. Morality rises');
+        checkAchievements(); saveProgress(); }
       else if (npcNear && !(G.wounded && !G.wounded.done &&
           Math.abs(P.x - G.wounded.x) < 52)) {
         P.intBuf = 0; G._talkedNpc = true; G.ui.talkNpc?.(npcNear.id); }
@@ -304,8 +369,12 @@ export function update(dt) { G.time += dt;
     if (G._questT <= 0) { G._questT = 0.5;
       questEvent({ type: 'reach', region: G.region, x: P.x }); }
     const look = clamp(P.vx * 0.34, -92, 92) + P.dir * 26;
-    const tx = clamp(P.x - W / 2 + look, 0, Math.max(0, WORLD - W));
-    G.cam.x = lerp(G.cam.x, tx, 1 - Math.exp(-5.2 * dt));
+    // Boss camera bias (audit9 #35): frame hero + boss together.
+    const focusX = G.boss?.awake && !G.boss.dead
+      ? P.x * 0.82 + clamp(G.boss.x, P.x - 280, P.x + 280) * 0.18 : P.x;
+    const tx = clamp(focusX - W / 2 + look, 0, Math.max(0, WORLD - W));
+    const camK = G.S.reduced ? 2.6 : 5.2; // reduced motion: gentler pan
+    G.cam.x = lerp(G.cam.x, tx, 1 - Math.exp(-camK * dt));
     const ty = clamp(P.y - 238 + clamp(P.vy * 0.045, -22, 30), -252, 176);
     G.cam.y = lerp(G.cam.y, ty, 1 - Math.exp(-4.2 * dt));
     G._hudT = (G._hudT || 0) - dt; // DOM HUD at 30Hz, not per sim step
@@ -323,15 +392,27 @@ export function update(dt) { G.time += dt;
     burst(G.cam.x + rndFx() * W, H - 20 - rndFx() * 80, 1,
       rndFx() < .72 ? '#e07840' : '#f2d38a', 26, 1.6, -26, 2);
   for (let i = 0; i < POOL.length; i++) { const p = POOL[i]; if (!p.on) continue;
-    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    p.life -= dt;
+    if (p.home) { // soul motes home to the hero (audit9 #23)
+      const dx = P.x - p.x, dy = (P.y + 20) - p.y, d = Math.hypot(dx, dy);
+      if (d < 16) { p.on = false; continue; }
+      p.vx += (dx / d * 430 - p.vx) * Math.min(1, dt * 7);
+      p.vy += (dy / d * 430 - p.vy) * Math.min(1, dt * 7);
+      p.x += p.vx * dt; p.y += p.vy * dt;
+    } else { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; }
     if (p.life <= 0) p.on = false; }
+  if (G.afterimages?.length) { // teleport ghosts fade (audit9 #18)
+    for (const ai of G.afterimages) ai.t += dt;
+    G.afterimages = G.afterimages.filter(ai => ai.t < 0.45); }
   { const fl = G.floaters; let w = 0;
     for (let i = 0; i < fl.length; i++) { const f = fl[i];
       f.t += dt; f.y -= 34 * dt; if (f.t < 0.85) fl[w++] = f; }
     fl.length = w; }
 }
 export const STEP = 1 / 60; let acc = 0, last = performance.now();
-export function stepSim(dt) { if (G.hitstop > 0) { G.hitstop -= dt; dt *= 0.06; }
+export function stepSim(dt) {
+  if (G.hitstop > 0) { G.hitstop -= dt; dt *= 0.06; }
+  else if (G.slowmo > 0) { G.slowmo -= dt; dt *= 0.3; } // kill beat
   if (G.state === 'menu' || G.state === 'play') update(dt);
   else { G.time += dt; updateHUD();
     G.snow.forEach(s => { s.y += s.v * dt; s.x -= 18 * dt;
@@ -393,7 +474,7 @@ export function startLoop() {
     if (n === 4) acc = 0;
     perfStats.steps = n;
     G.alpha = clamp(acc / STEP, 0, 1);
-    G.trauma = Math.max(0, G.trauma - dtR * 1.8);
+    if (G.hitstop <= 0) G.trauma = Math.max(0, G.trauma - dtR * 1.8); // #33
     const t1 = performance.now();
     draw();
     const t2 = performance.now();

@@ -65,12 +65,17 @@ export default {
   enemies: [
     { type: 'husk', x: 1350, y: GY - 40, patrol: [1240, 1440] }, // first fight
     { type: 'cultist', x: 1960, y: 246 },                          // terrace caster
+    { type: 'husk', x: 1700, y: 262, patrol: [1600, 1860] },   // patrol pack, warmup road
     { type: 'husk', x: 2320, y: 390, patrol: [2160, 2520] },       // ravine low route
     { type: 'wraith', x: 2280, y: 196 },                           // over the bridges
     { type: 'husk', x: 3160, y: GY - 40 },                         // house ground floor
     { type: 'cultist', x: 3220, y: 186 },                          // house upper floor
     { type: 'husk', x: 3020, y: 398, patrol: [2920, 3120] },       // basement
-    { type: 'wraith', x: 3580, y: 150 },                           // roof-route guardian
+    { type: 'wraith', x: 3580, y: 150, elite: true },              // roof-route guardian (elite)
+    // knights_oath targets (audit9 #66): Order acolytes ambush the bell
+    // shrine road — the quest journal finally tells the truth.
+    { type: 'acolyte', x: 4360, y: GY - 40, patrol: [4280, 4400] },
+    { type: 'acolyte', x: 4420, y: GY - 40, elite: true },
   ],
   shrines: [260, 2760, 4300],
   training: { x: 1140 },
@@ -81,7 +86,7 @@ export default {
     { id: 'frostfall-souls-2', kind: 'souls', x: 3945, y: 224 },
     { id: 'frostfall-shard-1', kind: 'shard', x: 4465, y: 184 },
     { id: 'frostfall-souls-3', kind: 'souls', x: 2435, y: 350 },
-    { id: 'frostfall-tonic-1', kind: 'consumable', x: 3340, y: 416 },
+    { id: 'frostfall-tonic-1', kind: 'consumable', item: 'stamina_tonic', x: 3340, y: 416 },
     { id: 'frostfall-souls-4', kind: 'souls', x: 2900, y: 124 },
   ],
   traps: [ // slow, readable rhythm: the teaching region

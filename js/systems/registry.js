@@ -7,6 +7,7 @@ import { WEAPONS, RELICS, ITEMS, SKILL_BY_ID, ENEMY_RESISTANCES,
   ENEMY_LOOT, ABILITIES, INFUSIONS, CRAFT_RECIPES } from './progression.js';
 import { NPCS, QUESTS, DECISIONS, ENDINGS, FACTIONS, CODEX_BY_ID }
   from './narrative.js';
+import { ACHIEVEMENTS } from './extras.js';
 
 export const REGION_IDS = ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss'];
 export const BOSS_IDS = ['frost-guardian', 'pale-bishop', 'ashen-warden',
@@ -109,6 +110,7 @@ export const REGISTRY = {
   secrets: new Set(SECRET_IDS),
   unsealedGates: new Set(SEALED_GATE_IDS),
   minibosses: new Set(MINIBOSS_IDS),
+  achievements: new Set(ACHIEVEMENTS.map(a => a.id)),
 };
 export const isKnown = (kind, id) => !!REGISTRY[kind]?.has(id);
 export const filterKnown = (kind, arr) =>

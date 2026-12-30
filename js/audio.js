@@ -322,6 +322,13 @@ export const AudioSys = (() => {
   }
 
   /* ---------------- graph ---------------- */
+  let _failToasted = false;
+  function audioFailOnce() { // audit9 #103: say it once, never silent
+    if (_failToasted) return; _failToasted = true;
+    try { G.ui?.toast?.(G.lang === 'fa'
+      ? 'صدا در این مرورگر در دسترس نیست'
+      : 'Audio is unavailable in this browser'); } catch (e) {}
+  }
   function initAudio(vol = {}) {
     if (failed) return;
     if (AC) { maybeResume();
@@ -330,9 +337,9 @@ export const AudioSys = (() => {
       return; }
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) { failed = true; return; }
+      if (!Ctx) { failed = true; audioFailOnce(); return; }
       AC = new Ctx({ latencyHint: 'interactive' });
-    } catch (e) { failed = true; AC = null; return; }
+    } catch (e) { failed = true; AC = null; audioFailOnce(); return; }
     try {
       const trim = AC.createGain();
       trim.gain.value = AUDIO_GAIN_STAGING.outputTrim;
@@ -904,6 +911,10 @@ export const AudioSys = (() => {
         : playBuffer('sfx/boss-slam', { jitter: false });
     },
     shrine() { playBuffer('sfx/shrine', { jitter: false }); },
+    // Achievement/quest sting (audit9 #103): shrine chime + soul sparkle
+    // on the priority bus so it cuts through combat.
+    sting() { playBuffer('sfx/shrine', { bus: 'priority', jitter: false });
+      setTimeout(() => playBuffer('sfx/soul', { bus: 'priority' }), 140); },
     heal() { playBuffer('sfx/heal', { jitter: false }); },
     spare() { playBuffer('sfx/spare', { jitter: false }); },
     kill() { playBuffer('sfx/kill'); },

@@ -169,7 +169,7 @@ t('audit3#8 difficulty applied + NG scaling stack', () => {
   assert.ok(difficulty.scalingFor(2, null).enemyDamageMul > 1);
   assert.ok(difficulty.scaleEnemyHp(100, 2, { ngPlus: 1 }) >
             difficulty.scaleEnemyHp(100, 1, { ngPlus: 0 }));
-  assert.equal(difficulty.normalizeDifficulty(99), 2);
+  assert.equal(difficulty.normalizeDifficulty(99), 3); // nightmare
 });
 t('audit3#9/#10 holy seal gates + shadow dash real move', () => {
   const pr = save.defaultProgress();
@@ -267,7 +267,7 @@ t('audit3#18/#19 sell + blacksmith upgrade/infusion/craft', () => {
   assert.equal(st.attacks.combo[0].elementalType, 'frost');
   assert.ok(st.attacks.combo[0].damage + st.attacks.combo[0].elementalDamage >
     prog.computeStats({}, 'longsword', [], [], {}, 0).attacks.combo[0].damage);
-  pr.items.grave_ash = 3;
+  pr.items.grave_ash = 6; // canonical recipe (v8.3 dedup)
   assert.equal(prog.craftItem(pr, 'soul_shard').ok, true);
   assert.equal(pr.items.soul_shard, 1);
 });
@@ -431,12 +431,12 @@ await ta('v7.1 secret quests hidden until discovered', async () => {
   const secret = narr.QUESTS.filter(q => q.secret);
   assert.equal(secret.length, 2);
   const pr = save.defaultProgress();
-  assert.equal(quests.visibleQuests(pr).length, 6, 'hidden in journal');
+  assert.equal(quests.visibleQuests(pr).length, 8, 'hidden in journal');
   assert.equal(quests.startQuest(pr, 'nameless_grave').reason, 'undiscovered');
   pr.secrets = ['a', 'b', 'c', 'd', 'e'];
   assert.deepEqual(quests.discoverSecretQuests(pr), ['nameless_grave']);
   assert.deepEqual(quests.discoverSecretQuests(pr), [], 'idempotent');
-  assert.equal(quests.visibleQuests(pr).length, 7);
+  assert.equal(quests.visibleQuests(pr).length, 9);
   assert.equal(quests.startQuest(pr, 'nameless_grave').ok, true);
   assert.deepEqual(quests.discoverSecretQuests(pr, { morality: -40 }),
     ['mirror_debt'], 'devil form reveals mirror debt');

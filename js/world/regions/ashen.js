@@ -55,10 +55,15 @@ export default {
     { type: 'husk', x: 1400, y: 390, patrol: [1180, 1680] },       // lava cut floor
     { type: 'ember', x: 1500, y: 174 },                            // scaffold caster
     { type: 'shieldbearer', x: 2100, y: 258, patrol: [1960, 2260] },
-    { type: 'brute', x: 2380, y: 252 },                            // causeway brute
+    { type: 'brute', x: 2380, y: 252, elite: true },               // causeway brute (elite)
     { type: 'cultist', x: 2660, y: 202 },                          // scaffold cultist
     { type: 'husk', x: 3200, y: 398, patrol: [3080, 3400] },       // basement
-    { type: 'wraith', x: 4920, y: 190 },                           // keep approach
+    { type: 'wraith', x: 4920, y: 190, elite: true },              // keep approach (elite)
+    // childs_doll target (audit9 #66): the named shade haunts the
+    // deserter post where Niloofar waits.
+    { type: 'shade', x: 3000, y: GY - 40, elite: true, patrol: [2900, 3120] },
+    { type: 'ember', x: 4550, y: GY - 40, patrol: [4440, 4640] },  // ember_watch road
+    { type: 'husk', x: 1050, y: GY - 40, patrol: [940, 1180] },    // forge-yard patrol
     { type: 'husk', x: 4720, y: GY - 40 },
   ],
   shrines: [250, 2920, 4660],
@@ -71,7 +76,7 @@ export default {
     { id: 'ashen-flask-1', kind: 'flask', x: 4235, y: 184 },
     { id: 'ashen-souls-2', kind: 'souls', x: 4865, y: 230 },
     { id: 'ashen-souls-3', kind: 'souls', x: 900, y: 142 },
-    { id: 'ashen-tonic-1', kind: 'consumable', x: 3520, y: 416 },
+    { id: 'ashen-tonic-1', kind: 'consumable', item: 'stamina_tonic', x: 3520, y: 416 },
   ],
   traps: [ // syncopated vents: paired offsets, never all at once
     { kind: 'flame', x: 1080, y: 430, w: 80, period: 2.6, activeDur: 1.0, warnDur: 0.45 },
@@ -137,7 +142,7 @@ export default {
       clue: { x: 1500, y: 430, text: { fa: 'دود به بالا می‌کشد…', en: 'Smoke draws upward…' } } },
     { id: 'ashen:4190', x: 4160, y: 144, w: 150, h: 62, reward: 'souls:400',
       clue: { x: 4235, y: 334, text: { fa: 'جرقه‌ها از بارو می‌ریزند…', en: 'Sparks rain from the rampart…' } } },
-    { id: 'ashen:basement-cache', x: 3024, y: 372, w: 110, h: 66, reward: 'souls:380',
+    { id: 'ashen:basement-cache', x: 3024, y: 372, w: 110, h: 66, reward: 'weapon:greatsword', // v8.3: greatsword found in the world, not only sold
       clue: { x: 3300, y: 438, text: { fa: 'دیوار غربی کوره ترک دارد…', en: 'The forge west wall is cracked…' } } },
   ],
   rooms: [

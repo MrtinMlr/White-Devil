@@ -9,7 +9,7 @@ import { saveProgress } from '../systems/save.js';
 import { scalingFor } from '../systems/difficulty.js';
 import { discoverCodexFor } from '../systems/narrative.js';
 import { ENEMY_RESISTANCES, ENEMY_LOOT, gateState, ITEMS, RELICS,
-  grantItem } from '../systems/progression.js';
+  WEAPONS, grantItem } from '../systems/progression.js';
 import { handleQuestEvent, pollQuests } from '../systems/quests.js';
 import { bossReplayRecord, BOSS_REPLAY_MODS } from '../systems/extras.js';
 import { challengeEvent } from '../systems/live.js';
@@ -29,7 +29,7 @@ export let zones = [], shortcuts = [], destructibles = [], backtracks = [];
 // trigger encounters with waves/reinforcements/lock-in, one named
 // mini-boss per region, indestructible interior walls, secret clues.
 export let mechanisms = [], encounters = [], miniboss = null;
-export const T = { run: 262, accelG: 4200, fricG: 3800, turnG: 5600, accelA: 2600,
+export const T = { run: 295, accelG: 4600, fricG: 3000, turnG: 5600, accelA: 2600,
   fricA: 900, grav: 1900, fallMul: 1.65, apexMul: 0.55, maxFall: 980,
   jumpV: -692, jumpCut: 0.45, coyote: 0.10, buffer: 0.12,
   rollTime: 0.32, rollV0: 472, rollV1: 302,
@@ -243,18 +243,25 @@ function startRegionCinematic(data, spawnX, firstVisit) {
 }
 const normPlat = p => Array.isArray(p) ? p.slice(0, 5)
   : [p.x, p.y, p.w, p.h ?? (p.y >= GY ? 120 : 12), p.oneway ? 0 : (p.solid ?? (p.y >= GY ? 1 : 0))];
+// v8.3 balance: frostfall warmup — the opening road hits softer while
+// the player learns (x<2000: x0.55, x<3000: x0.75), full strength after.
+export const warmupMulFor = (region, x) =>
+  region !== 'frostfall' ? 1 : x < 2000 ? 0.55 : x < 3000 ? 0.75 : 1;
 function mkEnemy(spec) {
   const type = spec.type === 'cultist' ? 'cult' : spec.type;
   const st = ENEMY_STATS[type] || ENEMY_STATS.husk;
   const sc = scalingFor(G.S, G.progress); // audit3 #7/#8 difficulty + NG+
-  const hp = Math.round((spec.hp || st.hp) * (spec.elite ? 2.1 : 1) * sc.enemyHpMul);
+  const hp = Math.round((spec.hp || st.hp) * (spec.elite ? 2.1 : 1) *
+    (spec.phantom ? 1.6 : 1) * sc.enemyHpMul);
   return { type, x: spec.x, y: spec.y ?? (GY - st.h), vx: 0, vy: 0, hp, maxhp: hp,
     poise: spec.poise || st.poise, maxPoise: spec.poise || st.poise,
     dir: spec.dir || -1, t: rnd() * 9, state: 'idle', st: 0,
     cd: type === 'cult' || type === 'acolyte' ? 1 : 0, hurt: 0, home: spec.x,
     dead: false, hitDone: false, alert: 0, elite: !!spec.elite,
     souls: Math.round((spec.souls || st.souls) *
-      (spec.elite && !spec.souls ? 3 : 1) * sc.soulsMul),
+      (spec.elite && !spec.souls ? 3 : 1) * (spec.phantom ? 2.5 : 1) *
+      sc.soulsMul),
+    phantom: !!spec.phantom,
     status: {}, role: spec.role || null, h: spec.h || st.h, _lastHp: hp,
     homeY: spec.y ?? (GY - st.h), name: spec.name || null,
     miniboss: !!spec.miniboss, encounterId: spec.encounterId || null,
@@ -268,7 +275,10 @@ function mkEnemy(spec) {
       pause: (Array.isArray(spec.patrol) ? 1.6 : spec.patrol.pause) ?? 1.6,
       i: 0, wait: rnd() * 1.2 } : null,
     resistances: ENEMY_RESISTANCES[type] || null,
-    loot: ENEMY_LOOT[type] || null, damageMul: sc.enemyDamageMul };
+    loot: ENEMY_LOOT[type] || null,
+    // Consumed by enemies.js hit path (was dead data before v8.3).
+    damageMul: sc.enemyDamageMul *
+      warmupMulFor(G.region, spec.x) * (spec.phantom ? 1.25 : 1) };
 }
 export function applyRegion(data) {
   G.regionData = data; G.region = data.id; WORLD = data.width || 5600;
@@ -363,6 +373,20 @@ export function applyRegion(data) {
       souls: miniboss.souls, elite: false, miniboss: true, // hp authored, no elite mul
       name: miniboss.name, dir: miniboss.dir || -1 });
     G.enemies.push(miniboss.alive);
+  }
+  { // v8.3 NG+ red phantoms (audit9 #46): invader elites per region,
+    // count from difficulty.ngPlusProfile via scalingFor().newContent.
+    const sc = scalingFor(G.S, G.progress);
+    if (sc.redPhantoms > 0) {
+      const spots = [0.38, 0.62, 0.82], kinds = ['shade', 'acolyte', 'brute'];
+      for (let i = 0; i < sc.redPhantoms; i++) {
+        const ph = mkEnemy({ type: kinds[i % kinds.length],
+          x: Math.round(WORLD * spots[i]), y: GY - 44, elite: true,
+          phantom: true,
+          name: { fa: 'شبح سرخ', en: 'RED PHANTOM' } });
+        G.enemies.push(ph);
+      }
+    }
   }
   if (data.training) { // training arena dummy: invulnerable, stats tracked
     G.training = G.training || { hits:0,total:0,last:0,max:0,combo:0,maxCombo:0,staggers:0,poise:5,lastAt:-9 };
@@ -700,8 +724,18 @@ export function grantRewardResult(reward, bonusSouls = 0) {
   } else if (kind === 'relic' && RELICS[val]) {
     if (pr && !pr.relicsOwned.includes(val)) pr.relicsOwned.push(val);
     label = RELICS[val].name[G.lang];
+  } else if (kind === 'weapon' && WEAPONS[val]) {
+    // v8.3 (audit9 #56): weapons found in the world; duplicates pay out.
+    if (pr && !pr.weaponsOwned.includes(val)) {
+      pr.weaponsOwned.push(val);
+      label = WEAPONS[val].name[G.lang];
+    } else { P.souls += 600;
+      label = (fa() ? 'سلاح تکراری — +۶۰۰ روح' : 'Duplicate weapon — +600 souls'); }
   } else if (kind === 'flask') {
-    P.maxFlasks = Math.min(8, P.maxFlasks + 1); P.flasks = P.maxFlasks;
+    if (pr) pr.flaskUpgrades = Math.min(5, (pr.flaskUpgrades || 0) + 1);
+    P.maxFlasks = Math.min(8, 3 + (pr?.flaskUpgrades || 0) +
+      (pr?.skills?.includes('human_undying') ? 1 : 0));
+    P.flasks = P.maxFlasks;
     label = fa() ? 'فلاسک بیشتر!' : 'Flask upgraded!';
   }
   if (bonusSouls) { P.souls += bonusSouls;
@@ -993,15 +1027,20 @@ function tickMiniboss() {
       e.alert = 1; G.combatT = Math.max(G.combatT || 0, 4);
     }
   } else if (mb.state === 'active') {
-    if (!mb.addsDone && mb.adds && e.hp < e.maxhp * 0.5 && !e.dead) {
-      mb.addsDone = true;
-      for (const spec of mb.adds) {
+    const spawnAdds = specs => {
+      for (const spec of specs) {
         const add = mkEnemy({ ...spec, encounterId: mb.id });
         add.alert = 1; G.enemies.push(add);
         burst(add.x, add.y + 20, 28, '#e0483a', 180, 0.9, -60, 3);
       }
       showNotice(fa() ? 'یارانش آمدند!' : 'HIS KIN ANSWER!',
         mb.name?.[G.lang] || '', '#e0483a', 2.4);
+    };
+    if (!mb.addsDone && mb.adds && e.hp < e.maxhp * 0.66 && !e.dead) {
+      mb.addsDone = true; spawnAdds(mb.adds);
+    }
+    if (!mb.adds2Done && mb.adds2 && e.hp < e.maxhp * 0.33 && !e.dead) {
+      mb.adds2Done = true; spawnAdds(mb.adds2);
     }
     if (e.dead || e.hp <= 0) {
       mb.state = 'done';
@@ -1041,6 +1080,14 @@ function tickSecretClues(dt) {
 // _shown flags lived on module objects and leaked across new games).
 // Definitions live here (pure predicates over P/G) so tests can prove
 // each step completable; loop.js drives toasts + per-run reset.
+// Per-modality tutorial text (audit9 #95): touch players have no Space
+// key, pad players have no J. step.touch/step.pad override per device.
+export function tutorialText(step, lang, modality) {
+  const fa = lang === 'fa';
+  const m = step[modality === 'touch' ? 'touch'
+    : modality === 'pad' ? 'pad' : 'keys'];
+  return m ? m[fa ? 0 : 1] : step[lang];
+}
 export const TUTORIAL_STEPS = [
   { id: 'move', fa: 'حرکت: ←→ یا آنالوگ — تا زیارتگاه برو',
     en: 'Move: ←→ or stick — walk to the shrine',
@@ -1068,6 +1115,25 @@ export const TUTORIAL_STEPS = [
     done: (p, g) => (g.progress?.shrinesLit?.length || 0) > 0 ||
       !!g.progress?.choice || !!g._talkedNpc },
 ];
+const _TUT_VARIANTS = {
+  move: { touch: ['حرکت: جوی‌استیک چپ — تا زیارتگاه برو', 'Move: left stick — walk to the shrine'],
+    pad: ['حرکت: استیک چپ / D-pad — تا زیارتگاه برو', 'Move: left stick / D-pad — walk to the shrine'] },
+  jump: { touch: ['پرش: دکمهٔ پیکان — از شکاف یخ بپر', 'Jump: arrow button — leap the ice gap'],
+    pad: ['پرش: A — از شکاف یخ بپر', 'Jump: A — leap the ice gap'] },
+  attack: { touch: ['حمله: دکمهٔ شمشیر — روی آدمک یا دشمن بزن', 'Attack: sword button — strike the dummy or a foe'],
+    pad: ['حمله: X — روی آدمک یا دشمن بزن', 'Attack: X — strike the dummy or a foe'] },
+  heavy: { touch: ['ضربه سنگین: استیک پایین + شمشیر — گارد را می‌شکند', 'Heavy: stick down + sword — it breaks guard'],
+    pad: ['ضربه سنگین: پایین + X — گارد را می‌شکند', 'Heavy: down + X — it breaks guard'] },
+  roll: { touch: ['غلت: دکمهٔ چرخش — از میان ضربه‌ها رد شو', 'Roll: swirl button — through attacks'],
+    pad: ['غلت: B — از میان ضربه‌ها رد شو', 'Roll: B — through attacks'] },
+  block: { touch: ['دفاع: دکمهٔ سپر — لحظه آخر بزن تا دفع کنی', 'Block: shield button — tap late to parry'],
+    pad: ['دفاع: LB — لحظه آخر بزن تا دفع کنی', 'Block: LB — tap late to parry'] },
+  heal: { touch: ['درمان: دکمهٔ فلاسک — جان را برمی‌گرداند', 'Heal: flask button — restores you'],
+    pad: ['درمان: Y — فلاسک جان را برمی‌گرداند', 'Heal: Y — the flask restores you'] },
+  interact: { touch: ['تعامل: دکمهٔ دعا — زیارتگاه را روشن کن', 'Interact: pray button — light a shrine'],
+    pad: ['تعامل: RB — زیارتگاه را روشن کن', 'Interact: RB — light a shrine'] },
+};
+for (const st of TUTORIAL_STEPS) Object.assign(st, _TUT_VARIANTS[st.id] || {});
 
 // ------------------------------------------------ challenge reward (v7.1)
 // Called from updateWorld the frame the boss is seen dead (player.js owns

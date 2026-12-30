@@ -110,15 +110,6 @@ export function drawWorld(){
     px(ctx,x+48,y-122,16,22,'#171321');px(ctx,x+53,y-114,6,8,`rgb(${seal})`)}}}}
  if(G.wounded&&!G.wounded.done){const x=G.wounded.x-cx,y=GY-cy;
   if(x>-70&&x<W+70)drawWounded(ctx,x,y,G.time)}}
-function heroState(){
- if(P.dead)return['hurt',0];
- if(P.rollT!==undefined)return['roll',Math.floor(P.rollT/T.rollTime*4)%4];
- if(P.atkT!==undefined){const a=T.atk[P.combo];
-   return['attack',P.atkT<a.ant?0:P.atkT<a.ant+a.act?1:2]}
- if(P.hurt>0.08)return['hurt',0];
- if(!P.onG)return[P.vy<0?'jump':'fall',0];
- if(Math.abs(P.vx)>40)return['run',Math.floor(P.runPh*6)%6];
- return['idle',0]}
 let _vig=null;
 function vignette(){ if(_vig)return _vig;
  const c=document.createElement('canvas');c.width=W;c.height=H;
@@ -126,6 +117,34 @@ function vignette(){ if(_vig)return _vig;
  const gr=g.createRadialGradient(W/2,H/2,H*.42,W/2,H/2,H*1.02);
  gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(4,4,10,.42)');
  g.fillStyle=gr;g.fillRect(0,0,W,H);_vig=c;return c; }
+// Telegraph distinction (audit9 #30): shape+color per attack class —
+// red diamond = unblockable (roll/parry only), violet ring = ranged,
+// amber triangle = melee. Colorblind-safe by shape.
+function teleMarker(x,y,kind,big=false){
+ const r=big?9:7,pulse=G.S.reduced?1:1+Math.sin(G.time*18)*0.15;
+ // Colorblind mode (audit9 #108): white outline + word label, so the
+ // telegraph never relies on hue. Subtitles add the sound label.
+ if(G.S.colorblind){ctx.strokeStyle='#ffffff';ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.arc(x,y,r+3,0,7);ctx.stroke()}
+ if(G.S.subtitles!==false&&(big||G.S.colorblind)){
+  ctx.font='600 8px Vazirmatn,system-ui,sans-serif';ctx.textAlign='center';
+  ctx.fillStyle='rgba(0,0,0,.65)';
+  const lbl=kind==='unblockable'?(G.lang==='fa'?'[غیرقابل دفاع]':'[unblockable]')
+    :kind==='ranged'?(G.lang==='fa'?'[پرتابه]':'[projectile]')
+    :(G.lang==='fa'?'[ضربه]':'[strike]');
+  ctx.fillRect(x-ctx.measureText(lbl).width/2-3,y+r+2,
+    ctx.measureText(lbl).width+6,10);
+  ctx.fillStyle='#fff';ctx.fillText(lbl,x,y+r+10)}
+ if(kind==='unblockable'){ctx.fillStyle='#ff3050';ctx.beginPath();
+  ctx.moveTo(x,y-r*pulse);ctx.lineTo(x+r*0.7,y);ctx.lineTo(x,y+r*pulse);
+  ctx.lineTo(x-r*0.7,y);ctx.closePath();ctx.fill();
+  px(ctx,x-1,y-4,3,6,'#ffffff');px(ctx,x-1,y+3,3,3,'#ffffff')}
+ else if(kind==='ranged'){ctx.strokeStyle='#c99aff';ctx.lineWidth=2.4;
+  ctx.beginPath();ctx.arc(x,y,r*0.72*pulse,0,7);ctx.stroke();
+  px(ctx,x-1.5,y-1.5,3,3,'#e9dcff')}
+ else{ctx.fillStyle='#ffb040';ctx.beginPath();
+  ctx.moveTo(x,y-r*pulse);ctx.lineTo(x+r*0.8,y+r*0.7);
+  ctx.lineTo(x-r*0.8,y+r*0.7);ctx.closePath();ctx.fill()}}
 export function draw(){
  // v7.1 world tick (zones/shortcuts/destructibles/patrols/cinematic).
  // Integrator may move this into loop.js update(); dt guard prevents doubles.
@@ -149,8 +168,32 @@ export function draw(){
   drawEnemySprite(ctx,e.type==='cult'?'cultist':e.type,ex,ey+((e.type==='brute'||e.type==='thorn'||e.type==='ember')?50:(e.type==='wraith'||e.type==='shade')?34:e.type==='dummy'?48:e.type==='shieldbearer'?44:40),
    e.dir,G.time,e.hurt>0.08,e);
   if(e.type!=='dummy'&&e.hp<e.maxhp){const x=ex,y=ey;
-   px(ctx,x-16,y-14,32,5,'#0a0605');px(ctx,x-15,y-13,30*clamp(e.hp/e.maxhp,0,1),3,'#c81e1e')}});
+   px(ctx,x-16,y-14,32,5,'#0a0605');px(ctx,x-15,y-13,30*clamp(e.hp/e.maxhp,0,1),3,'#c81e1e');
+   // Poise bar (audit9 #38): 3px amber under HP, last pip flashes.
+   if(e.maxPoise&&e.poise<e.maxPoise){
+    px(ctx,x-16,y-8,32,3,'#0a0605');
+    const frac=clamp(e.poise/e.maxPoise,0,1);
+    px(ctx,x-15,y-7.5,30*frac,2,
+     e.poise<=1&&((G.time*10)|0)%2?'#ffffff':'#ffb040')}}
+  if(e.state==='windup')teleMarker(ex,ey-30,e._teleKind||'melee')});
+ for(const ai of G.afterimages||[]){ // teleport ghosts (audit9 #18)
+  ctx.save();ctx.globalAlpha=Math.max(0,0.4*(1-ai.t/0.45));
+  drawEnemySprite(ctx,'boss',ai.x-RCX,ai.y-RCY+58,ai.dir,G.time,false,
+   {id:ai.id,state:'active',st:0.1,phase:2,awake:true,atkName:'teleport'});
+  ctx.restore()}
+ if(G.boss&&G.boss.id==='abyss-sovereign'&&G.boss.awake&&G.boss.arena){
+  // arenaShift made visible (audit9 #38): dashed void walls.
+  ctx.save();ctx.strokeStyle='rgba(167,120,255,.75)';ctx.lineWidth=2;
+  ctx.setLineDash([7,6]);ctx.lineDashOffset=-G.time*30;
+  for(const bx of G.boss.arena){ctx.beginPath();
+   ctx.moveTo(bx-RCX,40-RCY);ctx.lineTo(bx-RCX,GY-RCY);ctx.stroke()}
+  ctx.setLineDash([]);ctx.restore();
+  if(G.boss.phase===3){const rx=G.boss.x-RCX,ry=GY-RCY;
+   glowDither(ctx,rx,ry-8,34,'150,100,255',0.4);
+   px(ctx,rx-2,ry-26,4,26,'#a678ff');px(ctx,rx-8,ry-16,16,3,'#c4a6ff')}}
  if(G.boss&&!G.boss.dead&&Math.abs(G.boss.x-RCX-W/2)<W/2+140){
+  if(G.boss.state==='windup')
+   teleMarker(ix(G.boss)-RCX,iy(G.boss)-RCY-34,G.boss._teleKind||'melee',true);
   ctx.fillStyle='rgba(10,10,18,.32)';ctx.beginPath();
   ctx.ellipse(ix(G.boss)-RCX,GY-RCY+4,26,5,0,0,7);ctx.fill();
   drawEnemySprite(ctx,'boss',ix(G.boss)-RCX,iy(G.boss)-RCY+58,G.boss.dir,G.time,
@@ -182,14 +225,40 @@ export function draw(){
    ctx.beginPath();ctx.arc(hx+P.dir*20,hy+22,19,
     P.dir>0?-.9:Math.PI-.9,P.dir>0?.9:Math.PI+.9);ctx.stroke()}}
  G.projectiles.forEach(p=>{const x=p.x-RCX,y=p.y-RCY;
+  // Per-kind silhouettes (audit9 #32), not one 8x8 square.
   const col=p.kind==='holy'?"255,233,168":p.kind==='flame'?"255,138,58"
    :p.friendly?"255,217,138":"196,128,255";
   glowDither(ctx,x,y,p.r>10?p.r+8:15,col,.5);
-  px(ctx,x-4,y-4,8,8,p.kind==='holy'?'#fff3cf':'#e6ccff');
-  px(ctx,x-2,y-2,4,4,'#ffffff')});
+  const dirS=Math.sign(p.vx)||1;
+  if(p.kind==='wave'||p.kind==='flame'){ // flame crest
+   for(let i=0;i<4;i++)px(ctx,x-8+i*5,y-6-Math.sin(G.time*16+i*1.7)*4-i,
+     5,12+i*2,i%2?'#ff8a3a':'#ffb066');
+   px(ctx,x-9,y+4,18,4,'#c8501e')}
+  else if(p.kind==='root'){ // vine with thorns
+   px(ctx,x-10,y-2,20,5,'#3d5a3a');
+   for(let i=0;i<4;i++)px(ctx,x-8+i*6,y-8,3,7,'#a8c686')}
+  else if(p.kind==='rift'){ // vertical void crack
+   px(ctx,x-2,y-16,4,32,'#a678ff');px(ctx,x-7,y-8,14,3,'#c4a6ff');
+   px(ctx,x-5,y+6,10,3,'#7a52c9');px(ctx,x-1,y-10,2,20,'#ffffff')}
+  else if(p.kind==='holy'){ // 4-point star
+   px(ctx,x-2,y-9,4,18,'#ffe9a8');px(ctx,x-9,y-2,18,4,'#ffe9a8');
+   px(ctx,x-2,y-2,4,4,'#ffffff')}
+  else if(p.kind==='abyss'){ // crystal shard
+   ctx.fillStyle='#a678ff';ctx.beginPath();
+   ctx.moveTo(x+dirS*10,y);ctx.lineTo(x-dirS*6,y-6);ctx.lineTo(x-dirS*3,y);
+   ctx.lineTo(x-dirS*6,y+6);ctx.closePath();ctx.fill();
+   px(ctx,x-1,y-2,3,3,'#e9dcff')}
+  else if(p.kind==='curse'){ // ringed orb
+   ctx.strokeStyle='#b060ff';ctx.lineWidth=2.4;ctx.beginPath();
+   ctx.arc(x,y,7,0,7);ctx.stroke();px(ctx,x-3,y-3,6,6,'#e6ccff')}
+  else{px(ctx,x-4,y-4,8,8,p.friendly?'#ffd98a':'#e6ccff');
+   px(ctx,x-2,y-2,4,4,'#ffffff')}});
  for(let i=0;i<POOL.length;i++){const p=POOL[i];if(!p.on)continue;
   ctx.globalAlpha=clamp(p.life/p.max,0,1);
-  px(ctx,p.x-RCX,p.y-RCY,p.sz,p.sz,p.col)}ctx.globalAlpha=1;
+  if(p.streak){ctx.strokeStyle=p.col;ctx.lineWidth=p.sz*0.8;
+   ctx.beginPath();ctx.moveTo(p.x-RCX-p.vx*0.035,p.y-RCY-p.vy*0.035);
+   ctx.lineTo(p.x-RCX,p.y-RCY);ctx.stroke()}
+  else px(ctx,p.x-RCX,p.y-RCY,p.sz,p.sz,p.col)}ctx.globalAlpha=1;
  {const scol=G.regionData?.palette?.particle||'rgba(248,250,252,.9)';
   for(let i=0;i<G.snow.length;i++){const s=G.snow[i];
    px(ctx,s.x,s.y,s.sz,s.sz,scol)}}
@@ -205,16 +274,6 @@ export function draw(){
   ctx.fillRect(x,0,10,H);ctx.fillRect(x-3,0,16,16);ctx.fillRect(x-3,H-18,16,18);
   ctx.fillStyle='rgba(238,244,252,.35)';ctx.fillRect(x-3,0,16,3);
   ctx.fillStyle='rgba(16,14,24,.30)'}
- if(G.S.qual)ctx.drawImage(vignette(),0,0);
- /* daily fog modifier visual (audit4 #4): sight really shrinks */
- if(G.dailyMods?.fog&&G.state==='play'){const fg=ctx.createRadialGradient(W/2,H/2,H*0.22,W/2,H/2,H*0.72);
-  fg.addColorStop(0,'rgba(180,190,205,0)');fg.addColorStop(1,'rgba(180,190,205,0.55)');
-  ctx.fillStyle=fg;ctx.fillRect(0,0,W,H)}
- /* low-hp heartbeat vignette */
- if(G.state==='play'&&P.hp<=25&&!P.dead){
-  ctx.fillStyle=`rgba(140,10,16,${0.10+0.08*Math.sin(G.time*5.2)})`;
-  ctx.fillRect(0,0,W,14);ctx.fillRect(0,H-14,W,14);
-  ctx.fillRect(0,0,14,H);ctx.fillRect(W-14,0,14,H)}
  if(G.debug){ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(8,8,250,102);
   ctx.fillStyle='#9fe8a8';ctx.font='11px monospace';ctx.textAlign='left';
   ctx.fillText(`region ${G.region} state ${G.state}`,14,24);
@@ -225,6 +284,23 @@ export function draw(){
    ctx.fillText(pf?`frame avg ${pf.avgMs}ms 1%low ${pf.low1Fps}fps spike ${pf.spikes}`:'frame -',14,88);}
   ctx.strokeStyle='rgba(255,80,80,.8)';ctx.strokeRect(P.x-RCX-9,P.y-RCY,18,42)}
  ctx.restore();
+ // Screen-space effects OUTSIDE the shake transform (audit9 #35).
+ if(G.S.qual&&!G.S.reduced)ctx.drawImage(vignette(),0,0); // #113
+ if(G.dailyMods?.fog&&G.state==='play'){
+  const fg=ctx.createRadialGradient(W/2,H/2,H*0.22,W/2,H/2,H*0.72);
+  fg.addColorStop(0,'rgba(180,190,205,0)');
+  fg.addColorStop(1,'rgba(180,190,205,0.55)');
+  ctx.fillStyle=fg;ctx.fillRect(0,0,W,H)}
+ if(G.state==='play'&&P.hp<=25&&!P.dead){
+  ctx.fillStyle=`rgba(140,10,16,${G.S.reduced?0.12:0.10+0.08*Math.sin(G.time*5.2)})`;
+  ctx.fillRect(0,0,W,14);ctx.fillRect(0,H-14,W,14);
+  ctx.fillRect(0,0,14,H);ctx.fillRect(W-14,0,14,H)}
+ if(P._goldFlash>0){ctx.fillStyle=
+  `rgba(255,220,130,${(P._goldFlash/0.25*(G.S.reduced?0.06:0.22)).toFixed(3)})`;
+  ctx.fillRect(0,0,W,H)}
+ if(P._pitFlash>0){ctx.fillStyle=
+  `rgba(190,220,255,${(P._pitFlash/0.15*(G.S.reduced?0.08:0.3)).toFixed(3)})`;
+  ctx.fillRect(0,0,W,H)}
  drawOverlays()}
 
 /* ================= v7.1 gothic presentation =================

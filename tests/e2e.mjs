@@ -153,11 +153,11 @@ async function clickEl(selector) {
 }
 async function shot(name) {
   try {
-    const dir = path.join(root, 'shots', 'v82');
+    const dir = path.join(root, 'shots', 'v83');
     await mkdir(dir, { recursive: true });
     const r = await cdp('Page.captureScreenshot', { format: 'png' });
     await writeFile(path.join(dir, name), Buffer.from(r.data, 'base64'));
-    console.log('shot', 'shots/v82/' + name);
+    console.log('shot', 'shots/v83/' + name);
   } catch (e) { console.log('shot failed', name, e.message); }
 }
 // Real-keyboard drive to the right: hold ArrowRight, jump when stuck,
@@ -231,8 +231,17 @@ try {
     await evaluate(`WD.state === 'menu' &&
       !document.getElementById('menu').classList.contains('hidden')`));
 
-  // --- new game with a real mouse click (also the audio gesture)
+  // --- keyboard nav: arrows move the focus ring in the menu (#89)
+  await tap('ArrowDown', 'ArrowDown', 40);
+  ok('e2e menu nav: arrow key moves focus ring',
+    await evaluate(`!!document.querySelector('#menu .navFocus')`));
+  // --- new game: confirm card (difficulty + overwrite guard, #92)
   await clickEl('#newBtn');
+  await sleep(250);
+  ok('e2e new game: confirm card with difficulty select',
+    await evaluate(`!!document.getElementById('newGameCard') &&
+      document.querySelectorAll('[data-diff]').length === 4`));
+  await clickEl('#ngConfirm');
   await waitFor(() => evaluate(
     `WD.state === 'play' || WD.state === 'story'`), 'new game starts');
   if (await evaluate(`WD.state === 'story'`))
@@ -507,6 +516,40 @@ try {
     /Combo|کمبو/.test(sockPrev) && /\d+ → \d+/.test(sockPrev),
     sockPrev.slice(0, 160));
   await shot('shrine-socket-preview.png');
+
+  // --- gem touch preview: tap previews, second tap confirms (#89)
+  const touchPrev = await evaluate(`(() => {
+    const b = document.querySelector('[data-sockprev]');
+    if (!b) return null;
+    const opts = { bubbles: true, pointerType: 'touch', pointerId: 7 };
+    b.dispatchEvent(new PointerEvent('pointerdown', opts));
+    b.click();
+    const afterFirst = document.querySelector('.wd-sockPrev')?.textContent || '';
+    return { afterFirst, armed: b.dataset.armed === '1' };
+  })()`);
+  ok('e2e shrine: touch tap previews gem without socketing',
+    !!touchPrev && /Combo|کمبو/.test(touchPrev.afterFirst) &&
+    touchPrev.armed, JSON.stringify(touchPrev));
+
+  // --- portrait gate + touch emulation (audit9 #110): coarse pointer
+  // in portrait must freeze behind the rotate page; landscape resumes.
+  await cdp('Emulation.setTouchEmulationEnabled',
+    { enabled: true, maxTouchPoints: 5 });
+  await cdp('Emulation.setDeviceMetricsOverride',
+    { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await sleep(700);
+  ok('e2e portrait gate: rotate page up on coarse portrait',
+    await evaluate(`document.getElementById('rotate')
+      .classList.contains('on')`));
+  await shot('portrait-gate.png');
+  await cdp('Emulation.setDeviceMetricsOverride',
+    { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
+  await sleep(700);
+  ok('e2e portrait gate: landscape releases the gate',
+    await evaluate(`!document.getElementById('rotate')
+      .classList.contains('on')`));
+  await cdp('Emulation.clearDeviceMetricsOverride');
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
 
   ok('e2e: no page errors', pageErrors.length === 0,
     pageErrors.slice(0, 3).join(' | '));

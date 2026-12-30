@@ -9,14 +9,16 @@ import { WORLD, GY, shrines, reset, loadRegion } from './world/level.js';
 import { hurtPlayer, applyStats } from './entities/player.js';
 import { initMenu, show, startGame, pauseGame, resumeGame, openPanel,
   talkNpc, showLoading, hideLoading, setLoadProgress, storyCard, showEnding,
-  showBossBar, cycleWeapon, openShrine, openShop, syncLangBits } from './ui/menu.js';
-import { defaultProgress } from './systems/save.js';
+  showBossBar, cycleWeapon, openShrine, openShop, syncLangBits,
+  openDecision } from './ui/menu.js';
+import { defaultProgress, flushSave } from './systems/save.js';
+import { toast } from './ui/hud.js';
 import { STEP, stepSim, startLoop } from './engine/loop.js';
 import { draw } from './render.js';
 
 G.ui = { show, pause: pauseGame, resume: resumeGame, openPanel, talkNpc,
   showLoading, hideLoading, storyCard, showEnding, showBossBar, cycleWeapon,
-  openShrine, openShop };
+  openShrine, openShop, openDecision, toast };
 G.progress = defaultProgress();
 // Background pause (audit4 a11y): tab hidden / page frozen mid-play pauses
 // instead of simulating on return. input.js also releases held inputs on
@@ -24,7 +26,9 @@ G.progress = defaultProgress();
 const pauseIfPlaying = () => { if (G.state === 'play') pauseGame(); };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pauseIfPlaying(); });
-addEventListener('pagehide', pauseIfPlaying);
+addEventListener('pagehide', () => { pauseIfPlaying(); flushSave(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushSave(); });
 initViewport(); initInput(); initMenu(); applyLang(); reset(true);
 fit(); checkRotate(); showLoading('frostfall', 0); // audit4 #15: 0 real stages done
 /* QA deep links (localhost or add &debug=1): ?demo=1&region=cathedral&x=300&mor=-60&souls=100&boss=1&touch=1&menu=1&settings=1&panel=map */

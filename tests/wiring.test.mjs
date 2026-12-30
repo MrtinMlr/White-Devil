@@ -42,7 +42,7 @@ const EXPECTED = {
     ability: 'shadow-dash', soulItem: 'nameless_saint_soul',
     miniboss: 'cathedral-choir-captain', mbX: 4300, mbHp: 420 },
   crimson: { main: null,
-    miniboss: 'crimson-mothers-thorn', mbX: 4020, mbHp: 380 },
+    miniboss: 'crimson-mothers-thorn', mbX: 4020, mbHp: 440 },
   ashen: { main: 'ashen-warden', x: 5160, arena: [5000, 5320],
     hp: 680, poise: 16, souls: 1800, name: 'ASHEN WARDEN',
     ability: null, soulItem: 'ashen_warden_soul',
@@ -278,9 +278,9 @@ t('gamepad: portrait gate blocks everything, held button cannot leak', () => {
   press(PAD_BTN.pause, { state: 'pause', portraitBlocked: false });
   assert.equal(calls.resume, 1, 'fresh press after release works');
   assert.deepEqual(input.padGate('portrait', false),
-    { blocked: true, pause: null, map: false, gameplay: false });
+    { blocked: true, pause: null, map: false, gameplay: false, menu: false });
   assert.deepEqual(input.padGate('play', true),
-    { blocked: true, pause: null, map: false, gameplay: false });
+    { blocked: true, pause: null, map: false, gameplay: false, menu: false });
 });
 
 // ------------------------------------------------------------- save wiring
@@ -396,17 +396,17 @@ t('grantItem: pickup/loot/secret paths respect stack (owned helpers)', () => {
 
 t('craft: full/partial stack refuses without consuming (both crafters)', () => {
   // progression craftItem
-  const pr = { items: { grave_ash: 3, soul_shard: 99 }, souls: 500 };
+  const pr = { items: { grave_ash: 6, soul_shard: 99 }, souls: 500 };
   const r = prog.craftItem(pr, 'soul_shard');
   assert.equal(r.ok, false); assert.equal(r.reason, 'stack-full');
-  assert.deepEqual(pr.items, { grave_ash: 3, soul_shard: 99 },
+  assert.deepEqual(pr.items, { grave_ash: 6, soul_shard: 99 },
     'materials untouched');
   assert.equal(pr.souls, 500, 'souls untouched');
-  const pr2 = { items: { ember_heart: 1, grave_ash: 1, firebomb: 10 },
+  const pr2 = { items: { ember_heart: 1, grave_ash: 2, firebomb: 10 },
     souls: 500 };
   assert.equal(prog.craftItem(pr2, 'firebomb').reason, 'stack-full');
   assert.equal(pr2.items.ember_heart, 1); assert.equal(pr2.souls, 500);
-  const pr3 = { items: { grave_ash: 3, soul_shard: 98 }, souls: 0 };
+  const pr3 = { items: { grave_ash: 6, soul_shard: 98 }, souls: 0 };
   assert.equal(prog.craftItem(pr3, 'soul_shard').ok, true);
   assert.equal(pr3.items.soul_shard, 99); assert.equal(pr3.items.grave_ash, 0);
   // extras craft (outCount 2/5): partial room also refuses, nothing eaten

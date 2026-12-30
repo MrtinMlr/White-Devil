@@ -3,16 +3,19 @@ import { $,clamp,approach,rnd,Bus } from '../core/utils.js';
 import { I18N } from '../core/i18n.js';
 import { sfx,setMusicIntensity } from '../audio.js';
 import { WORLD,GY,T,shrines,plats,movers } from '../world/level.js';
-import { actHeld,moveAxis,downHeld } from '../input.js';
-import { collide } from '../engine/physics.js';
-import { burst,addShake } from '../systems/particles.js';
+import { actHeld,moveAxis,downHeld,downStrong } from '../input.js';
+import { collide,segmentBlocked } from '../engine/physics.js';
+import { burst,addShake,haptic } from '../systems/particles.js';
 import { toast } from '../ui/hud.js';
 import { saveProgress,clearSave } from '../systems/save.js';
 import { shiftMorality,endingKey,MORALITY,moralityForm,recordDecision } from '../systems/morality.js';
 import { WEAPONS,computeStats,STATUS_DEFS,ENEMY_LOOT,ITEMS,damageAfterResistance,
- weaponStateOf,startShadowDash,tickShadowDash,makeProjectile,grantItem } from '../systems/progression.js';
+ weaponStateOf,startDash,tickShadowDash,makeProjectile,grantItem,
+ cancelReady,nextComboIndex,hitstopForPoise,shakeForPoise,POGO_VY,
+ statusComboFor,applyStaggerResistance } from '../systems/progression.js';
 import { WEAPON_SKILLS,weaponSkillUse,masteryLevel,socketEffects,setEffects,
- masteryEffects,stanceEffects,rollDrops,dailyModifierEffects } from '../systems/extras.js';
+ masteryEffects,stanceEffects,rollDrops,dailyModifierEffects,
+ deflectGrade } from '../systems/extras.js';
 import { resolveBossDamage,finisherAvailable,executeFinisher } from './boss.js';
 import { BOSS_SOUL_ITEM,BOSS_ABILITY } from '../systems/registry.js';
 import { discoverCodexFor } from '../systems/narrative.js';
@@ -43,17 +46,38 @@ function groundSurface(){const feet=P.y+42;
 // Linear approach() felt stiff (instant start/stop); this curves both ends.
 const damp=(v,target,rate,dt)=>v+(target-v)*(1-Math.exp(-rate*dt));
 // Derived stats from weapon/relics/skills/attrs/morality (v6 progression).
+export function invalidateStats(){G._stats=null}
 export function stats(){const pr=G.progress||{};
+ // Cache (audit9 #36): key covers every input computeStats reads;
+ // mastery contributes its LEVEL (xp ticks do not change effects).
+ {const ex0=pr.extras||{};
+  const key=[pr.weapon,pr.relics?.join(','),pr.skills?.join(','),
+   JSON.stringify(pr.attrs||{}),pr.flaskUpgrades,pr.relicSlotBonus,
+   pr.ngPlus,P.mor,ex0.stance,JSON.stringify(ex0.sockets||{}),
+   masteryLevel(ex0.mastery?.[pr.weapon||'longsword']?.xp||0),
+   weaponStateOf(pr,pr.weapon||'longsword').level,
+   weaponStateOf(pr,pr.weapon||'longsword').infusion].join('|');
+  if(G._stats&&G._stats.key===key)return G._stats.val;
+  const val=computeStatsLive(pr);
+  G._stats={key,val};return val}}
+function computeStatsLive(pr){
+ // v8.3: dex/faith/abyss are real attributes now (legacy arc -> faith).
  const attrs={vit:10+(pr.attrs?.vit||0),end:10+(pr.attrs?.end||0),
-  str:10+(pr.attrs?.str||0),arc:10+(pr.attrs?.arc||0)};
+  str:10+(pr.attrs?.str||0),dex:10+(pr.attrs?.dex||0),
+  fai:10+(pr.attrs?.fai??pr.attrs?.arc??0),aby:10+(pr.attrs?.aby||0)};
  const ws=weaponStateOf(pr,pr.weapon||'longsword');
  const ex=pr.extras||{};
- return computeStats({},pr.weapon||'longsword',pr.relics||[],pr.skills||[],attrs,P.mor,
+ // Base carries flask upgrades + relic-slot bonuses so computeStats
+ // derives totals that applyStats can never wipe (audit9 #43).
+ const base={flaskCount:3+(pr.flaskUpgrades||0),
+  relicSlots:4+(pr.relicSlotBonus||0)+
+    ((pr.ngPlus||0)>=1?1:0)};
+ return computeStats(base,pr.weapon||'longsword',pr.relics||[],pr.skills||[],attrs,P.mor,
   {upgradeLevel:ws.level,infusion:ws.infusion,effectMaps:[
    socketEffects(ex.sockets||{},pr.weapon||'longsword'),
    setEffects(pr.relics||[]),
    masteryEffects(pr.weapon||'longsword',
-     masteryLevel(ex.mastery?.[pr.weapon||'longsword']||0)),
+     masteryLevel(ex.mastery?.[pr.weapon||'longsword']?.xp||0)),
    stanceEffects(ex.stance||'balanced',P.mor)]})}
 // Daily challenge modifiers (extras.challengeMods.mods) — ALL wired
 // (audit4 #4): souls/damage/playerDamageTaken (glass_skin, fog, rich),
@@ -70,7 +94,16 @@ export function publishDailyState(){const fx=dailyEffects();
   [...(G.progress?.extras?.challengeMods?.mods||[])]};return G.dailyMods}
 export function applyStats(){const st=stats();const hpRatio=P.hp/P.maxhp;
  P.maxhp=st.maxHp;P.hp=Math.max(1,Math.round(P.maxhp*hpRatio));
- P.maxSt=st.maxStamina;P.maxFlasks=st.flaskCount;return st}
+ P.maxSt=st.maxStamina;P.maxFlasks=Math.min(8,st.flaskCount);
+ P.flasks=Math.min(P.flasks,P.maxFlasks);return st}
+// Stamina-denied feedback (audit9 #9): no input dies silently — dull
+// clang + stamina-bar flash every attempt (throttled), toast 1/5s.
+export function denyStamina(){const now=G.time;
+ if(now-(P._denySfxT||-9)>0.35){P._denySfxT=now;sfx.clang();
+  P._stFlash=0.3;burst(P.x,P.y+30,5,'#c96a6a',60,0.3,60,2)}
+ if(now-(P._denyToastT||-9)>5){P._denyToastT=now;
+  toast(G.lang==='fa'?'استقامت نداری!':'No stamina!')}
+ return false}
 // ---- v7.1 combat slice: stance, weapon skill (focus), deflect ----
 // Stance (longsword only, T / touch): balanced = baseline; aggressive
 // +25% damage for +40% recovery. Persisted defensively in extras.stance
@@ -123,7 +156,7 @@ export function tryWeaponSkill(){P.skillBuf=0;
    ?`${sk.name.fa} — ${r.cooldownLeft.toFixed(1)} ثانیه دیگر`
    :`${sk.name.en} — ready in ${r.cooldownLeft.toFixed(1)}s`);
   sfx.clang();return false}
- ex.focus=r.focusLeft;P.skillCD=r.cooldown;P.skillBuf=0;P.atkT=undefined;
+ ex.focus=r.focusLeft;P.skillCD=r.cooldown;P.skillBuf=0;P.atkT=undefined;P._atkDef=null;
  P.comboT=0;G.combatT=Math.max(G.combatT,3);
  const heavy=stats().attacks.heavy.damage*stanceMul().dmgMul;
  const total=heavy*r.damageMul,range=sk.range||110;
@@ -191,11 +224,29 @@ export function deflectProjectiles(){if(P.dead||!P.block)return 0;
   n++;sfx.parry();G.hitstop=Math.max(G.hitstop,0.09);addShake(0.45);
   burst(p.x,p.y,18,'#ffe9a8',210,0.5,30,2);
   G.floaters.push({x:P.x,y:P.y-18,txt:G.lang==='fa'?'دفع!':'DEFLECT!',
-   t:0,col:'#ffe9a8'});P.counterT=Math.max(P.counterT,1.2);combatParry();
+   t:0,col:'#ffe9a8'});
+  {const g=deflectGrade(P.blockT,stats().parryWindow);
+   P.counterT=Math.max(P.counterT,g.riposteWindow);
+   P._riposteGrade=g.grade;
+   if(g.grade==='perfect'){P._goldFlash=0.25;
+    G.hitstop=Math.max(G.hitstop,0.14)}}combatParry();
   toast(G.lang==='fa'?'پرتابه دفع شد!':'Projectile deflected!')}
  return n}
 export function applyStatus(e,kind,amount){if(!amount||e.dead)return;
  e.status=e.status||{};const def=STATUS_DEFS[kind];if(!def)return;
+ // Status combos (audit9 #37): frost+fire shatters, burn+bleed flares.
+ {const active=Object.keys(e.status).filter(k=>e.status[k]?.active>0);
+  const combo=statusComboFor(active,kind);
+  if(combo==='shatter'&&!e._shatterCD){e._shatterCD=1.2;
+   const dmg=Math.round((e.maxhp||100)*0.08);e.hp-=dmg;
+   if(e.status.frost)e.status.frost.active=0;
+   G.floaters.push({x:e.x,y:e.y-24,txt:(G.lang==='fa'?'خُرد شد! ':'SHATTER! ')+dmg,t:0,col:'#9fd4ff'});
+   burst(e.x,e.y+20,22,'#9fd4ff',210,0.6,-20,2,{dir:-Math.PI/2,spread:2.4,streak:true});
+   G.hitstop=Math.max(G.hitstop,0.07);addShake(0.35)}
+  else if(combo==='hemorrhage'&&e.status.burn?.active>0){
+   e.status.burn.active*=1.5; // burn+bleed: +50% burn duration
+   G.floaters.push({x:e.x,y:e.y-24,txt:G.lang==='fa'?'شعلهٔ خون!':'BLOODFLAME!',t:0,col:'#ff8a3a'});
+   burst(e.x,e.y+20,16,'#ff8a3a',180,0.55,-30,2,{dir:-Math.PI/2,spread:1.8,streak:true})}}
  const cur=e.status[kind]||{build:0,active:0,delay:0};
  cur.build+=amount;cur.delay=def.decayDelay;
  if(cur.build>=def.threshold){cur.build=0;cur.active=def.duration;
@@ -218,27 +269,54 @@ export function hurtPlayer(dmg,fall,fromX,opts={}){if(P.dead)return;
   scalingFor(G.S,G.progress).playerDamageTakenMul*dailyMul('playerDamageTakenMul')*
   (fall?1:dailyMul('enemyDamageMul')))); // blood_moon: enemies hit harder
  if(opts.status)applyStatus(P,opts.status,(opts.buildup||40)*(1-st.statusResist));
- if(P.ifr>0){if(!fall&&P.rollT!==undefined&&!P._pd){P._pd=true;
+ if(P.ifr>0&&!opts.pierceIfr){
+  if(!fall&&(P.rollT!==undefined||P.dashT!==undefined)&&!P._pd){P._pd=true;
    G.hitstop=Math.max(G.hitstop,0.16);P.st=clamp(P.st+18,0,100);
-   P.counterT=Math.max(P.counterT,0.9);toast(I18N[G.lang].perfectDodge);
+   P.counterT=Math.max(P.counterT,0.9);P._riposteGrade='good';
+   toast(I18N[G.lang].perfectDodge);haptic(18);
    burst(P.x,P.y+24,14,'#cfe4ff',150,0.5,20,2)}return}
  const facingHit=fromX==null||Math.sign(fromX-P.x)===P.dir||Math.sign(fromX-P.x)===0;
- if(P.block>0&&!fall&&facingHit&&!opts.unblockable){const parry=P.blockT<st.parryWindow;
-   if(parry){sfx.parry();toast(I18N[G.lang].parry);G.hitstop=0.09;addShake(0.5);
-     burst(P.x+P.dir*20,P.y+20,16,'#ffe9a8',180,0.5,60,2);
-     P.st=clamp(P.st+22,0,100);P.counterT=1.4;Bus.emit('parry');combatParry();return}
-   if(opts.guardBreak){P.posture-=45;if(P.posture<=0){P.posture=100;P.block=0;toast(I18N[G.lang].stagger||'Guard break!')}}
-   dmg=Math.ceil(dmg*.22);P.st=clamp(P.st-16,0,100);P.posture=clamp(P.posture-18,0,100);
-   sfx.clang();burst(P.x+P.dir*18,P.y+20,8,'#cfd6ff',130,0.4,90,2);
-   if(fromX!=null)P.vx=(P.x<fromX?-1:1)*140}
- P.hp-=dmg;P.posture=clamp(P.posture-26,0,100);P.hurt=0.25;P.ifr=0.8;P.healT=0;sfx.hurt();G.hitstop=Math.max(G.hitstop,0.07);
+ if(P.block>0&&!fall&&facingHit&&!opts.unblockable){
+   P.healT=0; // a blocked hit still interrupts the flask (audit9 #30)
+   const parry=P.blockT<st.parryWindow;
+   if(parry){ // graded parry (audit9 #11): deflectGrade wired live
+     const g=deflectGrade(P.blockT,st.parryWindow);
+     sfx.parry();haptic(g.grade==='perfect'?[24,30,24]:20);
+     toast(I18N[G.lang].parry+(g.grade==='perfect'
+       ?(G.lang==='fa'?' ✦ بی‌نقص!':' ✦ PERFECT!'):''));
+     G.hitstop=Math.max(G.hitstop,g.grade==='perfect'?0.14:0.09);
+     addShake(g.grade==='perfect'?0.55:0.45);
+     if(g.grade==='perfect')P._goldFlash=0.25;
+     burst(P.x+P.dir*20,P.y+20,g.grade==='perfect'?26:16,'#ffe9a8',210,0.55,40,2,
+      {dir:P.dir>0?-0.5:Math.PI+0.5,spread:1.6,streak:true});
+     G.floaters.push({x:P.x,y:P.y-20,
+      txt:g.grade.toUpperCase()+'!',t:0,
+      col:g.grade==='perfect'?'#ffe9a8':'#cfd6ff'});
+     P.st=clamp(P.st+22,0,100);P.counterT=g.riposteWindow;
+     P._riposteGrade=g.grade;Bus.emit('parry');combatParry();return}
+   // Block is not free (audit9 #30): 35% chip, posture drains, and a
+   // broken guard staggers the hero for 0.8s.
+   dmg=Math.ceil(dmg*.35);P.st=clamp(P.st-16,0,100);
+   P.posture=clamp(P.posture-(opts.guardBreak?45:20),0,100);
+   sfx.clang();haptic(12);
+   burst(P.x+P.dir*18,P.y+20,8,'#cfd6ff',130,0.4,90,2,
+    {dir:P.dir>0?0:Math.PI,spread:1.2,streak:true});
+   if(fromX!=null)P.vx=(P.x<fromX?-1:1)*140;
+   if(P.posture<=0){P.posture=55;P.block=0;P._staggerT=0.8;
+     P.atkT=undefined;P._atkDef=null;
+     toast(G.lang==='fa'?'گاردت شکست!':'GUARD BROKEN!');
+     G.floaters.push({x:P.x,y:P.y-24,txt:'GUARD BREAK!',t:0,col:'#ff8090'});
+     addShake(0.6);G.hitstop=Math.max(G.hitstop,0.1)}}
+ P.hp-=dmg;P.posture=clamp(P.posture-26,0,100);P.hurt=0.25;
+ P.ifr=opts.fromBoss?0.8:0.55;P.healT=0;sfx.hurt();haptic(35);
+ G.hitstop=Math.max(G.hitstop,0.07);
  combatHurt(dmg); // event-fed challenge damage (audit4 #10)
  burst(P.x,P.y+22,14,'#c81e1e',160,0.65);burst(P.x,P.y+22,6,'#7d0f14',110,0.8);
  addShake(0.55);
  if(fromX!=null)P.vx=(P.x<fromX?-1:1)*165;
- if(P.hp<=0){P.hp=0;P.dead=1;P.deadT=0;G.deaths=(G.deaths||0)+1;sfx.die();audioEvent('player.died');setMusicIntensity(0);
+ if(P.hp<=0){P.hp=0;P.dead=1;P.deadT=0;G.deaths=(G.deaths||0)+1;sfx.die();haptic([60,40,90]);audioEvent('player.died');setMusicIntensity(0);
   recordPlayerDeath(G.boss&&G.boss.awake&&!G.boss.dead?'boss':fall?'fall':'enemy',
-   G.boss&&G.boss.awake&&!G.boss.dead?G.boss.id:null);saveProgress();
+   G.boss&&G.boss.awake&&!G.boss.dead?G.boss.id:null);saveProgress({immediate:true});
   setTimeout(()=>{if(G.state==='play'){G.state='over';G.ui.show('over')}},1250)}}
 export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();const st=stats();
  if(e.type==='dummy'){ // training arena: real damage numbers + combo/stagger stats
@@ -251,12 +329,14 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
   tr.hits++; tr.total+=d; tr.last=d; tr.max=Math.max(tr.max,d);
   tr.poise-=poiseDmg||1;
   if(tr.poise<=0){tr.poise=5;tr.staggers++;e.state='stagger';e.st=0;
-    toast(I18N[G.lang].stagger);sfx.parry();G.hitstop=Math.max(G.hitstop,0.1);
+    sfx.parry();G.hitstop=Math.max(G.hitstop,0.1);
     burst(e.x,e.y+10,18,'#ffe9a8',160,0.7,-40,2)}
   e.hurt=0.22; sfx.hit(); G.combatT=4;
-  G.hitstop=Math.max(G.hitstop,P.combo===2?0.08:0.045); addShake(P.combo===2?0.34:0.22);
-  burst(e.x,e.y+22,10,'#e2c98a',150,0.55);
-  G.floaters.push({x:e.x,y:e.y-8,txt:(isCrit?'✦':'')+d,t:0,col:isCrit?'#ffe9a8':'#f2d38a'});
+  G.hitstop=Math.max(G.hitstop,hitstopForPoise(poiseDmg));
+  addShake(shakeForPoise(poiseDmg));
+  burst(e.x,e.y+22,10,'#e2c98a',150,0.55,120,2,
+   {dir:P.dir>0?-0.4:Math.PI+0.4,spread:1.3,streak:true});
+  if(G.S.dmgNumbers!==false)G.floaters.push({x:e.x,y:e.y-8,txt:(isCrit?'✦':'')+d,t:0,col:isCrit?'#ffe9a8':'#f2d38a'});
   return}
  if(e.type==='shieldbearer'&&e.state!=='stagger'){ // v7.1 tower-shield guard
   const frontal=(P.x-e.x)*e.dir>=-6;
@@ -279,9 +359,10 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
    G.floaters.push({x:e.x,y:e.y-28,txt:G.lang==='fa'?'شکست گارد!':'GUARD BREAK!',
     t:0,col:'#ffe9a8'});sfx.parry();G.hitstop=Math.max(G.hitstop,0.13);
    addShake(0.5);burst(e.x,e.y+16,26,'#ffe9a8',220,0.8,-40,3)}}
- dmg=damageAfterResistance(dmg*dailyMul('damageMul'),'physical',e.type);
+ if(atk?.environmental)dmg=e.hp; // pit kill: exact, no giant floater
+ else dmg=damageAfterResistance(dmg*dailyMul('damageMul'),'physical',e.type);
  if(atk&&atk.elementalDamage)dmg+=damageAfterResistance(atk.elementalDamage,atk.elementalType,e.type);
- let crit=false;if(rnd()<st.critChance){crit=true;dmg=Math.round(dmg*st.critMul)}
+ let crit=false;if(!atk?.environmental&&rnd()<st.critChance){crit=true;dmg=Math.round(dmg*st.critMul)}
  dmg=Math.round(dmg);
  if(e.type==='boss'){ // audit4 #11: real impact coords — projectile stamp
   // (progression.resolveProjectileHit) or melee/skill atk.hitX/hitY;
@@ -294,35 +375,57 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
   if(r.armorBroken)toast(G.lang==='fa'?'زره شکست! E — ضربهٔ نهایی':'Armor broken! E — finisher')}
  combatHit(e.type,P.atkKind||'hit');
  if(atk&&atk.statusBuildup)for(const[k,v]of Object.entries(atk.statusBuildup))applyStatus(e,k,v);
- if(P.counterT>0){dmg=Math.round(dmg*st.counterMul*dailyMul('counterMul'));P.counterT=0;
+ if(atk?.riposte&&P.counterT>0){ // riposte (audit9 #11): x2.2, one hit
+  dmg=Math.round(dmg*2.2);P.counterT=0;
+  G.hitstop=Math.max(G.hitstop,0.12);addShake(0.5);haptic(22);
+  G.floaters.push({x:e.x,y:e.y-26,
+   txt:(G.lang==='fa'?'ضربهٔ پاسخ!':'RIPOSTE!'),t:0,col:'#ffe9a8'})}
+ else if(P.counterT>0){dmg=Math.round(dmg*st.counterMul*dailyMul('counterMul'));P.counterT=0;
   G.floaters.push({x:e.x,y:e.y-26,txt:I18N[G.lang].counter,t:0,col:'#ffe9a8'})}
- e.hp-=dmg;e.hurt=0.18;
+ e.hp-=dmg;e.hurt=0.18;e._poiseIdle=0;
  if(e.state!=='stagger'&&e.hp>0){e.poise=(e.poise??3)-poiseDmg;
   if(e.poise<=0){e.state='stagger';e.st=0;e.hitDone=false;
-   toast(I18N[G.lang].stagger);sfx.parry();G.hitstop=Math.max(G.hitstop,0.1);
+   applyStaggerResistance(e); // +1 maxPoise per stagger (cap +3)
+   sfx.parry();G.hitstop=Math.max(G.hitstop,0.1);
+   G.floaters.push({x:e.x,y:e.y-22,txt:I18N[G.lang].stagger,t:0,col:'#ffe9a8'});
    burst(e.x,e.y+6,18,'#ffe9a8',160,0.7,-40,2)}}sfx.hit();G.combatT=4;
- G.hitstop=Math.max(G.hitstop,P.combo===2?0.08:0.045);addShake(P.combo===2?0.34:0.22);
- burst(e.x,e.y+20,12,'#a02030',170,0.6);burst(e.x,e.y+20,5,'#e8ddc8',120,0.45);
- G.floaters.push({x:e.x,y:e.y-8,txt:(crit?'✦':'')+dmg,t:0,col:crit?'#ffe9a8':'#f2d38a'});
- if(e.type!=='boss'&&e.type!=='brute'&&e.type!=='shieldbearer')e.vx+=P.dir*95;
- if(e.type==='boss'&&e.hp<e.maxhp*0.35&&!e.roared){e.roared=true;e.phase=3;
-   sfx.boss(e.id);G.hitstop=0.09;addShake(0.6);setMusicIntensity(2);
-   burst(e.x,e.y+26,40,'#ff5a8a',220,0.9,60,3)}
- if(e.hp<=0&&!e.dead){e.dead=true;sfx.kill();G.hitstop=Math.max(G.hitstop,0.085);addShake(0.45);
+ G.hitstop=Math.max(G.hitstop,hitstopForPoise(atk?.poise??poiseDmg));
+ addShake(shakeForPoise(atk?.poise??poiseDmg));
+ {const hx=atk?.hitX??e.x,hy=atk?.hitY??(e.y+20); // hit point, not centre
+  burst(hx,hy,12,'#a02030',190,0.55,160,2,
+   {dir:P.dir>0?-0.35:Math.PI+0.35,spread:1.25,streak:true});
+  burst(hx,hy,5,'#ffffff',120,0.28,0,2)} // 2-frame white gouge
+ if(G.S.dmgNumbers!==false)G.floaters.push({x:e.x,y:e.y-8,txt:(crit?'✦':'')+dmg,t:0,col:crit?'#ffe9a8':'#f2d38a'});
+ if(e.type!=='boss'&&e.hp>0){ // knockback by weight (audit9 #22)
+  const heavyHit=P.atkKind==='heavy'||P.atkKind==='plunge'||atk?.weaponSkill;
+  const kb=(heavyHit?300:(atk?.poise??poiseDmg)>=2?185:95)*
+   (e.type==='brute'||e.type==='shieldbearer'?0.35:1);
+  e.vx=P.dir*kb;if(heavyHit&&e.type!=='brute'&&e.type!=='shieldbearer'){
+   e.vy=Math.min(e.vy||0,-130);e._kbT=0.32}}
+ // Phase transitions live ONLY in boss.js updateBoss (audit9 #30).
+ if(e.hp<=0&&!e.dead){e.dead=true;sfx.kill();
+  G.hitstop=Math.max(G.hitstop,0.10);addShake(0.45);haptic(16);
   burst(e.x,e.y+22,38,e.type==='boss'?'#e8c9ff':'#7d1f1f',215,1.05);
   burst(e.x,e.y+22,18,'#f2d38a',145,1.3,-60,2);
-  const gain=Math.round((e.souls||60)*st.soulsGainMul*dailyMul('soulsMul'));
+  // Kill beat (audit9 #23): soul motes home to the hero; clearing the
+  // last nearby enemy earns a brief slow-mo (cooldown-gated).
+  burst(e.x,e.y+20,8,'#f2d38a',150,0.85,-30,3,{home:true});
+  if(e.type!=='boss'&&!(G.boss?.awake&&!G.boss.dead)&&
+     !G.enemies.some(o=>o!==e&&!o.dead&&o.type!=='dummy'&&
+       Math.abs(o.x-P.x)<520)&&G.time-(G._slowmoCD||-9)>4){
+   G._slowmoCD=G.time;G.slowmo=0.25}
+  // v8.3 (audit9 #53): soul variance ±20%, rare x5 bloom.
+  const bloom=e.type!=='boss'&&rnd()<0.02;
+  const gain=Math.round((e.souls||60)*st.soulsGainMul*dailyMul('soulsMul')*
+   (0.8+rnd()*0.4)*(bloom?5:1));
+  if(bloom)toast(G.lang==='fa'?'شکوفهٔ روح! ×۵':'SOUL BLOOM! x5');
   P.souls+=gain;sfx.soul();audioEvent('soul.gained');
   if(form==='angel'){const heal=Math.max(2,Math.round(e.maxhp*0.08));
     P.hp=clamp(P.hp+heal,0,P.maxhp);
     G.floaters.push({x:P.x,y:P.y-16,txt:'+'+heal,t:0,col:'#ffe9a8'})}
-  // loot table drops into inventory
-  const loot=ENEMY_LOOT[e.type];const pr=G.progress;
-  if(loot&&pr)for(const d of loot.drops)if(rnd()<d.chance){
-    const n=d.min+Math.floor(rnd()*(d.max-d.min+1));
-    {const g=grantItem(pr,d.item,n,{overflowSouls:true});P.souls+=g.soulsDelta}
-    questEvent({type:'collect',item:d.item,count:n});
-    if(ITEMS[d.item])toast(ITEMS[d.item].name[G.lang]+' ×'+n)}
+  // Loot: ONE roll path (v8.3 — the old code rolled ENEMY_LOOT and
+  // then rollDrops, which includes the same table: double loot).
+  const pr=G.progress;
   if(pr&&e.type!=='boss')for(const d of rollDrops(e.type,G.region).items)
     {const g=grantItem(pr,d.item,d.count,{overflowSouls:true});P.souls+=g.soulsDelta;
      questEvent({type:'collect',item:d.item,count:d.count});
@@ -330,10 +433,11 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
   if(pr)discoverCodexFor(pr,e.type==='boss'?'boss':'enemy',e.type==='boss'?e.id:e.type);
   combatKill(e.type,{boss:e.type==='boss'});
   questEvent({type:'kill',enemy:e.type});
-  const so=$('souls');so.classList.remove('pop');void so.offsetWidth;so.classList.add('pop');
+  const so=$('souls');if(so){so.classList.remove('pop');void so.offsetWidth;so.classList.add('pop')}
   G.floaters.push({x:e.x,y:e.y-20,txt:'+'+gain,t:0,col:'#e8c877'});
-  if(!G.firstKill){G.firstKill=true;toast(I18N[G.lang].firstBlood)}
-  if(e.type==='boss'){if(!e.arenaBoss)G.bossDead=true;$('bossbar').classList.add('hidden');
+  if(!G.firstKill){G.firstKill=true;toast(I18N[G.lang].firstBlood);
+   if(pr)discoverCodexFor(pr,'lore','firstKill')}
+  if(e.type==='boss'){if(!e.arenaBoss)G.bossDead=true;$('bossbar')?.classList.add('hidden');
     if(pr&&e.id&&!e.arenaBoss&&!pr.bossesDead.includes(e.id)){pr.bossesDead.push(e.id);
       const soulItem=BOSS_SOUL_ITEM[e.id];
       if(soulItem&&ITEMS[soulItem]){const g=grantItem(pr,soulItem,1,{overflowSouls:true});P.souls+=g.soulsDelta;
@@ -341,12 +445,13 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
       const ab=BOSS_ABILITY[e.id];
       if(ab&&!pr.abilities.includes(ab)){pr.abilities.push(ab);
         toast(ab==='holy-seal'?(G.lang==='fa'?'توان تازه: مهر مقدس':'New ability: Holy Seal')
-          :(G.lang==='fa'?'توان تازه: گام سایه (V)':'New ability: Shadow Dash (V)'))}}
+          :(G.lang==='fa'?'توان تازه: گام سایه (V)':'New ability: Shadow Dash (V)'));
+        G.ui.unlockCard?.(ab)}}
     if(e.id&&!e.arenaBoss)questEvent({type:'boss',boss:e.id});
     if(e.id)challengeEvent({type:'boss_killed',boss:e.id,region:G.region,
      replay:!!e.replay}); // audit4 #1 objective event
     toast(I18N[G.lang].gate);sfx.shrine();setMusicIntensity(0);addShake(0.7);
-    checkAchievements();saveProgress()}
+    checkAchievements();saveProgress({immediate:true})}
   else shiftMorality(MORALITY.killEnemy)}}
 // E during a boss stagger window (audit3 #5): executeFinisher deals the
 // damage; death/loot/quest flow still goes through hitEnemy's kill path.
@@ -357,32 +462,62 @@ export function tryFinisher(){const e=G.boss;
  G.floaters.push({x:e.x,y:e.y-16,txt:'-'+r.damage,t:0,col:'#ffe9a8'});
  if(r.killed&&!e.dead){e.hp=1;hitEnemy(e,9999,0)}
  return true}
-export function atkDef(){const a=stats().attacks,sm=stanceMul();
+export const comboLength=()=>stats().attacks.combo.length;
+export function atkDef(){ // snapshot wins mid-swing (audit9 #25)
+ if(P.atkT!==undefined&&P._atkDef)return P._atkDef;
+ const a=stats().attacks,sm=stanceMul();
  const raw=P.atkKind==='heavy'?a.heavy:P.atkKind==='air'?a.air:
   P.atkKind==='plunge'?a.plunge:a.combo[P.combo%a.combo.length];
  return{ant:raw.startup,act:raw.active,rec:raw.recovery*sm.recMul,
   dmg:raw.damage*sm.dmgMul,
   lunge:raw.lunge,poise:raw.poise,range:raw.range,stamina:raw.stamina,
   elementalDamage:raw.elementalDamage,elementalType:raw.elementalType,
-  statusBuildup:raw.statusBuildup,cancel:raw.cancel}}
+  statusBuildup:raw.statusBuildup,cancel:raw.cancel,
+  kind:P.atkKind,combo:P.combo}}
+// Soft lock-on: nearest foe in reach turns the hero unless the player
+// is deliberately holding the opposite direction.
+function softLock(range=150){if(Math.abs(moveAxis())>0.55)return null;
+ let best=null,bd=range;
+ for(const e of[...G.enemies,G.boss]){if(!e||e.dead||e.type==='dummy')continue;
+  const d=Math.abs(e.x-P.x);
+  if(d<bd&&Math.abs((e.y+20)-(P.y+22))<86){bd=d;best=e}}
+ if(best&&Math.abs(best.x-P.x)>14)P.dir=Math.sign(best.x-P.x);
+ return best}
 export function startAttack(i,kind='combo'){P.combo=i;P.atkKind=kind;
- P.atkT=0;P.atkBuf=0;P.comboT=0;P.chargeT=undefined;
- P.st-=atkDef().stamina||13;P.hitSet.clear();
+ P.atkT=0;P.atkBuf=0;P.comboT=0;P._atkDef=null;
+ const def=atkDef();
+ // Riposte (audit9 #11): parry window turns the next ground swing
+ // into an auto-facing lunge; x2.2 lands in hitEnemy on first hit.
+ if(P.counterT>0&&P.onG&&kind!=='plunge'){def.riposte=true;
+  softLock(190);def.lunge=Math.max(def.lunge,250);
+  burst(P.x+P.dir*18,P.y+22,10,'#ffe9a8',170,0.4,0,2,
+   {dir:P.dir>0?0:Math.PI,spread:0.7,streak:true})}
+ else if(kind!=='plunge')softLock();
+ P._atkDef=def; // frozen for the whole swing: swap cannot morph it
+ P.st-=def.stamina||13;P.hitSet.clear();
  (kind==='heavy'?sfx.swing2:i===1?sfx.swing2:sfx.swing)()}
 export function swingHitbox(a){ // blade arc: range + facing + vertical band
- const range=a.range||78;
+ const range=a.range||78;let connected=false;
  [...G.enemies,G.boss].forEach(e=>{if(!e||e.dead||P.hitSet.has(e))return;
   const dx=(e.x-P.x)*P.dir,dy=(e.y+20)-(P.y+22);
   const bossPad=e.type==='boss'?34:e.type==='brute'?16:8;
   if(dx>-14-bossPad&&dx<range+bossPad&&Math.abs(dy)<(P.atkKind==='plunge'?86:62)){
-   P.hitSet.add(e);hitEnemy(e,a.dmg,a.poise||1,
-    {...a,hitX:P.x+P.dir*Math.min(range,Math.abs(e.x-P.x)),hitY:P.y+20})}})}
+   if(segmentBlocked(P.x,P.y+20,e.x,e.y+20))return; // melee LOS #30
+   P.hitSet.add(e);connected=true;hitEnemy(e,a.dmg,a.poise||1,
+    {...a,hitX:P.x+P.dir*Math.min(range,Math.abs(e.x-P.x)),hitY:P.y+20})}});
+ // Pogo (audit9 #24): an air hit bounces and refunds the air dash.
+ if(connected&&!P.onG&&P.atkKind==='air'){P.vy=POGO_VY;P.jumpCut=false;
+  P.airDashes=0;burst(P.x,P.y+42,8,'#d7e2f0',110,0.4,60,2,
+   {dir:Math.PI/2,spread:1.4})}
+ return connected}
 export function updatePlayer(dt){
  // Pit return (physics teleports hero up to safeX): ignore horizontal
  // input briefly so holding toward the gap cannot re-drop him in a loop.
  if(P._prevY!==undefined&&P._prevY-P.y>110&&P.y<230)P._pitT=0.5;
  P._prevY=P.y; if(P._pitT>0)P._pitT-=dt;
- P.anim+=dt; P._atkHeld=actHeld('attack')?(P._atkHeld||0)+dt:0;
+ P._atkHeld=actHeld('attack')?(P._atkHeld||0)+dt:0;
+ for(const k of['_stFlash','_goldFlash','_pitFlash','_staggerT'])
+   P[k]=Math.max(0,(P[k]||0)-dt);
  for(const k of['ifr','hurt','landT','rollCD','comboT','atkBuf','rollBuf','healBuf','intBuf','counterT','skillCD','skillBuf','stanceBuf'])
    P[k]=Math.max(0,(P[k]||0)-dt);
  if(P.stanceBuf>0){P.stanceBuf=0;toggleStance()}
@@ -390,8 +525,10 @@ export function updatePlayer(dt){
  P.coyote=P.onG?T.coyote:Math.max(0,P.coyote-dt);
  if(P.dashBuf>0){P.dashBuf=Math.max(0,P.dashBuf-dt);
   const ax0=moveAxis();
-  if(startShadowDash(P,Math.abs(ax0)>0.08?Math.sign(ax0):P.dir,G.progress)){
-   P.dashBuf=0;sfx.roll();burst(P.x,P.y+24,16,'#a678ff',150,0.45,0,2)}}
+  if(startDash(P,Math.abs(ax0)>0.08?Math.sign(ax0):P.dir,G.progress)){
+   P.dashBuf=0;P._atkDef=null;sfx.roll();
+   burst(P.x,P.y+24,16,P._dashBase?'#cfe4ff':'#a678ff',150,0.45,0,2)}
+  else if(P.dashBuf<=0.02&&P.st<10)denyStamina()}
  const dashing=tickShadowDash(P,dt);
  P.jbuf=Math.max(0,P.jbuf-dt);
  publishDailyState();
@@ -400,7 +537,8 @@ export function updatePlayer(dt){
   P.posture=clamp(P.posture+22*dt,0,100);tickStatus(P,dt,true)}
  if(P.dead){P.deadT+=dt;P.vx=damp(P.vx,0,10,dt);collide(P,dt);return}
  const ax=dashing?0:P._pitT>0&&!P.onG?0:moveAxis();
- if(P.healT>0){P.healT-=dt;P.vx=damp(P.vx,0,12,dt);
+ if(P._staggerT>0){P.vx=damp(P.vx,0,9,dt);P.block=0} // guard broken
+ else if(P.healT>0){P.healT-=dt;P.vx=damp(P.vx,0,12,dt);
    if(rnd()<.5)burst(P.x+(rnd()-.5)*26,P.y+40,1,'#ffd98a',18,0.55,-70,2);
    if(P.healT<=0){P.hp=clamp(P.hp+stats().flaskHeal,0,P.maxhp);toast(I18N[G.lang].healed)}}
  else if(dashing){if(rnd()<.8)burst(P.x-P.dir*10,P.y+24,2,'#a678ff',60,0.35,0,2)}
@@ -411,14 +549,27 @@ export function updatePlayer(dt){
    if(p>=1){P.rollT=undefined;P.rollCD=0.08}}
  else{
   const atk=P.atkT!==undefined?atkDef():null;
-  const inRecovery=atk&&P.atkT>=atk.ant+atk.act;
   const rollCost=Math.ceil(stats().rollCost*dailyMul('rollCostMul')); // heavy_air
-  if(P.rollBuf>0&&P.rollCD===0&&(!atk||inRecovery)&&P.st>=rollCost){
-    P.st-=rollCost;P.rollBuf=0;P.atkT=undefined;P.rollT=0;P._pd=false;
+  const doRoll=()=>{P.st-=rollCost;P.rollBuf=0;P.atkT=undefined;
+    P._atkDef=null;P.rollT=0;P._pd=false;
     if(Math.abs(ax)>0.08)P.dir=Math.sign(ax);
     P.ifr=Math.max(P.ifr,0.26);sfx.roll();
-    burst(P.x,P.y+40,9,'#aebfd6',90,0.45,90)}
+    burst(P.x,P.y+40,9,'#aebfd6',90,0.45,90)};
+  // Roll-cancel from cancel.at (audit9 #8/#13), not just full recovery.
+  if(P.rollBuf>0&&P.rollCD===0&&
+     (!atk||cancelReady(atk,P.atkT,'roll'))){
+    if(P.st>=rollCost)doRoll();else denyStamina()}
   else if(atk){P.atkT+=dt;const a=atk;
+    // Cancel consumer: buffered combo/skill/block fire at cancel.at.
+    if(cancelReady(a,P.atkT,'combo')&&P.atkBuf>0&&P.atkKind==='combo'){
+      const nx=nextComboIndex(P.combo,comboLength());
+      const cost=stats().attacks.combo[nx].stamina;
+      if(P.st>=cost){startAttack(nx)}
+      else{denyStamina();P.atkBuf=0}}
+    else if(P.skillBuf>0&&cancelReady(a,P.atkT,'skill'))tryWeaponSkill();
+    else if(actHeld('block')&&P.onG&&cancelReady(a,P.atkT,'block')){
+      P.atkT=undefined;P._atkDef=null;P.block=1;P.blockT=0}
+    else{
     if(P.atkT<a.ant)P.vx=damp(P.vx,P.dir*a.lunge*0.35,16,dt);
     else if(P.atkT<a.ant+a.act){let lunge=a.lunge;
       for(const e of[...G.enemies,G.boss]){if(!e||e.dead)continue;
@@ -428,13 +579,16 @@ export function updatePlayer(dt){
       else if(!P.onG)P.vy=Math.min(P.vy,60);swingHitbox(a);
       if(P.atkKind==='plunge'&&P.onG){P.atkT=a.ant+a.act;
         addShake(0.35);sfx.land(groundSurface());burst(P.x,P.y+42,16,'#d7e2f0',160,0.5,120)}}
-    else{P.vx=damp(P.vx,ax*stats().moveSpeed*0.35,P.onG?9:3,dt);
-     if(P.skillBuf>0)tryWeaponSkill()} // recovery cancel into weapon skill
+    else P.vx=damp(P.vx,ax*stats().moveSpeed*0.35,P.onG?9:3,dt);
     if(P.atkT!==undefined&&P.atkT>=a.ant+a.act+a.rec){P.atkT=undefined;
-      if(P.atkBuf>0&&P.st>=13)startAttack((P.combo+1)%3);
+      P._atkDef=null;
+      if(P.atkBuf>0&&P.atkKind==='combo'){
+        const nx=nextComboIndex(P.combo,comboLength());
+        if(P.st>=stats().attacks.combo[nx].stamina)startAttack(nx);
+        else denyStamina()}
       else if(P._atkHeld>0.34&&P.st>=24&&P.onG&&P.atkKind!=='heavy')
         startAttack(2,'heavy');
-      else P.comboT=0.35}}
+      else P.comboT=0.35}}}
   else{
    P.block=actHeld('block')&&P.onG&&P.st>2?1:0;
    if(P.block){P.blockT+=dt;P.st=clamp(P.st-7*dt,0,100)}
@@ -442,26 +596,34 @@ export function updatePlayer(dt){
    // Instant attack on press (charge-on-release felt stiff); heavy is
    // down+attack, or keep holding through a swing to chain a heavy.
    if(P.skillBuf>0&&!P.block){tryWeaponSkill()}
-   else if(P.atkBuf>0&&P.st>=13&&!P.block){
-     if(!P.onG&&downHeld())startAttack(2,'plunge');
+   else if(P.atkBuf>0&&!P.block){
+     const a=stats().attacks;
+     const want=!P.onG?(downStrong()?a.plunge:a.air)
+       :downStrong()?a.heavy
+       :a.combo[P.comboT>0?nextComboIndex(P.combo,a.combo.length):0];
+     if(P.st<want.stamina){denyStamina();P.atkBuf=0}
+     else if(!P.onG&&downStrong())startAttack(2,'plunge');
      else if(!P.onG)startAttack(0,'air');
-     else if(downHeld()&&P.st>=24)startAttack(2,'heavy');
-     else startAttack(P.comboT>0?(P.combo+1)%3:0)}
-   else if(P.healBuf>0&&P.onG){P.healBuf=0;
-     if(P.flasks>0&&P.hp<P.maxhp){P.flasks--;P.healT=0.75;sfx.heal();flaskUsed()}
+     else if(downStrong())startAttack(2,'heavy');
+     else startAttack(P.comboT>0?nextComboIndex(P.combo,a.combo.length):0)}
+   else if(P.healBuf>0&&P.onG){P.healBuf=0;P.block=0;
+     if(P.flasks>0&&P.hp<P.maxhp){P.flasks--;P.healT=0.75;sfx.heal();flaskUsed();
+     if(G.progress)discoverCodexFor(G.progress,'lore','flask')}
      else if(P.flasks<=0)toast(I18N[G.lang].noFlask)}
    else if(Math.abs(ax)>0.08){
      const turning=Math.sign(ax)!==Math.sign(P.vx)&&Math.abs(P.vx)>30;
-     const rate=P.onG?(turning?24:15):7.5;
+     const rate=P.onG?(turning?26:17):7.5; // snappier start (audit9 #4)
      P.vx=damp(P.vx,ax*stats().moveSpeed*(P.block?0.35:1),rate,dt);
      if(!P.block&&Math.abs(ax)>0.2)P.dir=Math.sign(ax)}
-   else P.vx=damp(P.vx,0,P.onG?11:2.4,dt)}}
+   else P.vx=damp(P.vx,0,P.onG?9:2.4,dt)}} // lower ground friction (#4)
  const wallSliding=!P.onG&&P.wall!==0&&Math.sign(ax)===P.wall&&P.vy>0;
  if(wallSliding){P.vy=Math.min(P.vy,150);P.dir=-P.wall;
   if(rnd()<.5)burst(P.x+P.wall*10,P.y+30,1,'#d7e2f0',35,0.35,80)}
  if(P.jbuf>0&&wallSliding){P.vy=T.jumpV*0.94;P.vx=-P.wall*300;P.dir=-P.wall;
   P.jbuf=0;P.jumpCut=false;sfx.jump()}
  else if(P.jbuf>0&&P.coyote>0&&P.rollT===undefined&&P.healT<=0){
+  if(P._dashBase){P.dashT=undefined;P._dashProfile=null;
+   P.vx=clamp(P.vx,-T.run,T.run)} // base dash cannot extend jumps
   P.vy=T.jumpV;P.jbuf=0;P.coyote=0;P.jumpCut=false;sfx.jump();
   burst(P.x,P.y+42,7,'#d7e2f0',80,0.4,120)}
  if(!actHeld('jump')&&!P.jumpCut&&P.vy<-260){P.vy*=T.jumpCut;P.jumpCut=true}
@@ -485,7 +647,7 @@ export function updatePlayer(dt){
    if(G.progress&&!G.progress.shrinesLit.includes(s.id))G.progress.shrinesLit.push(s.id);P.hp=P.maxhp;
    P.flasks=Math.max(1,P.maxFlasks+dailyEffects().flaskDelta); // silent_bells
    toast(I18N[G.lang].shrine);sfx.shrine();
-   questEvent({type:'shrine',region:G.region});checkAchievements();saveProgress();
+   questEvent({type:'shrine',region:G.region});checkAchievements();saveProgress({immediate:true});
    burst(s.x,GY-60,26,'#f2d38a',115,1.1,-60,2)}}});
  if(G.wounded&&!G.wounded.done&&Math.abs(P.x-G.wounded.x)<44&&P.intBuf>0){
   P.intBuf=0;G.state='choice';G.ui.show('choice')}

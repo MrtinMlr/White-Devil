@@ -1,5 +1,6 @@
 import { W, H, $ } from './utils.js';
 import { G } from './state.js';
+import { snapCanvasScale } from '../systems/progression.js';
 import { setPaused as setAudioPaused } from '../audio.js';
 // Canvas fitting, portrait gate, fullscreen + landscape (v8.1).
 //
@@ -31,11 +32,22 @@ import { setPaused as setAudioPaused } from '../audio.js';
 export function fit() {
   const vw = window.visualViewport?.width || innerWidth;
   const vh = window.visualViewport?.height || innerHeight;
-  const s = Math.min(vw / W, vh / H);
+  // Integer scale snap (audit9 #34): no 1px/2px column shimmer.
+  // Only snap when it costs <12% of the fit; else keep the exact fit
+  // (small windows would otherwise shrink to a postage stamp).
+  const raw = Math.min(vw / W, vh / H);
+  const snapped = snapCanvasScale(raw);
+  const s = snapped / raw > 0.88 ? snapped : raw;
   cv.style.width = Math.floor(W * s) + 'px';
   cv.style.height = Math.floor(H * s) + 'px';
   const st = $('stage');
   st.style.width = cv.style.width; st.style.height = cv.style.height;
+  // HUD scales with the stage (audit9 #93): 640px stage = 1, clamped so
+  // a 4K monitor gets a readable HUD and a small phone keeps its size.
+  const uiScale = Math.min(2.2, Math.max(0.85, (W * s) / 640));
+  st.style.setProperty('--uiScale', uiScale.toFixed(3));
+  document.documentElement.style.setProperty('--uiScale',
+    uiScale.toFixed(3));
 }
 let wantFullscreen = false;    // player asked for fullscreen at least once
 let lostWhileAway = false;     // fullscreen dropped while tab was hidden
@@ -45,7 +57,13 @@ let frozeMenu = false;         // we moved 'menu' -> 'portrait' for the gate
 const isFS = () => !!(document.fullscreenElement ||
   document.webkitFullscreenElement);
 const isPortrait = () => innerHeight > innerWidth;
-const coarse = () => matchMedia('(pointer:coarse)').matches;
+// any-pointer:coarse (audit8 P0): touch laptops / foldables whose
+// PRIMARY pointer is fine still have a coarse pointer to gate on.
+const coarse = () => matchMedia('(any-pointer:coarse)').matches;
+export const coarsePointer = coarse;
+export const fullscreenSupported = () =>
+  !!(document.documentElement.requestFullscreen ||
+     document.documentElement.webkitRequestFullscreen);
 export const isPortraitBlocked = () => blocked;
 const gateWanted = () => coarse() && isPortrait();
 
@@ -137,6 +155,16 @@ function fsPill(show) {
 function syncFsButton() {
   const b = $('fsBtn'); if (!b) return;
   const fa = document.documentElement.lang === 'fa';
+  // iPhone Safari has no element fullscreen (audit9 #105): relabel
+  // honestly instead of promising a button that always refuses.
+  if (!fullscreenSupported()) {
+    b.textContent = fa ? 'گوشی را بچرخان' : 'Rotate phone';
+    b.setAttribute('aria-pressed', 'false');
+    const rb = $('rotateBtn');
+    if (rb) rb.textContent = fa ? 'گوشی را افقی بچرخانید'
+      : 'Turn your phone sideways';
+    return;
+  }
   b.textContent = isFS() ? (fa ? 'خروج' : 'Exit') : (fa ? 'ورود' : 'Enter');
   b.setAttribute('aria-pressed', String(isFS()));
 }

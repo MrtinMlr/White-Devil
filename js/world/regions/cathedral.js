@@ -58,12 +58,14 @@ export default {
     { type: 'acolyte', x: 1250, y: 294 },                          // nave floor dip
     { type: 'cultist', x: 1700, y: GY - 40 },
     { type: 'acolyte', x: 1440, y: 162 },                          // balcony caster
-    { type: 'shieldbearer', x: 2200, y: GY - 44, patrol: [2040, 2320] },
+    { type: 'shieldbearer', x: 2200, y: GY - 44, elite: true, patrol: [2040, 2320] },
     { type: 'husk', x: 2520, y: 186 },                             // tower mid floor
-    { type: 'wraith', x: 3300, y: 180 },                           // loft
+    { type: 'wraith', x: 3300, y: 180, elite: true },              // loft (elite)
     { type: 'husk', x: 3260, y: 398, patrol: [3120, 3480] },       // crypt
     { type: 'cultist', x: 3520, y: 398 },                          // crypt caster
     { type: 'acolyte', x: 4660, y: GY - 40 },                      // throne approach
+    { type: 'husk', x: 1050, y: GY - 40, patrol: [940, 1180] },    // narthex patrol
+    { type: 'acolyte', x: 3900, y: 262, patrol: [3760, 4040] }, // choir patrol
   ],
   shrines: [240, 2860, 4620],
   npcs: [{ id: 'confessor', x: 480 }, { id: 'pilgrim', x: 1500 },

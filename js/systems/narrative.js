@@ -750,6 +750,44 @@ export const QUESTS = [
           en: 'Rich payment and the Order’s favour; the bishop’s ghost curses you.' } },
     ],
   },
+  {
+    id: 'bell_of_dawn', giver: 'pilgrim', region: 'cathedral',
+    title: { fa: 'زنگ سپیده‌دم', en: 'Bell of Dawn' },
+    desc: { fa: 'زائر می‌گوید اگر زنگ کلیسا یک بار دیگر به صدا درآید، مرده‌های ناو آرام می‌گیرند. شوالیه‌های محفل نمی‌گذارند.',
+      en: 'The pilgrim says if the cathedral bell tolls once more, the nave dead will rest. The Order knights will not allow it.' },
+    stages: [
+      { id: 'to_bell', objective: { type: 'reach', region: 'cathedral', x: 2950 },
+        title: { fa: 'به برج زنگ برو', en: 'Reach the bell tower' },
+        desc: { fa: 'زنگ بالای ناو است؛ طنابش هنوز گرم است.', en: 'The bell hangs over the nave; its rope is still warm.' } },
+      { id: 'silence_knights', objective: { type: 'kill', enemy: 'acolyte', count: 2 },
+        title: { fa: 'نگهبانان زنگ را عقب بران', en: 'Drive off the bell wardens' },
+        desc: { fa: 'دو شوالیهٔ محفل راه طناب را بسته‌اند.', en: 'Two Order knights bar the rope.' } },
+      { id: 'ring_and_tell', objective: { type: 'talk', npc: 'pilgrim' },
+        title: { fa: 'زنگ را بزن و به زائر بگو', en: 'Toll the bell and tell the pilgrim' },
+        desc: { fa: 'یک ضربه. نه بیشتر؛ مرده‌ها خواب سبکی دارند.', en: 'One toll. No more; the dead sleep lightly.' } },
+    ],
+    reward: { souls: 550, item: 'cleansing_salt', itemCount: 2,
+      text: { fa: '۵۵۰ روح و نمک تطهیر؛ ناو برای یک شب آرام است.', en: '550 souls and cleansing salt; the nave rests for one night.' } },
+  },
+  {
+    id: 'ember_watch', giver: 'blacksmith', region: 'ashen',
+    title: { fa: 'نگهبانی اخگر', en: 'Ember Watch' },
+    desc: { fa: 'اخگرهای زنده از کوره فرار کرده‌اند و راه زیارتگاه آخر را بسته‌اند. بهرام مهر یخبندانش را به نگهبانش می‌دهد.',
+      en: 'Living embers escaped the forge and block the last shrine road. Bahram gives his Frost Seal to whoever clears it.' },
+    stages: [
+      { id: 'to_shrine_road', objective: { type: 'reach', region: 'ashen', x: 4660 },
+        title: { fa: 'به راه زیارتگاه آخر برو', en: 'Reach the last shrine road' },
+        desc: { fa: 'هوا آنجا بوی آهن داغ می‌دهد.', en: 'The air there smells of hot iron.' } },
+      { id: 'quench_embers', objective: { type: 'kill', enemy: 'ember', count: 2 },
+        title: { fa: 'دو اخگر زنده را خاموش کن', en: 'Quench two living embers' },
+        desc: { fa: 'با سرما بزن؛ آتش به آتش جواب نمی‌دهد.', en: 'Strike with frost; fire does not answer fire.' } },
+      { id: 'light_shrine', objective: { type: 'shrine', region: 'ashen' },
+        title: { fa: 'زیارتگاه را روشن کن', en: 'Light the shrine' },
+        desc: { fa: 'شعلهٔ کوچک، راه را نگه می‌دارد.', en: 'A small flame holds the road.' } },
+    ],
+    reward: { souls: 600, relic: 'frost_seal',
+      text: { fa: '۶۰۰ روح و مهر یخبندان بهرام.', en: "600 souls and Bahram's Frost Seal." } },
+  },
   // ---- v7.1 secret quests: hidden in the journal until discovered ----
   // discover: condition id evaluated by quests.discoverSecretQuests().
   {
@@ -1549,4 +1587,88 @@ export function npcGreeting(npcId, ctx = {}) {
   return { appearance, path, moralityLine, memoryLine, memoryKey,
     returning: apps.length > 1 && !!appearance &&
       apps.indexOf(appearance) > 0 };
+}
+
+// ------------------------------------------------- decision points (v8.3)
+// World interactables for every DECISIONS entry (audit9 #41/#42/#53):
+// loop.js prompts at these spots, menu.openDecision applies the choice
+// via morality.applyDecisionChoice + questEvent({type:'choice'}).
+// wounded_man keeps its bespoke snow prompt (menu choice panel);
+// last_gate is offered at the Abyss exit once the Sovereign is dead and
+// its choice routes through endingFor() in showEnding.
+export const DECISION_POINTS = [
+  { id: 'merchant-chest', decision: 'merchant_chest', region: 'frostfall',
+    x: 1500, label: { fa: 'E — صندوق آهنی', en: 'E — The iron chest' },
+    rewards: { open_chest: { souls: 350 },
+      seal_chest: { item: 'cleansing_salt' } } },
+  { id: 'knights-fate', decision: 'knights_fate', region: 'frostfall',
+    x: 4240, label: { fa: 'E — سرنوشت کاوه', en: "E — Kaveh's fate" },
+    rewards: { heal_knight: { item: 'holy_blood_flask' } } },
+  { id: 'pilgrim-truth', decision: 'pilgrim_truth', region: 'cathedral',
+    x: 2950, label: { fa: 'E — پرسش زائر', en: "E — The pilgrim's question" },
+    rewards: {} },
+  { id: 'confession-square', decision: 'bishops_confession_choice',
+    region: 'ashen', x: 520,
+    label: { fa: 'E — میدان شهر خاکستر', en: 'E — The Ashen square' },
+    rewards: { read_confession: { souls: 200 },
+      burn_confession: { souls: 500 } } },
+  { id: 'childs-fate', decision: 'childs_fate', region: 'ashen', x: 3000,
+    label: { fa: 'E — نیلوفر', en: 'E — Niloofar' },
+    rewards: { escort_child: { item: 'cloth_doll' } } },
+  { id: 'last-gate', decision: 'last_gate', region: 'abyss', x: 5780,
+    needsBossDead: 'abyss-sovereign',
+    label: { fa: 'E — دروازهٔ آخر', en: 'E — The Last Gate' },
+    rewards: {} },
+];
+export const decisionPointFor = (region, x, progress) =>
+  DECISION_POINTS.find(pt => pt.region === region &&
+    Math.abs(x - pt.x) < 64 &&
+    !progress?.decisions?.some(d => d.id === pt.decision) &&
+    (!pt.needsBossDead ||
+      progress?.bossesDead?.includes(pt.needsBossDead))) || null;
+
+// Post-quest dialogue (audit9 #68): a node with `cond` replaces the
+// start node once its condition holds, so NPCs stop asking for help
+// they already received. cond: {questClaimed} | {decision} |
+// {moralityMin} | {moralityMax}.
+export function dialogueCondMet(cond, progress, morality = 0) {
+  if (!cond) return true;
+  if (cond.questClaimed &&
+      progress?.questState?.[cond.questClaimed]?.status !== 'claimed')
+    return false;
+  if (cond.decision &&
+      !progress?.decisions?.some(d => d.id === cond.decision))
+    return false;
+  if (cond.moralityMin !== undefined && morality < cond.moralityMin)
+    return false;
+  if (cond.moralityMax !== undefined && morality > cond.moralityMax)
+    return false;
+  return true;
+}
+const POST_QUEST_NODES = {
+  blacksmith: ['cold_iron',
+    'کوره می‌سوزد و شهر نفس می‌کشد. هر وقت تیغه‌ات کند شد، بیا؛ برای تو نصف قیمت.',
+    'The forge burns and the city breathes. When your edge dulls, come; half price for you.'],
+  merchant: ['price_of_ash',
+    'صندوق برگشت و هنوز مشتری منی. جنس نایاب را فقط به تو نشان می‌دهم، شیطان سپید.',
+    'The chest came back and you are still my customer. The rare stock is for your eyes only, White Devil.'],
+  pilgrim: ['pilgrims_road',
+    'زائران رسیدند و چراغشان هنوز روشن است. راه تو هم روشن بماند.',
+    'The pilgrims arrived and their lantern still burns. May your road stay lit too.'],
+  wounded_knight: ['knights_oath',
+    'سوگندم را نگه داشتی. حالا هر جا بروی، شمشیرم پشتت است.',
+    'You kept my oath. Wherever you go now, my sword is at your back.'],
+  forsaken_child: ['childs_doll',
+    'عروسکم را آوردی. مادرم هنوز در خوابم لالایی می‌خواند، اما دیگر نمی‌ترسم.',
+    'You brought my doll. Mother still sings in my dreams, but I am not afraid anymore.'],
+  bishop_ghost: ['bishops_confession',
+    'اعترافم گفته شد و شهر شنید. حالا سبک‌ترم؛ تو هم سبک‌تر شو.',
+    'My confession was spoken and the city heard. I am lighter now; may you be too.'],
+};
+for (const [npcId, [quest, fa, en]] of Object.entries(POST_QUEST_NODES)) {
+  const npc = NPCS.find(n => n.id === npcId);
+  if (npc && !npc.dialogue.some(d => d.id === 'after'))
+    npc.dialogue.push({ id: 'after', cond: { questClaimed: quest },
+      text: { fa, en },
+      choices: [{ text: { fa: 'خداحافظ.', en: 'Farewell.' }, next: null }] });
 }

@@ -3,11 +3,12 @@ import { approach,rnd,clamp } from '../core/utils.js';
 import { sfx } from '../audio.js';
 // Audio asset stem for an enemy type ('cult' in-game = 'cultist' bank).
 const audioType=e=>e.type==='cult'?'cultist':e.type;
-import { collide } from '../engine/physics.js';
+import { collide,segmentBlocked } from '../engine/physics.js';
+import { burst } from '../systems/particles.js';
 import { hurtPlayer,tickStatus,dailyMul } from './player.js';
 import { plats } from '../world/level.js';
 import { updateBoss } from './boss.js';
-import { makeEnemyProjectile } from '../systems/progression.js';
+import { makeEnemyProjectile,canCastAt,CAST_RANGE,tickPoiseRegen } from '../systems/progression.js';
 import { scalingFor } from '../systems/difficulty.js';
 import { factionEffects } from '../systems/morality.js';
 // Distinct attack profiles (audit3 #22): thorn = root snare + vine whip,
@@ -100,27 +101,7 @@ export function directorAllows(e,kind='melee'){
 // The segment is trimmed 14% at both ends so the floor/wall either
 // body stands against never blocks its own sight line.
 export function losBlocked(e,list=plats,px=P.x,py=P.y){
- const x0=e.x,y0=e.y+(e.h||40)*0.35,x1=px,y1=py+18;
- const ax=x0+(x1-x0)*0.14,ay=y0+(y1-y0)*0.14;
- const bx=x0+(x1-x0)*0.86,by=y0+(y1-y0)*0.86;
- for(const pl of list){if(!pl[4])continue;
-  // slab test: segment [a,b] vs rect [pl0,pl0+pl2]x[pl1,pl1+pl3],
-  // rect shrunk 2px so grazing a floor edge does not block
-  let tmin=0,tmax=1;
-  const dx=bx-ax,dy=by-ay;
-  const rx0=pl[0]+2,rx1=pl[0]+pl[2]-2,ry0=pl[1]+2,ry1=pl[1]+pl[3]-2;
-  if(Math.abs(dx)<1e-6){if(ax<rx0||ax>rx1)continue}
-  else{let ta=(rx0-ax)/dx,tb=(rx1-ax)/dx;
-   if(ta>tb)[ta,tb]=[tb,ta];
-   tmin=Math.max(tmin,ta);tmax=Math.min(tmax,tb);
-   if(tmin>tmax)continue}
-  if(Math.abs(dy)<1e-6){if(ay<ry0||ay>ry1)continue}
-  else{let ta=(ry0-ay)/dy,tb=(ry1-ay)/dy;
-   if(ta>tb)[ta,tb]=[tb,ta];
-   tmin=Math.max(tmin,ta);tmax=Math.min(tmax,tb);
-   if(tmin>tmax)continue}
-  return true}
- return false}
+ return segmentBlocked(e.x,e.y+(e.h||40)*0.35,px,py+18,list)}
 export function perceives(e,range=260){range*=dailyMul('sightMul'); // fog
  const dx=P.x-e.x,dy=Math.abs(P.y-e.y);
  if(Math.abs(dx)>range||dy>110)return false;
@@ -128,72 +109,174 @@ export function perceives(e,range=260){range*=dailyMul('sightMul'); // fog
  const heard=(P.noise||0)>0.5&&Math.abs(dx)<range*0.8;
  if(!facing&&!heard)return false;
  return !losBlocked(e)}
+// Encounter roles (audit9 #16): in a pack only holders press; strafers
+// hold 150-200px and sidestep, so fights stop being a conga line.
+// Solo enemies always press. Role is authored (spec.role) or derived
+// deterministically from home so packs split without level edits.
+export function roleOf(e){
+ if(e.role)return e.role;
+ if(!e._role)e._role=['holder','strafer','holder','strafer']
+   [Math.abs(Math.round((e.home||0)/137))%4];
+ return e._role}
+export function packSize(){let n=0;
+ for(const o of G.enemies)if(!o.dead&&o.type!=='dummy'&&
+   Math.abs(o.x-P.x)<460&&(o.alert>0.2||o._aggroT>0))n++;
+ return n}
+// Returns a strafe/hold velocity for non-holders in a pack, else null.
+export function roleVelocity(e,dx,adx,speed){
+ if(packSize()<2||roleOf(e)==='holder')return null;
+ const dir=Math.sign(dx)||e.dir;
+ if(adx<145)return groundAhead(e,-dir)?-dir*speed*0.8:0; // back off
+ if(adx>215)return null; // close to the holding ring first
+ const side=Math.sin(e.t*0.9+(e.home||0)*0.01)>0?1:-1; // strafe
+ return groundAhead(e,side)?side*speed*0.55:0}
 // audit7: separation runs ONCE per sim step in engine/loop.js (its pass
 // covers every grounded enemy incl. casters/staggered); FSMs here must
 // not call separate() again — that was the double-push.
 export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
  if(e.type==='dummy'){if(e.hurt>0)e.hurt-=dt;if(e.state==='stagger'){e.st+=dt;if(e.st>=0.8){e.state='idle';e.st=0}}return}
  if(e.hurt>0)e.hurt-=dt;if(e.cd>0)e.cd-=dt;tickStatus(e,dt,false);
+ tickPoiseRegen(e,dt); // audit9 #14
+ if(e._shatterCD>0)e._shatterCD-=dt;
+ if(e._retreatT>0)e._retreatT-=dt;
+ if(e._jumpCD>0)e._jumpCD-=dt;
  if(e.hp<=0&&!e.dead&&e.type!=='dummy'){e.dead=true}
  const dx=P.x-e.x,adx=Math.abs(dx),dy=Math.abs(P.y-e.y);
- const setSt=s=>{e.state=s;e.st=0;e.hitDone=false};
+ const setSt=s=>{e.state=s;e.st=0;e.hitDone=false;
+  if(s==='windup')e._teleKind=e._nextTele||'melee'};
+ // Aggro memory (audit9 #30): losing sight (jump on a box, dy spike)
+ // no longer resets the encounter for 5s.
+ if(adx<360&&dy<210&&!losBlocked(e))e._aggroT=5;
+ else if(e._aggroT>0)e._aggroT-=dt;
+ e._sees=perceives(e,340)||(e._aggroT>0&&adx<440&&!losBlocked(e));
+ // Heavy knockback slide (audit9 #22): physics owns the body briefly.
+ if(e._kbT>0){e._kbT-=dt;e.vx=approach(e.vx,0,900*dt);
+  if(e.type!=='wraith'&&e.type!=='shade')collide(e,dt);
+  if(e._kbT>0)return}
+ // Vertical nav (audit9 #16): ground enemies jump up toward a hero
+ // camping a ledge instead of pacing underneath forever.
+ if(e.onG&&e.state==='idle'&&e._sees&&P.y<e.y-72&&adx<190&&
+    !(e._jumpCD>0)&&e.type!=='cult'&&e.type!=='acolyte'&&
+    e.type!=='wraith'&&e.type!=='shade'&&e.type!=='boss'){
+  e.vy=-640;e.vx=Math.sign(dx)*150;e._jumpCD=1.7;e.onG=false}
  if(e.state==='stagger'){e.st+=dt;e.vx=approach(e.vx,0,2400*dt);
   if(e.type!=='wraith')collide(e,dt);
   if(e.st>=(e.staggerDur||1.15)){setSt('idle');e.poise=e.maxPoise;
    e.staggerDur=undefined;e.cd=Math.max(e.cd,0.5)}return}
  if(e.type==='husk'){
-  // audit7 elite pattern (not just numbers): faster telegraph + a
-  // second slash chained off the first if the hero stays in range.
+  // Two attacks (audit9 #15): slash + roll-read delayed slash that
+  // punishes panic rolls; elite chains a 3-slash string (#39).
+  const dmgMul=e.damageMul??scalingFor(G.S,G.progress).enemyDamageMul;
   if(e.state==='windup'){e.st+=dt;e.vx=0;
-    if(e.st>=(e.elite?0.4:0.55)){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y)}}
-  else if(e.state==='active'){e.st+=dt;e.vx=e.dir*185;
-    if(!e.hitDone&&inSector(e,52,55)){e.hitDone=true;hurtPlayer(Math.round((e.elite?19:14)*scalingFor(G.S,G.progress).enemyDamageMul),false,e.x)}
+    const tele=e.atkName==='delayed'?0.85:e.elite?0.4:0.55;
+    if(e.st>=tele){setSt('active');e.dir=Math.sign(dx)||e.dir;
+      sfx.enemyAttack(audioType(e),e.x,e.y)}}
+  else if(e.state==='active'){e.st+=dt;
+    e.vx=e.dir*(e.atkName==='delayed'?265:185);
+    if(!e.hitDone&&inSector(e,52,55)){e.hitDone=true;
+      hurtPlayer(Math.round(((e.elite?19:14)+
+        (e.atkName==='delayed'?3:0))*dmgMul),false,e.x)}
     if(e.st>=0.14){
-      if(e.elite&&!e.combo&&adx<96&&dy<70){e.combo=1;e.dir=Math.sign(dx)||e.dir;
+      const chainMax=e.elite?2:0;
+      if((e.combo||0)<chainMax&&adx<96&&dy<70){e.combo=(e.combo||0)+1;
+        e.atkName='slash';e.dir=Math.sign(dx)||e.dir;
         setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
-      else{setSt('recover');e.cd=0.9+rnd()*0.5}}}
+      else{if(!e.hitDone)e._retreatT=0.8; // whiff: give ground
+        setSt('recover');e.cd=0.9+rnd()*0.5}}}
   else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2600*dt);
     if(e.st>=0.7){setSt('idle');e.combo=0}}
-  else{const see=perceives(e,250);
+  else{const see=e._sees;
     if(see)e.alert=Math.min(1,e.alert+dt*3);else e.alert=Math.max(0,e.alert-dt);
-    if(see&&adx>38){e.dir=Math.sign(dx);e.vx=groundAhead(e,e.dir)?e.dir*74:0;G.combatT=Math.max(G.combatT,1.5)}
-    else if(see&&e.cd<=0&&directorAllows(e)){e.dir=Math.sign(dx)||e.dir;setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+    const rolling=P.rollT!==undefined||P.dashT!==undefined;
+    if(see&&rolling&&adx>55&&adx<185&&dy<70&&e.cd<=0&&directorAllows(e)){
+      e.atkName='delayed';e._nextTele='melee';e.dir=Math.sign(dx)||e.dir;
+      setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+    else if(see&&e._retreatT>0&&adx<150){
+      e.dir=Math.sign(dx)||e.dir;
+      e.vx=groundAhead(e,-e.dir)?-e.dir*105:0}
+    else if(see&&adx>38){e.dir=Math.sign(dx);
+      const rv=roleVelocity(e,dx,adx,74);
+      const dropDown=P.y>e.y+60; // vertical nav: drop to hero's level
+      e.vx=rv!==null?rv:(groundAhead(e,e.dir)||dropDown)?e.dir*74:0;
+      G.combatT=Math.max(G.combatT,1.5)}
+    else if(see&&e.cd<=0&&directorAllows(e)){e.atkName='slash';
+      e._nextTele='melee';e.dir=Math.sign(dx)||e.dir;
+      setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
     else{e.vx=Math.sin(e.t*0.7)*28;e.dir=e.vx>=0?1:-1;
       if(Math.abs(e.x-e.home)>115){e.vx=Math.sign(e.home-e.x)*44;
         e.dir=Math.sign(e.vx)}
-      // audit7 edge: the home-return override used to walk husks off
-      // ledges — the edge check now runs last, on the final velocity.
       if(e.vx&&!groundAhead(e,Math.sign(e.vx)))e.vx=0}}
   collide(e,dt)}
- else if(e.type==='cult'||e.type==='acolyte'){e.dir=dx>0?1:-1;e.vx=0;collide(e,dt);
+ else if(e.type==='cult'||e.type==='acolyte'){
+  // Two attacks (audit9 #15): bolt + point-blank nova (cult: knockback
+  // ring; acolyte: sunburst that also mends nearby allies). Casts are
+  // capped inside the screen and need LOS (#26); casters hop back
+  // when crowded and only face the hero while aggro (#30).
+  const dmgMul=e.damageMul??scalingFor(G.S,G.progress).enemyDamageMul;
+  if(e._sees)e.dir=dx>0?1:-1;
+  else if(Math.sin(e.t*0.5)>0.98)e.dir=-e.dir;
+  e.vx=approach(e.vx,0,1600*dt);
   if(e.state==='windup'){e.st+=dt;
-    if(e.st>=0.8){setSt('recover');sfx.enemyAttack(audioType(e),e.x,e.y);
-      const tof=Math.abs(dx)/350; // audit2 #9: lead the target
-      const tx=P.x+clamp(P.vx,-260,260)*tof*0.75;
-      const ty=P.y+18+clamp(P.vy,-400,400)*tof*0.4;
-      G.projectiles.push(makeEnemyProjectile({x:e.x+e.dir*18,y:e.y+14,
-       vx:(tx-(e.x+e.dir*18))/Math.max(tof,0.2),
-       vy:clamp((ty-(e.y+14))/Math.max(tof,0.2)-45*tof,-220,220),
-       kind:e.type==='acolyte'?'holy':'curse', source:e.type,
-       damage:Math.round(12*scalingFor(G.S,G.progress).enemyDamageMul),
-       damageType:e.type==='acolyte'?'holy':'curse',
-       status:e.type==='acolyte'?null:'curse',buildup:30}))}}
+    const tele=e.atkName==='nova'?0.55:0.8;
+    if(e.st>=tele){setSt('recover');sfx.enemyAttack(audioType(e),e.x,e.y);
+      if(e.atkName==='nova'){
+        burst(e.x,e.y+20,30,e.type==='acolyte'?'#ffe9a8':'#b060ff',
+          240,0.6,0,3,{dir:0,spread:6.28,streak:true});
+        if(adx<100&&dy<80){hurtPlayer(Math.round(10*dmgMul),false,e.x,
+          {guardBreak:true,status:e.type==='cult'?'curse':null,buildup:25});
+          P.vx=Math.sign(dx||1)*330;P.vy=Math.min(P.vy,-160)}
+        if(e.type==='acolyte')for(const o of G.enemies){
+          if(o!==e&&!o.dead&&Math.abs(o.x-e.x)<170&&o.hp<o.maxhp){
+            o.hp=Math.min(o.maxhp,o.hp+14);
+            burst(o.x,o.y+16,8,'#ffe9a8',90,0.6,-60,2)}}}
+      else{const tof=Math.abs(dx)/350;
+        const tx=P.x+clamp(P.vx,-260,260)*tof*0.75;
+        const ty=P.y+18+clamp(P.vy,-400,400)*tof*0.4;
+        G.projectiles.push(makeEnemyProjectile({x:e.x+e.dir*18,y:e.y+14,
+         vx:(tx-(e.x+e.dir*18))/Math.max(tof,0.2),
+         vy:clamp((ty-(e.y+14))/Math.max(tof,0.2)-45*tof,-220,220),
+         kind:e.type==='acolyte'?'holy':'curse', source:e.type,
+         damage:Math.round(12*dmgMul),
+         damageType:e.type==='acolyte'?'holy':'curse',
+         status:e.type==='acolyte'?null:'curse',buildup:30}))}}}
   else if(e.state==='recover'){e.st+=dt;
-    // audit7 elite caster: chained second cast before the long cooldown
-    if(e.elite&&!e.combo&&e.st>=0.55&&adx>90&&adx<470&&dy<130){
-      e.combo=1;setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+    if(e.elite&&!e.combo&&e.st>=0.55&&canCastAt(adx,dy)&&!losBlocked(e)){
+      e.combo=1;e.atkName='bolt';e._nextTele='ranged';
+      setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
     else if(e.st>=1.1){setSt('idle');e.cd=2.2;e.combo=0}}
-  else if(adx>110&&adx<470&&dy<130&&e.cd<=0&&directorAllows(e,'ranged')&&perceives(e,480)){
-    setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y);G.combatT=3}}
+  else if(e._sees&&adx<88&&dy<80&&e.cd<=0&&directorAllows(e)){
+    e.atkName='nova';e._nextTele='unblockable';
+    setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y);G.combatT=3}
+  else if(canCastAt(adx,dy)&&e.cd<=0&&directorAllows(e,'ranged')&&
+      e._sees&&!losBlocked(e)){
+    e.atkName='bolt';e._nextTele='ranged';
+    setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y);G.combatT=3}
+  else if(e._sees&&adx<95&&e.onG&&!(e._hopCD>0)){ // hop back
+    e._hopCD=1.2;e.vy=-270;e.vx=-Math.sign(dx||1)*190;e.onG=false}
+  if(e._hopCD>0)e._hopCD-=dt;
+  collide(e,dt)}
  else if(e.type==='wraith'||e.type==='shade'){ // hover, telegraph, swoop, climb back
   const hoverY=(e.homeY??196)+Math.sin(e.t*2.2)*14;
   if(e.state==='windup'){e.st+=dt;e.vx=approach(e.vx,0,900*dt);
     e.vy=approach(e.vy,(hoverY-26-e.y)*3,900*dt);
-    if(e.st>=0.6){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y);
-      e.vx=Math.sign(dx)*430;e.vy=clamp((P.y+16-e.y)*2.4,-60,340)}}
+    if(e.st>=(e.atkName==='feint'?0.45:0.6)){setSt('active');
+      sfx.enemyAttack(audioType(e),e.x,e.y);
+      if(e.atkName==='teleport'){ // shade: appear behind the hero
+        burst(e.x,e.y+18,18,'#a678ff',170,0.5,0,2);
+        e.x=P.x-P.dir*44;e.y=P.y-6;e.dir=P.dir;
+        burst(e.x,e.y+18,18,'#a678ff',170,0.5,0,2);
+        e.vx=e.dir*300;e.vy=0}
+      else{e.vx=Math.sign(dx)*430;e.vy=clamp((P.y+16-e.y)*2.4,-60,340)}}}
   else if(e.state==='active'){e.st+=dt;
-    if(!e.hitDone&&adx<34&&dy<48){e.hitDone=true;hurtPlayer(Math.round(13*scalingFor(G.S,G.progress).enemyDamageMul),false,e.x,{status:e.type==='shade'?'corruption':null,buildup:35})}
-    if(e.st>=0.55){setSt('recover');e.cd=1.4+rnd()}}
+    if(!e.hitDone&&adx<34&&dy<48){e.hitDone=true;hurtPlayer(Math.round(13*(e.damageMul??scalingFor(G.S,G.progress).enemyDamageMul)),false,e.x,{status:e.type==='shade'?'corruption':null,buildup:35})}
+    // Wraith feint (audit9 #15): the first swoop cancels at 50% into
+    // a short re-telegraph, then the real swoop comes.
+    if(e.atkName==='feint'&&e.st>=0.18&&!e.hitDone){
+      e.atkName='swoop';e._nextTele='melee';setSt('windup');e.st=0.3;
+      e.vx=-Math.sign(dx||1)*170;e.vy=-230;
+      sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+    else if(e.st>=0.55){if(!e.hitDone)e._retreatT=0.8;
+      setSt('recover');e.cd=1.4+rnd()}}
   else if(e.state==='recover'){e.st+=dt;
     e.vx=approach(e.vx,Math.sign(e.home-e.x)*130,700*dt);
     e.vy=approach(e.vy,(hoverY-e.y)*3.2,900*dt);
@@ -205,7 +288,13 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
   else{e.dir=dx>0?1:-1;
     e.vx=approach(e.vx,clamp(dx*0.55,-95,95),500*dt);
     e.vy=approach(e.vy,(hoverY-e.y)*3.2,900*dt);
-    if(adx<300*dailyMul('sightMul')&&dy<190&&e.cd<=0){setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y);G.combatT=3}}
+    if(adx<300*dailyMul('sightMul')&&dy<190&&e.cd<=0&&e._sees){
+      // alternate identity attacks, never the same twice in a row
+      const pair=e.type==='shade'?['swoop','teleport']:['swoop','feint'];
+      e.atkName=e.lastAtk===pair[0]?pair[1]:pair[0];
+      if(e.atkName==='teleport'&&adx<110)e.atkName='swoop';
+      e.lastAtk=e.atkName;e._nextTele='melee';
+      setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y);G.combatT=3}}
   e.x+=e.vx*dt;e.y+=e.vy*dt;e.onG=false;
   e.x=clamp(e.x,30,(G.regionData?.width||5600)-30);e.y=clamp(e.y,16,436)}
  else if(e.type==='shieldbearer'){const A=SHIELDBEARER,
@@ -217,19 +306,23 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
     e.souls=Math.max(e.souls||0,A.souls)}}
   e.guardT=(e.guardT||0)+dt; // guard posture regens if left alone
   if(e.guardT>3)e.guard=Math.min(A.guard,(e.guard??A.guard)+26*dt);
-  const see=perceives(e,300),behind=see&&Math.sign(dx)!==e.dir&&adx>26;
+  const see=e._sees,behind=see&&Math.sign(dx)!==e.dir&&adx>26;
   if(e.state==='windup'){e.st+=dt;e.vx=approach(e.vx,0,2000*dt);
-    if(e.st>=A.windup*sc.telegraphMul){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y);
-      e.vx=e.dir*330}}
+    const tele=(e.atkName==='thrust'?0.5:A.windup)*sc.telegraphMul;
+    if(e.st>=tele){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y);
+      e.vx=e.dir*(e.atkName==='thrust'?250:330)}}
   else if(e.state==='active'){e.st+=dt;e.vx=approach(e.vx,e.dir*60,1600*dt);
-    if(!e.hitDone&&inSector(e,A.bashRange,50)){
+    const reach=e.atkName==='thrust'?88:A.bashRange;
+    if(!e.hitDone&&inSector(e,reach,50)){
       e.hitDone=true;hurtPlayer(Math.max(1,Math.round(
-       A.bashDmg*sc.enemyDamageMul)),false,e.x,{guardBreak:true})}
-    if(e.st>=0.34){
+       (e.atkName==='thrust'?14:A.bashDmg)*(e.damageMul??sc.enemyDamageMul))),
+       false,e.x,{guardBreak:e.atkName!=='thrust'})}
+    if(e.st>=(e.atkName==='thrust'?0.3:0.34)){
       // audit7 elite shieldbearer: second bash chained off the first
       if(e.elite&&!e.combo&&adx<A.bashRange+46&&dy<70){e.combo=1;
         setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
-      else{setSt('recover');e.cd=A.cd*sc.cooldownMul}}}
+      else{if(!e.hitDone)e._retreatT=0.8;
+        setSt('recover');e.cd=A.cd*sc.cooldownMul}}}
   else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2400*dt);
     if(e.st>=A.recover){setSt('idle');e.combo=0}}
   else if(see){G.combatT=Math.max(G.combatT,2);
@@ -238,8 +331,13 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
       e.turnT=(e.turnT||0)+dt;e.vx=approach(e.vx,0,1800*dt);
       if(e.turnT>=A.turnDelay){e.dir=Math.sign(dx);e.turnT=0}}
     else{e.turnT=0;
-      if(adx>A.bashRange+6)e.vx=groundAhead(e,e.dir)?e.dir*A.speed:0; // advance behind shield, halt at ledges
-      else if(e.cd<=0&&directorAllows(e)){setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+      if(e._retreatT>0&&adx<130)e.vx=groundAhead(e,-e.dir)?-e.dir*60:0;
+      else if(adx>92)e.vx=(groundAhead(e,e.dir)||P.y>e.y+60)?e.dir*A.speed:0;
+      else if(e.cd<=0&&directorAllows(e)){
+        // spear thrust owns mid-range, shield bash owns close (#15)
+        e.atkName=adx>A.bashRange+10?'thrust':'bash';
+        e._nextTele=e.atkName==='bash'?'unblockable':'melee';
+        setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
       else e.vx=approach(e.vx,0,1800*dt)}}
   else{e.alert=Math.max(0,e.alert-dt);
     e.vx=Math.sin(e.t*0.5)*16; // slow patrol, shield always up
@@ -250,7 +348,7 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
   collide(e,dt)}
  else if(e.type==='thorn'||e.type==='ember'||e.type==='brute'){
   const A=ENEMY_ATTACKS[e.type], sc=scalingFor(G.S,G.progress);
-  const dmg=n=>Math.max(1,Math.round(n*sc.enemyDamageMul));
+  const dmg=n=>Math.max(1,Math.round(n*(e.damageMul??sc.enemyDamageMul)));
   // ember heat aura: standing close builds burn (identity, not shared)
   if(e.type==='ember'&&adx<A.auraRange&&dy<60&&P.ifr<=0){
     e.auraT=(e.auraT||0)+dt;
@@ -271,30 +369,42 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
           damage:dmg(A.bombDmg),damageType:'fire',
           status:'burn',buildup:A.buildup}))} // attack sound already played above (was double)
       else if(e.atkName==='jet'){ // ember flame jet cone
-        if(inSector(e,A.jetRange,42))hurtPlayer(dmg(A.jetDmg),false,e.x,
-          {status:'burn',buildup:A.buildup});
-        e.hitDone=true}
+        if(inSector(e,A.jetRange,42)){e.hitDone=true;
+          hurtPlayer(dmg(A.jetDmg),false,e.x,
+          {status:'burn',buildup:A.buildup})}}
       else if(e.atkName==='whip'){ // thorn vine whip, mid range
-        if(inSector(e,A.whipRange,48))hurtPlayer(dmg(A.whipDmg),false,e.x,
-          {status:'bleed',buildup:A.buildup});
-        e.hitDone=true}}}
+        if(inSector(e,A.whipRange,48)){e.hitDone=true;
+          hurtPlayer(dmg(A.whipDmg),false,e.x,
+          {status:'bleed',buildup:A.buildup})}}}}
   else if(e.state==='active'){e.st+=dt;
     if(e.atkName==='charge'){
       if(!e.hitDone&&adx<44&&dy<60){e.hitDone=true;
         hurtPlayer(dmg(A.chargeDmg),false,e.x,{guardBreak:true})}
-      if(e.st>=0.45){setSt('recover');e.cd=A.cd*sc.cooldownMul}}
+      // Elite brute (audit9 #39): charge into a wall bounces into slam.
+      if(e.elite&&e.wall!==0&&e.st>0.08){e.atkName='slam';
+        e.dir=-e.wall;e.vx=e.dir*240;e.vy=-430;e.st=0.2;e.hitDone=false;
+        burst(e.x,e.y+30,20,'#d7e2f0',190,0.6,120,2);
+        sfx.enemyAttack(audioType(e),e.x,e.y)}
+      else if(e.st>=0.45){if(!e.hitDone)e._retreatT=0.8;
+        setSt('recover');e.cd=A.cd*sc.cooldownMul}}
     else if(e.atkName==='slam'){
       if(e.onG&&e.st>0.2&&!e.hitDone){e.hitDone=true;sfx.land();
         G.trauma=Math.min(1,G.trauma+0.4);
         if(adx<86&&P.onG)hurtPlayer(dmg(A.slamDmg),false,e.x,{guardBreak:true});
         setSt('recover');e.cd=A.cd*sc.cooldownMul}}
-    else if(e.st>=0.22){setSt('recover');e.cd=A.cd*sc.cooldownMul}}
+    else if(e.st>=0.22){if(!e.hitDone)e._retreatT=0.8;
+      setSt('recover');e.cd=A.cd*sc.cooldownMul}}
   else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2600*dt);
     if(e.st>=A.recover)setSt('idle')}
-  else{const see=perceives(e,310);
+  else{const see=e._sees;
     const aggro=1+(e.type==='shade'||e.type==='acolyte'
       ?factionEffects(G.progress).abyssAggro:0);
-    if(see&&adx>74){e.dir=Math.sign(dx);e.vx=groundAhead(e,e.dir)?e.dir*A.speed*aggro:0;G.combatT=Math.max(G.combatT,2)}
+    if(see&&e._retreatT>0&&adx<160){e.dir=Math.sign(dx)||e.dir;
+      e.vx=groundAhead(e,-e.dir)?-e.dir*A.speed:0}
+    else if(see&&adx>74){e.dir=Math.sign(dx);
+      const rv=roleVelocity(e,dx,adx,A.speed);
+      e.vx=rv!==null?rv:(groundAhead(e,e.dir)||P.y>e.y+60)
+        ?e.dir*A.speed*aggro:0;G.combatT=Math.max(G.combatT,2)}
     else if(see&&e.cd<=0&&directorAllows(e)){e.dir=Math.sign(dx)||e.dir;
       // pick by identity + range, never the same shared attack.
       // audit7 elite pattern: never repeat the same attack twice in a
@@ -306,7 +416,13 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
       e.atkName=adx>far?pair[0]:pair[1];
       if(e.elite&&e.lastAtk===e.atkName)
         e.atkName=pair[0]===e.atkName?pair[1]:pair[0];
+      // projectile attacks need LOS; through a wall, close instead
+      if((e.atkName==='snare'||e.atkName==='bomb')&&losBlocked(e))
+        e.atkName=pair[1];
       e.lastAtk=e.atkName;
+      e._nextTele=(e.atkName==='slam'||e.atkName==='charge')
+        ?'unblockable':(e.atkName==='snare'||e.atkName==='bomb')
+        ?'ranged':'melee';
       setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
     else e.vx=approach(e.vx,0,1400*dt)}
   collide(e,dt)}

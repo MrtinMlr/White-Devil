@@ -9,7 +9,7 @@ import { collide } from '../engine/physics.js';
 import { hurtPlayer, tickStatus } from './player.js';
 import { updateBossBar } from '../ui/hud.js';
 import { burst, addShake, addDecal } from '../systems/particles.js';
-import { makeEnemyProjectile } from '../systems/progression.js';
+import { makeEnemyProjectile,tickPoiseRegen } from '../systems/progression.js';
 import { scalingFor } from '../systems/difficulty.js';
 // Bosses (audit3 #4/#5/#6): per-boss attack libraries + identity mechanics.
 //  frost-guardian  armor plate: hits chip armor; break -> weak core +
@@ -100,9 +100,19 @@ export const isWeakHit = (e, hitX, hitY) => {
 //   e.hp -= r.damage;  // r.weakHit / r.armorBroken drive feedback
 export function resolveBossDamage(e, dmg, hit = {}) {
   let out = Math.max(0, dmg), weakHit = false, armorBroken = false;
+  // Charge armor (audit9 #18): a charging boss shrugs off 65%.
+  if (e.state === 'active' && e.atkName === 'charge') {
+    burst(e.x, e.y + 24, 8, '#cfd6ff', 150, 0.4, 60, 2,
+      { dir: -e.dir > 0 ? 0 : Math.PI, spread: 1.2, streak: true });
+    return { damage: Math.max(1, Math.round(out * 0.35)),
+      weakHit, armorBroken, chargeArmored: true };
+  }
   if (e.id === 'frost-guardian' && e.armor > 0 && !e.armorBroken) {
     e.armor -= out;
-    out = Math.round(out * 0.45); // plate absorbs most of it
+    // v8.3 balance (audit9): plate resistance ~55% -> 20%. The old
+    // 0.45 made the first boss a 10-combo wall; 0.8 lands ~8 combos
+    // with the finisher (docs/BALANCE-TTK.md).
+    out = Math.round(out * 0.8);
     if (e.armor <= 0) {
       e.armor = 0; e.armorBroken = true; armorBroken = true;
       exposeWeakPoint(e, 3.2, 2.0);
@@ -210,7 +220,7 @@ export function updateBoss(e, dt) {
   const dx = P.x - e.x, adx = Math.abs(dx), dy = Math.abs(P.y - e.y);
   const setSt = s => { e.state = s; e.st = 0; e.hitDone = false; };
   const sc = scalingFor(G.S, G.progress);
-  tickStatus(e, dt, false); updateBossBar(e);
+  tickStatus(e, dt, false); tickPoiseRegen(e, dt); updateBossBar(e);
   if (e.weakT > 0) e.weakT -= dt;
   if (e.finisherT > 0) e.finisherT -= dt;
   if (!e.awake) { collide(e, dt); return; }
@@ -223,7 +233,8 @@ export function updateBoss(e, dt) {
   if (!e.challenge) startChallenge(e);
   tickChallenge(e, dt);
   // Leash: fleeing far from the arena (or dying) resets the fight cleanly.
-  if (P.dead || P.x < (e.arena?.[0] ?? e.home - 340) - 320) {
+  if (P.dead || P.x < (e.arena?.[0] ?? e.home - 340) - 320 ||
+      P.x > (e.arena?.[1] ?? e.home + 280) + 320) { // symmetric leash
     resetBoss(e); return;
   }
   e._musT = (e._musT || 0) - dt;
@@ -245,7 +256,7 @@ export function updateBoss(e, dt) {
   if (e.gravityT > 0) { e.gravityT -= dt;
     if (!P.dead) { P.vx += clamp(e.x - P.x, -1, 1) * 620 * dt;
       if (adx < 60) hurtPlayer(Math.round(6 * sc.bossDamageMul), false, e.x,
-        { status: 'curse', buildup: 12 }); } }
+        { status: 'curse', buildup: 12, fromBoss: true }); } }
   // warden heat: passive build in phase 3, vent = weak point
   if (e.id === 'ashen-warden') {
     e.heat = clamp((e.heat || 0) + dt * (e.phase === 3 ? 5 : 2), 0, 100);
@@ -257,18 +268,31 @@ export function updateBoss(e, dt) {
     (e.id === 'pale-bishop' ? 0.72 : 1) *
     (e.challenge?.mods.enraged ? 1.2 : 1); // replay enraged
   const atk = bossLib(e)[e.atkName || 'slash'] || FALLBACK_LIB.slash;
+  // v8.3 balance: phase-1 boss damage x0.8 (learn the moveset first).
   const dmgOf = base => Math.max(1, Math.round(
     (base + (e.phase === 3 ? 5 : 0)) * sc.bossDamageMul *
+    (e.phase === 1 ? 0.8 : 1) *
     (e.challenge?.mods.enraged ? 1.3 : 1) *
     (e.challenge?.mods.ngPlus ? 1.18 : 1)));
-  if (e.state === 'windup') { e.st += dt; e.vx = 0;
+  if (e.state === 'windup') { e.st += dt;
+    // Strafe/step-in during windup (audit9 #18): casters drift to keep
+    // their ring, melee bosses step in — windup is not a statue.
+    if (['volley', 'gravity', 'spellCircle', 'emberRain', 'voidRift']
+        .includes(e.atkName))
+      e.vx = (adx < 210 ? -e.dir : e.dir) * 62;
+    else if (e.atkName === 'slash') e.vx = e.dir * 46;
+    else e.vx = 0;
     const tele = atk.tele * (e.phase === 3 ? 0.78 : 1) * sc.telegraphMul;
-    if (e.st >= tele) { setSt('active'); sfx.bossSwing(e.x, e.y + 24); // boss's own swing, not player's
+    if (e.st >= tele) { setSt('active'); sfx.bossSwing(e.x, e.y + 24);
       if (e.id === 'ashen-warden') e.heat = clamp((e.heat || 0) + 14, 0, 100);
-      if (e.atkName === 'leap' || e.atkName === 'slam') {
-        e.vy = e.atkName === 'slam' ? -380 : -600; e.vx = e.dir * 200; }
+      if (!bossLib(e)[e.atkName]) { // no silent fallback (audit9 #30)
+        if (G.debug) console.warn('boss unknown attack', e.id, e.atkName);
+        e.atkName = 'slash'; }
+      if (e.atkName === 'slam') { e.vy = -380; e.vx = e.dir * 200; }
       if (e.atkName === 'volley') { const holy = e.id === 'pale-bishop';
-        for (let i = -1; i <= 1; i++)
+        // Bishop phase 3 (audit9 #19): five-shot sun volley.
+        const shots = holy && e.phase === 3 ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
+        for (const i of shots)
           spawnProj(e, { x: e.x + e.dir * 30, y: e.y + 10,
             vx: e.dir * (300 + i * 40), vy: -60 + i * 55,
             kind: holy ? 'holy' : 'abyss', damage: dmgOf(atk.dmg),
@@ -286,9 +310,13 @@ export function updateBoss(e, dt) {
       if (e.atkName === 'gravity') { e.gravityT = 1.6; sfx.enemyTelegraph('boss',e.x,e.y);
         burst(e.x, e.y + 20, 30, '#f0d48a', 160, 0.8, 0, 2); }
       if (e.atkName === 'teleport') {
+        // Afterimage (audit9 #18): the old body lingers as a ghost.
+        (G.afterimages = G.afterimages || []).push(
+          { x: e.x, y: e.y, dir: e.dir, id: e.id, t: 0, boss: true });
         burst(e.x, e.y + 26, 24, '#c4a6ff', 170, 0.6, 0, 2);
         e.x = clamp(P.x - e.dir * 86, ...(e.arena || [e.home - 340, e.home + 280]));
-        e.dir = Math.sign(P.x - e.x) || e.dir; e.vx = e.dir * 360; }
+        e.dir = Math.sign(P.x - e.x) || e.dir; e.vx = e.dir * 360;
+        burst(e.x, e.y + 26, 18, '#c4a6ff', 150, 0.5, 0, 2); }
       if (e.atkName === 'spellCircle') {
         for (let i = 0; i < 5; i++)
           spawnProj(e, { x: P.x + (i - 2) * 46, y: P.y - 130, vx: 0, vy: 300,
@@ -307,7 +335,12 @@ export function updateBoss(e, dt) {
           damageType: 'abyssal', status: 'corruption', buildup: 35 });
         burst(P.x, 300, 26, '#a678ff', 180, 0.7, -40, 3); }
       if (e.atkName === 'arenaShift') { shiftArena(e);
-        exposeWeakPoint(e, 2.0, 1.8); addShake(0.55); }
+        exposeWeakPoint(e, 2.0, 1.8); addShake(0.55);
+        // Sovereign phase 3: the shift also tears a rift at the hero.
+        if (e.phase === 3) spawnProj(e, { x: P.x, y: 300, vx: 0, vy: 0,
+          kind: 'rift', ground: true, life: 2.2, r: 26,
+          damage: dmgOf(20), damageType: 'abyssal',
+          status: 'corruption', buildup: 35 }); }
     } }
   else if (e.state === 'active') { e.st += dt;
     if (e.atkName === 'charge') e.vx = e.dir * 430;
@@ -315,13 +348,32 @@ export function updateBoss(e, dt) {
       e.vx = e.dir * (e.phase === 3 ? 340 : 290);
     else if (e.atkName === 'shieldBash') e.vx = e.dir * 380;
     const reach = e.atkName === 'charge' ? 58 : e.atkName === 'shieldBash' ? 52 : 72;
-    if (!e.hitDone && atk.dmg > 0 && bossInSector(e, reach) &&
+    // Charge into the arena wall: self-stagger punish window (#18).
+    if (e.atkName === 'charge' && e.st > 0.1 &&
+        (e.wall !== 0 || e.x <= (e.arena?.[0] ?? -1e9) + 34 ||
+         e.x >= (e.arena?.[1] ?? 1e9) - 34) &&
+        Math.sign(e.vx) === e.dir) {
+      e.state = 'stagger'; e.st = 0; e.finisherT = 1.9; e.vx = 0;
+      exposeWeakPoint(e, 2.4, 1.9); addShake(0.65);
+      G.hitstop = Math.max(G.hitstop, 0.12); sfx.bossSlam(e.x, GY);
+      addDecal(e.x + e.dir * 30, GY + 2, 'rubble', 34);
+      burst(e.x + e.dir * 30, e.y + 30, 30, '#d7e2f0', 210, 0.7, 140, 3);
+      // Guardian phase 3: the crash sheds an ice wave both ways.
+      if (e.id === 'frost-guardian' && e.phase === 3)
+        for (const sgn of [-1, 1]) spawnProj(e,
+          { x: e.x + sgn * 36, y: 300, vx: sgn * 240, vy: 0,
+            kind: 'wave', ground: true, damage: dmgOf(16),
+            damageType: 'frost', status: 'frost', buildup: 35 });
+    }
+    else if (!e.hitDone && atk.dmg > 0 && bossInSector(e, reach) &&
         !['volley', 'wave', 'flameWave', 'gravity', 'spellCircle',
           'emberRain', 'voidRift', 'arenaShift'].includes(e.atkName)) {
       e.hitDone = true;
       hurtPlayer(dmgOf(atk.dmg), false, e.x,
-        { guardBreak: !!atk.guardBreak,
-          unblockable: e.atkName === 'slam' && e.phase === 3 }); }
+        { guardBreak: !!atk.guardBreak, fromBoss: true,
+          unblockable: e.atkName === 'slam' && e.phase === 3 });
+      if (e.atkName === 'shieldBash' && !P.dead) { // shove, not a tap
+        P.vx = e.dir * 520; P.vy = Math.min(P.vy, -140); } }
     const dur = e.atkName === 'charge' ? 0.42
       : e.atkName === 'slam' ? 0.9 : 0.2;
     if (e.atkName === 'slam' && e.onG && e.st > 0.25 && !e.landed) {
@@ -329,25 +381,72 @@ export function updateBoss(e, dt) {
       addDecal(e.x, GY + 2, 'scorch', 34);
       burst(e.x, e.y + 58, 26, '#d7e2f0', 190, 0.6, 160, 2);
       if (adx < 105 && P.onG && !e.hitDone) { e.hitDone = true;
-        hurtPlayer(dmgOf(atk.dmg), false, e.x, { guardBreak: true }); }
+        hurtPlayer(dmgOf(atk.dmg), false, e.x,
+          { guardBreak: true, fromBoss: true,
+            unblockable: e.phase === 3 }); }
       exposeWeakPoint(e, 2.2, 1.8); // core exposed after slam
     }
     if (e.st >= dur) { e.landed = false;
       e.comboLeft = (e.comboLeft || 0) - 1;
       if (e.atkName === 'slash' && e.comboLeft > 0 && adx < 200) {
-        setSt('windup'); e.st = (bossLib(e).slash?.tele || .6) * 0.45; }
-      else { setSt('recover'); e.cd = (e.phase === 3 ? 0.55 : 0.85) * sc.cooldownMul; } } }
+        // Chained slash gets a fresh telegraph cue (audit9 #30).
+        setSt('windup'); e.st = (bossLib(e).slash?.tele || .6) * 0.45;
+        e._teleKind = 'melee'; playSpatial('telegraph', e.x, e.y + 24);
+        burst(e.x + e.dir * 40, e.y + 6, 10, '#ffe9a8', 130, 0.35, 0, 2); }
+      // Warden phase 3: ember rain chains straight into a flame wave.
+      else if (e.id === 'ashen-warden' && e.phase === 3 &&
+          e.atkName === 'emberRain' && !e._chainUsed) {
+        e._chainUsed = true; e.atkName = 'flameWave';
+        e._teleKind = 'ranged'; setSt('windup');
+        playSpatial('telegraph', e.x, e.y + 24); }
+      else { e._chainUsed = false;
+        setSt('recover'); e.cd = (e.phase === 3 ? 0.55 : 0.85) * sc.cooldownMul; } } }
   else if (e.state === 'recover') { e.st += dt; e.vx = approach(e.vx, 0, 2200 * dt);
     if (e.st >= (e.phase === 1 ? 0.95 : 0.8)) setSt('idle'); }
-  else if (adx > 88) { e.dir = Math.sign(dx); e.vx = e.dir * spd; }
-  else if (e.cd <= 0) { e.dir = Math.sign(dx) || e.dir;
-    e.atkName = pickAttack(e, adx); e.comboLeft = e.phase; setSt('windup');
-    playSpatial('telegraph', e.x, e.y + 24); }
-  else e.vx = 0;
+  else {
+    // Boss reads the player (audit9 #19): heal-punish + anti-camp.
+    e._healPunishCD = Math.max(0, (e._healPunishCD || 0) - dt);
+    e._campT = P.block && adx < 210 ? (e._campT || 0) + dt : 0;
+    const lib = bossLib(e);
+    const punish = P.healT > 0 && e._healPunishCD <= 0
+      ? ['teleport', 'charge', 'volley', 'emberRain'].find(a => lib[a])
+      : null;
+    const campBreak = e._campT > 0.6
+      ? ['slam', 'shieldBash', 'spellCircle', 'voidRift', 'gravity']
+          .find(a => lib[a]) : null;
+    if ((punish || campBreak) && e.cd <= 0.25) {
+      e.dir = Math.sign(dx) || e.dir;
+      e.atkName = punish || campBreak;
+      if (punish) e._healPunishCD = 4;
+      e._campT = 0; e.comboLeft = e.phase; setSt('windup');
+      e._teleKind = lib[e.atkName]?.guardBreak ||
+        e.atkName === 'spellCircle' || e.atkName === 'voidRift'
+        ? 'unblockable' : 'melee';
+      playSpatial('telegraph', e.x, e.y + 24);
+    }
+    else if (adx > 88 && !punish) { e.dir = Math.sign(dx); e.vx = e.dir * spd; }
+    else if (e.cd <= 0) { e.dir = Math.sign(dx) || e.dir;
+      e.atkName = pickAttack(e, adx); e.comboLeft = e.phase;
+      setSt('windup');
+      const a2 = lib[e.atkName] || {};
+      e._teleKind = a2.guardBreak ||
+          (e.atkName === 'slam' && e.phase === 3) ? 'unblockable'
+        : ['volley', 'wave', 'flameWave', 'gravity', 'spellCircle',
+           'emberRain', 'voidRift', 'arenaShift'].includes(e.atkName)
+          ? 'ranged' : 'melee';
+      playSpatial('telegraph', e.x, e.y + 24); }
+    else e.vx = 0;
+  }
   if (e.cd > 0) e.cd -= dt;
   collide(e, dt);
   const [a0, a1] = e.arena || [e.home - 340, e.home + 280];
   e.x = clamp(e.x, a0, a1);
+  // Sovereign floats (audit9 #17): no ground contact except its dive.
+  if (e.id === 'abyss-sovereign' &&
+      !(e.atkName === 'slam' && e.state === 'active')) {
+    const targetY = GY - 82 + Math.sin(G.time * 2.1) * 6;
+    e.y += (targetY - e.y) * Math.min(1, dt * 5); e.vy = 0; e.onG = false;
+  }
 }
 function shiftArena(e) {
   e.arenaShift = (e.arenaShift || 0) + 1;

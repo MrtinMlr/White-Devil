@@ -156,7 +156,10 @@ test('unmuted decode: ogg/opus headers + granule durations match manifest', () =
 test('call sites pass boss id, ground surface and cultist audio name', () => {
   const player = readFileSync(join(ROOT, 'js/entities/player.js'), 'utf8');
   const enemies = readFileSync(join(ROOT, 'js/entities/enemies.js'), 'utf8');
-  assert.ok(player.includes('sfx.boss(e.id)'), 'phase roar must pass e.id');
+  const bossSrc = readFileSync(join(ROOT, 'js/entities/boss.js'), 'utf8');
+  // Phase trigger single source is boss.js updateBoss (audit9 #30).
+  assert.ok(bossSrc.includes('sfx.boss(e.id)'), 'phase roar must pass e.id');
+  assert.ok(!player.includes('e.phase=3'), 'no duplicate phase trigger');
   assert.ok(player.includes('sfx.boss(G.boss.id)'), 'arena wake must pass boss id');
   assert.ok(player.includes('sfx.step(groundSurface())'), 'step needs ground surface');
   assert.ok(player.includes('sfx.land(groundSurface())'), 'land needs ground surface');

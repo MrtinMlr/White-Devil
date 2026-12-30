@@ -43,8 +43,8 @@ const atk = (startup, active, recovery, damage, poise, stamina, range,
   damageType, statusBuildup,
   cancel: { at: +(startup + active).toFixed(3), into: cancelInto },
 });
-const LIGHT_CANCEL = ['combo', 'roll', 'block'];
-const END_CANCEL = ['roll', 'block'];
+const LIGHT_CANCEL = ['combo', 'roll', 'block', 'skill'];
+const END_CANCEL = ['roll', 'block', 'skill'];
 
 export const WEAPONS = {
   // Bare fists (audit4 #3): a REAL unarmed weapon so fists_only / replay
@@ -162,10 +162,10 @@ export const RELICS = {
     'چکمهٔ زائر', "Pilgrim's Boots",
     'هزار فرسنگ برف را دیده‌اند؛ سرعت حرکت +۶٪.',
     'They have seen a thousand leagues of snow; move speed +6%.'),
-  blood_chalice: relic('blood_chalice', 2, 'rare', 'abyssal', 'flaskHeal', 18,
+  blood_chalice: relic('blood_chalice', 2, 'rare', 'abyssal', 'physicalDamageMul', 0.10,
     'جام خون', 'Blood Chalice',
-    'خون مقدس در آن غلیظ‌تر می‌شود؛ درمان هر جرعه +۱۸.',
-    'Holy blood thickens within it; flask healing +18.'),
+    'خون در آن غلیظ می‌شود و بازو را سنگین‌تر می‌کند؛ آسیب فیزیکی +۱۰٪.',
+    'Blood thickens within it and heavies the arm; physical damage +10%.'),
   soul_lantern: relic('soul_lantern', 1, 'uncommon', 'any', 'soulsGainMul', 0.15,
     'فانوس روح', 'Soul Lantern',
     'ارواح سرگردان به نورش جذب می‌شوند؛ روح دریافتی +۱۵٪.',
@@ -178,10 +178,10 @@ export const RELICS = {
     'مهر اخگر', 'Ember Seal',
     'اخگری که هرگز خاموش نمی‌شود؛ هر ضربه +۱۰ انباشت سوختگی.',
     'An ember that never dies; +10 burn buildup per hit.'),
-  grave_bell: relic('grave_bell', 1, 'uncommon', 'any', 'statusResist', 0.20,
+  grave_bell: relic('grave_bell', 1, 'uncommon', 'any', 'relicSlots', 1,
     'زنگ گور', 'Grave Bell',
-    'صدایش نفرین‌ها را دور می‌کند؛ مقاومت در برابر وضعیت‌ها +۲۰٪.',
-    'Its tolling keeps curses at bay; status resistance +20%.'),
+    'صدایش جا برای یک یادگار دیگر باز می‌کند؛ +۱ اسلات یادگار.',
+    'Its tolling makes room for one more relic; +1 relic slot.'),
   quickstep_charm: relic('quickstep_charm', 1, 'uncommon', 'human', 'rollCostMul', -0.15,
     'طلسم گام سبک', 'Quickstep Charm',
     'غلتیدن سبک‌تر می‌شود؛ هزینهٔ استقامت غلت −۱۵٪.',
@@ -206,10 +206,10 @@ export const RELICS = {
     'قلب مغاک', 'Void Heart',
     'در تاریکی مغاک می‌تپد؛ هر ضربه +۱۶ انباشت فساد.',
     'It beats in the dark of the Abyss; +16 corruption buildup per hit.'),
-  executioners_mark: relic('executioners_mark', 2, 'epic', 'abyssal', 'counterMul', 0.25,
+  executioners_mark: relic('executioners_mark', 2, 'epic', 'abyssal', 'critMul', 0.40,
     'نشان جلاد', "Executioner's Mark",
-    'ضربهٔ پس از دفع یا گریز بی‌نقص، ۲۵٪ مرگبارتر است.',
-    'Counter hits after a parry or perfect dodge deal +25% damage.'),
+    'ضربهٔ بحرانی جلاد، سر را از تن جدا می‌کند؛ ضریب بحرانی +۰٫۴.',
+    'The executioner\u2019s crit takes the head clean off; crit multiplier +0.4.'),
   // Risk relics (v7.1): strong upside, real downside. penalty is summed by
   // computeStats exactly like effect; extras.RISK_RELICS mirrors these ids.
   glass_halo: { ...relic('glass_halo', 2, 'epic', 'holy', 'holyDamageMul', 0.30,
@@ -360,6 +360,17 @@ export const ITEMS = {
   shrine_key: item('shrine_key', 'key', 'epic', 1, null, 0,
     'کلید زیارتگاه', 'Shrine Key',
     'درهای بستهٔ زیارتگاه‌های قدیم را باز می‌کند.', 'Opens the sealed doors of the old shrines.'),
+  // v8.3 (audit9 P0): the two authored key pickups are INDEPENDENT items.
+  // They used to both map to shrine_key (stack 1), so the second key was
+  // silently eaten by the stack cap while its pickup still consumed.
+  cathedral_seal: item('cathedral_seal', 'key', 'epic', 1, null, 0,
+    'مهر کلیسا', 'Cathedral Seal',
+    'مهر سپید کلیسای توخالی؛ سنگین‌تر از آن است که به نظر می‌رسد.',
+    'The pale seal of the Hollow Cathedral; heavier than it looks.'),
+  ashen_forge_key: item('ashen_forge_key', 'key', 'epic', 1, null, 0,
+    'کلید کورهٔ خاکستر', 'Ashen Forge Key',
+    'کلید کورهٔ شهر خاکستر؛ هنوز گرم است.',
+    'Key to the Ashen City forge; it is still warm.'),
   pale_iron: item('pale_iron', 'material', 'uncommon', 99, null, 40,
     'آهن سپید', 'Pale Iron',
     'فلزی رنگ‌پریده برای ارتقای سلاح.', 'Pale metal for upgrading weapons.'),
@@ -469,53 +480,54 @@ export function grantItem(progress, itemId, count = 1, opts = {}) {
 }
 
 // ------------------------------------------------------------- enemy loot
-// souls: fixed grant matching player.js (min==max today; range-ready).
+// souls: +-20% variance range around the base grant (audit9 #56);
+// player.js rolls the same variance on e.souls, rare x5 'soul bloom'.
 // drops: chance is 0..1 per kill; guaranteed drops use chance 1.
 export const ENEMY_LOOT = {
-  husk: { souls: { min: 60, max: 60 }, drops: [
+  husk: { souls: { min: 48, max: 72 }, drops: [
     { item: 'grave_ash', chance: 0.45, min: 1, max: 2 },
     { item: 'throwing_knife', chance: 0.15, min: 1, max: 3 },
     { item: 'pale_iron', chance: 0.08, min: 1, max: 1 },
   ] },
-  cult: { souls: { min: 90, max: 90 }, drops: [
+  cult: { souls: { min: 72, max: 108 }, drops: [
     { item: 'soul_shard', chance: 0.30, min: 1, max: 1 },
     { item: 'cleansing_salt', chance: 0.20, min: 1, max: 1 },
     { item: 'firebomb', chance: 0.12, min: 1, max: 2 },
   ] },
-  wraith: { souls: { min: 80, max: 80 }, drops: [
+  wraith: { souls: { min: 64, max: 96 }, drops: [
     { item: 'grave_ash', chance: 0.35, min: 1, max: 2 },
     { item: 'frost_crystal', chance: 0.10, min: 1, max: 1 },
     { item: 'soul_shard', chance: 0.15, min: 1, max: 1 },
   ] },
-  brute: { souls: { min: 160, max: 160 }, drops: [
+  brute: { souls: { min: 128, max: 192 }, drops: [
     { item: 'pale_iron', chance: 0.65, min: 1, max: 2 },
     { item: 'stamina_tonic', chance: 0.25, min: 1, max: 1 },
     { item: 'ember_heart', chance: 0.12, min: 1, max: 1 },
   ] },
-  cultist: { souls: { min: 90, max: 90 }, drops: [
+  cultist: { souls: { min: 72, max: 108 }, drops: [
     { item: 'soul_shard', chance: 0.30, min: 1, max: 1 },
     { item: 'cleansing_salt', chance: 0.20, min: 1, max: 1 } ] },
-  acolyte: { souls: { min: 110, max: 110 }, drops: [
+  acolyte: { souls: { min: 88, max: 132 }, drops: [
     { item: 'cleansing_salt', chance: 0.35, min: 1, max: 1 },
     { item: 'soul_shard', chance: 0.25, min: 1, max: 1 },
     { item: 'frost_crystal', chance: 0.08, min: 1, max: 1 } ] },
-  thorn: { souls: { min: 120, max: 120 }, drops: [
+  thorn: { souls: { min: 96, max: 144 }, drops: [
     { item: 'grave_ash', chance: 0.40, min: 1, max: 2 },
     { item: 'throwing_knife', chance: 0.20, min: 1, max: 2 },
     { item: 'pale_iron', chance: 0.12, min: 1, max: 1 } ] },
-  ember: { souls: { min: 150, max: 150 }, drops: [
+  ember: { souls: { min: 120, max: 180 }, drops: [
     { item: 'ember_heart', chance: 0.22, min: 1, max: 1 },
     { item: 'firebomb', chance: 0.25, min: 1, max: 1 },
     { item: 'pale_iron', chance: 0.30, min: 1, max: 1 } ] },
-  shade: { souls: { min: 140, max: 140 }, drops: [
+  shade: { souls: { min: 112, max: 168 }, drops: [
     { item: 'soul_shard', chance: 0.35, min: 1, max: 2 },
     { item: 'grave_ash', chance: 0.30, min: 1, max: 2 },
     { item: 'frost_crystal', chance: 0.10, min: 1, max: 1 } ] },
-  shieldbearer: { souls: { min: 175, max: 175 }, drops: [
+  shieldbearer: { souls: { min: 140, max: 210 }, drops: [
     { item: 'pale_iron', chance: 0.45, min: 1, max: 2 },
     { item: 'cleansing_salt', chance: 0.2, min: 1, max: 1 } ] },
   dummy: { souls: { min: 0, max: 0 }, drops: [] },
-  boss: { souls: { min: 600, max: 600 }, drops: [
+  boss: { souls: { min: 480, max: 720 }, drops: [
     // boss soul item itself is granted via registry BOSS_SOUL_ITEM (v7)
     { item: 'gate_key', chance: 1, min: 1, max: 1 },
     { item: 'pale_iron', chance: 1, min: 3, max: 3 },
@@ -697,13 +709,31 @@ export function computeStats(base = {}, weapon = 'longsword', relics = [],
   const A = {
     vitality: attr('vitality', 'vit'), endurance: attr('endurance', 'end'),
     strength: attr('strength', 'str'), dexterity: attr('dexterity', 'dex'),
-    faith: attr('faith', 'fai'), abyss: attr('abyss', 'aby'),
+    faith: attr('faith', 'fai') !== 10 || attrs.arc === undefined
+      ? attr('faith', 'fai') : clamp(num(attrs.arc, 10), 1, 99),
+    abyss: attr('abyss', 'aby'),
   };
   const form = moralityFormOf(morality);
   const formFx = form === 'devil' ? { damageMul: 0.18 }
     : form === 'angel' ? { flaskHeal: 16, holyDamageMul: 0.10 }
     : { soulsGainMul: 0.05, staminaRegen: 4 };
 
+  // v8.3 (audit9 #50): every purchasable attribute moves a derived stat
+  // even before weapon scaling, so no attribute point is ever a no-op.
+  // (vit/end already feed maxHp/maxStamina below; str/dex/fai/aby here.)
+  fx.physicalDamageMul = (fx.physicalDamageMul || 0) +
+    Math.max(0, A.strength - 10) * 0.003;
+  fx.critChance = (fx.critChance || 0) +
+    Math.max(0, A.dexterity - 10) * 0.002;
+  fx.rollCostMul = (fx.rollCostMul || 0) -
+    Math.max(0, A.dexterity - 10) * 0.004;
+  fx.holyDamageMul = (fx.holyDamageMul || 0) +
+    Math.max(0, A.faith - 10) * 0.003;
+  fx.flaskHeal = (fx.flaskHeal || 0) + Math.max(0, A.faith - 10) * 1;
+  fx.abyssalDamageMul = (fx.abyssalDamageMul || 0) +
+    Math.max(0, A.abyss - 10) * 0.003;
+  fx.soulsGainMul = (fx.soulsGainMul || 0) +
+    Math.max(0, A.abyss - 10) * 0.002;
   const scaling = wpn.scaling || {};
   const attackPower = 1 + Object.keys(scaling).reduce(
     (sum, k) => sum + Math.max(0, (A[k] ?? 10) - 10) * num(scaling[k], 0), 0);
@@ -742,7 +772,7 @@ export function computeStats(base = {}, weapon = 'longsword', relics = [],
       + (A.endurance - 10) * 5 + F('maxStamina'))),
     staminaRegen: Math.max(0, num(base.staminaRegen, 36) + F('staminaRegen')
       + (formFx.staminaRegen || 0)),
-    moveSpeed: Math.max(1, Math.round(num(base.moveSpeed, 262) * (1 + F('moveSpeedMul')))),
+    moveSpeed: Math.max(1, Math.round(num(base.moveSpeed, 295) * (1 + F('moveSpeedMul')))),
     rollCost: Math.max(1, Math.round(num(base.rollCost, 19) * (1 + F('rollCostMul')))),
     flaskCount: Math.max(0, Math.round(num(base.flaskCount, 3) + F('flaskCount'))),
     flaskHeal: Math.max(0, Math.round(num(base.flaskHeal, 42) + F('flaskHeal')
@@ -753,6 +783,8 @@ export function computeStats(base = {}, weapon = 'longsword', relics = [],
     defense: clamp(num(base.defense, 0) + F('defense'), 0, 0.75),
     attackPower: +attackPower.toFixed(4),
     damageMul: +damageMul.toFixed(4),
+    physicalDamageMul: +typeMul('physical').toFixed(4),
+    rollCostMul: +(1 + F('rollCostMul')).toFixed(4),
     holyDamageMul: +typeMul('holy').toFixed(4),
     abyssalDamageMul: +typeMul('abyssal').toFixed(4),
     critChance: clamp(0.03 + F('critChance'), 0, 1),
@@ -858,20 +890,38 @@ export function infuseWeapon(progress, weaponId, infusionId, opts = {}) {
   return { ok: true, infusion: infusionId, cost, price: chk.price,
     soulsDelta: spend(progress, cost, chk.price, opts) };
 }
+// v8.3 (audit9 #47): ONE forge economy. This table is canonical for the
+// smith, shrine and field crafting alike (station gates where a recipe
+// is offered); extras.RECIPES/canCraft/craft are adapters over it, and
+// the old duplicate extras UPGRADE/INFUSIONS tables are gone.
 export const CRAFT_RECIPES = {
-  firebomb: { id: 'firebomb', out: 'firebomb', outCount: 1, souls: 30,
-    materials: { ember_heart: 1, grave_ash: 1 } },
-  frost_bomb: { id: 'frost_bomb', out: 'frost_bomb', outCount: 1, souls: 30,
-    materials: { frost_crystal: 1, grave_ash: 1 } },
-  cleansing_salt: { id: 'cleansing_salt', out: 'cleansing_salt', outCount: 1, souls: 20,
-    materials: { grave_ash: 2 } },
-  stamina_tonic: { id: 'stamina_tonic', out: 'stamina_tonic', outCount: 1, souls: 20,
-    materials: { grave_ash: 1 } },
+  firebomb: { id: 'firebomb', out: 'firebomb', outCount: 2, souls: 30,
+    station: 'smith', materials: { ember_heart: 1, grave_ash: 2 } },
+  frost_bomb: { id: 'frost_bomb', out: 'frost_bomb', outCount: 2, souls: 30,
+    station: 'smith', materials: { frost_crystal: 1, grave_ash: 2 } },
+  throwing_knife: { id: 'throwing_knife', out: 'throwing_knife',
+    outCount: 5, souls: 15, station: 'anywhere',
+    materials: { pale_iron: 1 } },
+  stamina_tonic: { id: 'stamina_tonic', out: 'stamina_tonic', outCount: 2,
+    souls: 20, station: 'anywhere', materials: { grave_ash: 3 } },
+  cleansing_salt: { id: 'cleansing_salt', out: 'cleansing_salt',
+    outCount: 2, souls: 25, station: 'shrine',
+    materials: { grave_ash: 2, soul_shard: 1 } },
   soul_shard: { id: 'soul_shard', out: 'soul_shard', outCount: 1, souls: 0,
-    materials: { grave_ash: 3 } },
+    station: 'shrine', materials: { grave_ash: 6 } },
+  holy_blood_flask: { id: 'holy_blood_flask', out: 'holy_blood_flask',
+    outCount: 1, souls: 120, station: 'shrine',
+    materials: { soul_shard: 2, frost_crystal: 1 } },
 };
+// Legacy extras recipe ids (craft_*) resolve to the same canonical rows.
+export const CRAFT_RECIPE_ALIASES = { craft_firebomb: 'firebomb',
+  craft_frost_bomb: 'frost_bomb', craft_knives: 'throwing_knife',
+  craft_tonic: 'stamina_tonic', craft_salt: 'cleansing_salt',
+  craft_soul_shard: 'soul_shard', craft_flask_charge: 'holy_blood_flask' };
+export const craftRecipe = id =>
+  CRAFT_RECIPES[CRAFT_RECIPE_ALIASES[id] || id] || null;
 export function craftItem(progress, recipeId, opts = {}) {
-  const r = CRAFT_RECIPES[recipeId];
+  const r = craftRecipe(recipeId);
   if (!progress || !r || !ITEMS[r.out]) return { ok: false, reason: 'unknown-recipe' };
   for (const [m, n] of Object.entries(r.materials))
     if ((progress.items?.[m] || 0) < n)
@@ -947,11 +997,20 @@ export function makeProjectile(o = {}) {
     color: o.color || null, source: o.source || null,
   };
 }
+// v8.3 (audit9 #75): consumables scale with the build instead of going
+// stale mid-game: throw damage rides attackPower + damageMul at 80%.
+export const consumableDamage = (itemId, st = {}) => {
+  const base = ITEMS[itemId]?.effect?.value ?? 18;
+  const scale = 1 + Math.max(0, num(st.attackPower, 1) - 1) * 0.8 +
+    Math.max(0, num(st.damageMul, 1) - 1);
+  return Math.max(1, Math.round(base * scale));
+};
 export const makePlayerProjectile = (itemId, x, y, dir, opts = {}) => {
   const fx = ITEMS[itemId]?.effect || {};
   return makeProjectile({ x, y, vx: dir * num(opts.speed, 420), vy: num(opts.vy, -40),
     kind: 'player', ownerTeam: TEAM.PLAYER, source: itemId,
-    damage: fx.value ?? opts.damage ?? 18,
+    damage: opts.damage ?? (opts.stats ? consumableDamage(itemId, opts.stats)
+      : fx.value ?? 18),
     damageType: fx.damageType || 'physical',
     status: fx.statusBuildup ? Object.keys(fx.statusBuildup)[0] : null,
     buildup: fx.statusBuildup ? Object.values(fx.statusBuildup)[0] : 0, ...opts });
@@ -1058,11 +1117,114 @@ export function tickShadowDash(P, dt) {
   if (P.dashCD > 0) P.dashCD = Math.max(0, P.dashCD - dt);
   if (P.onG) P.airDashes = 0;
   if (P.dashT === undefined) return false;
+  const prof = P._dashProfile || SHADOW_DASH;
+  // Base dash is ground-only: leaving the ground ends it, so it can
+  // never substitute for Shadow Dash across rift gaps (audit9 #165).
+  if (prof === BASE_DASH && !P.onG) {
+    P.dashT = undefined; P._dashProfile = null; return false; }
   P.dashT += dt;
-  const p = P.dashT / SHADOW_DASH.time;
-  if (p >= 1) { P.dashT = undefined; P.vx = (P.dashDir || P.dir) * 300; return false; }
-  P.vx = (P.dashDir || P.dir) * SHADOW_DASH.speed * (1 - 0.35 * p);
-  P.vy = Math.min(P.vy || 0, 40); // hover through the dash
+  const p = P.dashT / prof.time;
+  if (p >= 1) { P.dashT = undefined; P._dashProfile = null;
+    P.vx = (P.dashDir || P.dir) * (prof === BASE_DASH ? 260 : 300);
+    return false; }
+  P.vx = (P.dashDir || P.dir) * prof.speed * (1 - 0.35 * p);
+  if (prof !== BASE_DASH) P.vy = Math.min(P.vy || 0, 40); // shadow hover
+  return true;
+}
+// Base dash (audit9 #165): a short ground dash from the start of the
+// game; Shadow Dash remains the longer air-capable upgrade and every
+// dash-rift gate still requires the ability (gateState above).
+export const BASE_DASH = { time: 0.16, speed: 520, cooldown: 0.7,
+  stamina: 10, iframes: 0.12, airUses: 0 };
+export function canBaseDash(P) {
+  return !P.dead && P.onG && (P.dashCD || 0) <= 0 &&
+    P.dashT === undefined &&
+    (P.st === undefined || P.st >= BASE_DASH.stamina);
+}
+export function startDash(P, dir, progress) {
+  if (hasAbility(progress, 'shadow-dash')) {
+    if (!startShadowDash(P, dir, progress)) return false;
+    P._dashProfile = SHADOW_DASH; P._dashBase = false; return true; }
+  if (!canBaseDash(P)) return false;
+  P.dashDir = Math.sign(dir) || P.dir || 1; P.dir = P.dashDir;
+  P.dashT = 0; P.dashCD = BASE_DASH.cooldown;
+  P._dashProfile = BASE_DASH; P._dashBase = true;
+  if (P.st !== undefined) P.st = Math.max(0, P.st - BASE_DASH.stamina);
+  P.ifr = Math.max(P.ifr || 0, BASE_DASH.iframes);
+  P.vx = P.dashDir * BASE_DASH.speed;
+  P.atkT = undefined; P.rollT = undefined;
+  return true;
+}
+
+// ------------------------------------------------- combat feel (v8.3 p2)
+// Pure helpers consumed by player/enemies/boss/render; unit-tested in
+// tests/combat.test.mjs so feel numbers cannot silently drift.
+export const CAST_RANGE = 400; // casters never fire from offscreen
+export const canCastAt = (adx, dy = 0) =>
+  Math.abs(adx) > 90 && Math.abs(adx) < CAST_RANGE && Math.abs(dy) < 130;
+export const nextComboIndex = (combo, len) =>
+  (combo + 1) % Math.max(1, len || 1);
+// Cancel consumer gate: attack def's cancel:{at,into} data (audit9 #8).
+export const cancelReady = (atk, atkT, action) => !!atk?.cancel &&
+  atkT >= atk.cancel.at && atk.cancel.into.includes(action);
+export const hitstopForPoise = poise =>
+  Math.min(0.14, Math.max(0.03, 0.03 * (poise || 1)));
+export const shakeForPoise = poise =>
+  Math.min(0.6, 0.1 + 0.07 * (poise || 1));
+export const POGO_VY = -420;
+export const weaponSwapLocked = P => P.atkT !== undefined ||
+  P.rollT !== undefined || P.dashT !== undefined;
+// Step-up assist (audit9 #1): rise onto a ledge at most 18px above feet.
+export const STEP_UP_MAX = 18;
+export const stepUpFor = (feet, platTop) => {
+  const d = feet - platTop;
+  return d > 0 && d <= STEP_UP_MAX ? d : 0; };
+// Integer canvas scale snap (audit9 #34): >=1 integer, below in 0.5s.
+export const snapCanvasScale = s => s >= 1 ? Math.max(1, Math.floor(s))
+  : Math.max(0.5, Math.floor(s * 2) / 2);
+// Poise regen + cumulative stagger resistance (audit9 #14): poise
+// refills +1/s after 2s without a hit; each stagger raises maxPoise
+// by +1 up to +3 over the authored base, so stun-lock cannot repeat.
+export function tickPoiseRegen(e, dt) {
+  if (!e || e.dead || e.state === 'stagger') return e?.poise;
+  e._poiseIdle = (e._poiseIdle || 0) + dt;
+  if (e._poiseIdle > 2 && e.poise < e.maxPoise)
+    e.poise = Math.min(e.maxPoise, e.poise + dt * 1);
+  return e.poise;
+}
+export function applyStaggerResistance(e) {
+  if (e._baseMaxPoise === undefined) e._baseMaxPoise = e.maxPoise;
+  e._staggerCount = (e._staggerCount || 0) + 1;
+  e.maxPoise = e._baseMaxPoise + Math.min(3, e._staggerCount);
+  return e.maxPoise;
+}
+// Status combos (audit9 #37).
+export function statusComboFor(activeKinds, incoming) {
+  const has = k => activeKinds.includes(k);
+  if ((incoming === 'burn' && has('frost')) ||
+      (incoming === 'frost' && has('burn'))) return 'shatter';
+  if (incoming === 'bleed' && has('burn')) return 'hemorrhage';
+  if (incoming === 'burn' && has('bleed')) return 'hemorrhage';
+  return null;
+}
+// Swept projectile collision: segment (x0,y0)->(p.x,p.y) vs body AABB,
+// so fast shots cannot tunnel through thin targets between steps.
+export function projectileSweptHit(p, x0, y0, e) {
+  if (!p || !e || e.dead) return false;
+  const hw = (e.type === 'boss' ? 30 : e.type === 'brute' ||
+    e.type === 'thorn' || e.type === 'ember' ? 17 : 11) + (p.r || 6);
+  const hh = e.type === 'boss' ? 58 : e.type === 'brute' ||
+    e.type === 'thorn' || e.type === 'ember' ? 50
+    : (e.type === 'wraith' || e.type === 'shade') ? 34 : 42;
+  const rx0 = e.x - hw, rx1 = e.x + hw, ry0 = e.y, ry1 = e.y + hh;
+  let tmin = 0, tmax = 1;
+  const dx = p.x - x0, dy = p.y - y0;
+  for (const [o, d, lo, hi] of [[x0, dx, rx0, rx1], [y0, dy, ry0, ry1]]) {
+    if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) return false; }
+    else { let ta = (lo - o) / d, tb = (hi - o) / d;
+      if (ta > tb) [ta, tb] = [tb, ta];
+      tmin = Math.max(tmin, ta); tmax = Math.min(tmax, tb);
+      if (tmin > tmax) return false; } }
   return true;
 }
 
@@ -1132,5 +1294,6 @@ export function rollKillDrops(enemyType, regionId, rng = Math.random) {
     const ex = items.find(i => i.item === region.item);
     if (ex) ex.count += region.count; else items.push(region);
   }
-  return { souls: loot.souls?.min || 0, items };
+  const sMin = loot.souls?.min || 0, sMax = loot.souls?.max || sMin;
+  return { souls: sMin + Math.floor(rng() * (sMax - sMin + 1)), items };
 }

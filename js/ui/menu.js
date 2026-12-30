@@ -1,23 +1,30 @@
-import { G, P, resetPlayerTransientState } from '../core/state.js';
+import { G, P, VERSION, resetPlayerTransientState } from '../core/state.js';
 import { $, clamp, W, Bus } from '../core/utils.js';
-import { I18N, applyLang } from '../core/i18n.js';
+import { I18N, applyLang, REGION_NAMES, regionName, faDigits }
+  from '../core/i18n.js';
 import { audio, sfx, AudioSys, setVolumes, playDialogue, setBusVolume,
   getBusVolumes, setMuted, isMuted, playSfx, audioState, playTestBus } from '../audio.js';
-import { WORLD, GY, shrines, reset, loadRegion, ENEMY_STATS } from '../world/level.js';
+import { WORLD, GY, shrines, reset, loadRegion, ENEMY_STATS, BOSS_DEFS as BOSS_NAME_DEFS }
+  from '../world/level.js';
 import { burst, addShake } from '../systems/particles.js';
-import { toast, setBossName, applyHudPrefs } from './hud.js';
-import { saveProgress, hasSave, saveSettings, saveLang, loadSave, clearSave,
-  defaultProgress, slotInfo, setActiveSlot, canStartNgPlus,
-  startNgPlus } from '../systems/save.js';
-import { shiftMorality, MORALITY, recordDecision, endingId, recordNpcTalk,
-  factionEffects, shopPrice, addNpcTrust } from '../systems/morality.js';
+import { toast, setBossName, applyHudPrefs, showSaveDot } from './hud.js';
+import { saveProgress, flushSave, hasSave, saveSettings, saveLang,
+  loadSave, clearSave, defaultProgress, slotInfo, setActiveSlot,
+  newestSlot, hasBackup, restoreBackup, canStartNgPlus,
+  startNgPlus, exportSave, importSave, applyMeta, saveMeta }
+  from '../systems/save.js';
+import { shiftMorality, MORALITY, recordDecision, recordNpcTalk,
+  factionEffects, shopPrice, addNpcTrust, applyDecisionChoice,
+  shrineCleanse, cleanseCost } from '../systems/morality.js';
 import { WEAPONS, RELICS, SKILLS, SKILL_BY_ID, ITEMS, canUnlock, equipRelic,
   DEFAULT_RELIC_SLOTS, weaponStateOf, upgradeWeapon, infuseWeapon,
   craftItem, sellItem, sellPrice, sellableItems, upgradeCost, INFUSIONS,
   CRAFT_RECIPES, makePlayerProjectile, weaponTier, REGION_MATERIAL_DROPS,
+  consumableDamage, weaponSwapLocked,
   ENEMY_RESISTANCES, ENEMY_LOOT, computeStats, grantItem, canGrantItem } from '../systems/progression.js';
 import { NPCS, QUESTS, ENDINGS, FACTIONS, visibleCodex,
-  codexCompletion, npcGreeting } from '../systems/narrative.js';
+  codexCompletion, npcGreeting, DECISIONS, endingFor,
+  discoverCodexFor, dialogueCondMet } from '../systems/narrative.js';
 import { startQuest, claimQuest, questStatus, visibleQuests,
   discoverSecretQuests, questObjectiveHud } from '../systems/quests.js';
 import { REGION_NPC_MAP } from '../systems/registry.js';
@@ -32,12 +39,13 @@ import { validateExtras, ACHIEVEMENTS, BOSS_SOUL_CHOICES, bossSoulChoice,
   BOSS_IDS, BOSS_DEFS, BOSS_REPLAY_MODS, formatTime,
   speedrunStart, speedrunSplit, speedrunFinish, speedrunElapsed,
   recordGhostSample, pruneGhost, regionDropTable, resolveStance, STANCES,
-  socketEffects, setEffects, masteryEffects, masteryLevel, stanceEffects }
+  socketEffects, setEffects, masteryEffects, masteryLevel, stanceEffects,
+  ENDGAME_SINK, buyEndgameSink, arenaModifier }
   from '../systems/extras.js';
 import { extras, questEvent, checkAchievements,
   recordEchoOutcome, challengeEvent } from '../systems/live.js';
 import { applyStats, stats } from '../entities/player.js';
-import { releaseAll, ACTIONS } from '../input.js';
+import { releaseAll, ACTIONS, setRemap, remapConflict } from '../input.js';
 import { store } from '../core/storage.js';
 // Full-game UI: menu, slots, map, inventory, skills, journal, dialogue,
 // shop/blacksmith, shrine fast-travel, settings, pause, death, endings.
@@ -471,7 +479,9 @@ async function spawnArenaWave(wave) {
   if (arenaSpawning) return;
   arenaSpawning = true;
   try {
-    const types = arenaWave(wave);
+    const ex0 = extras();
+    const types = arenaWave(wave, ex0.arena?.seed || 0,
+      G.progress?.ngPlus || 0);
     arenaEnemies = [];
     for (let i = 0; i < types.length; i++) {
       const type = types[i];
@@ -517,7 +527,9 @@ function spawnArenaEnemy(type, i, elite) {
 export function startArena() {
   const pr = G.progress; if (!pr) return;
   const ex = extras();
-  ex.arena = { ...arenaStart(G.playTime || 0, G.region),
+  ex.arena = { ...arenaStart(G.playTime || 0, G.region,
+      { endless: (ex.arenaBestWave || 0) >= 10,
+        clears: ex.arenaClears || 0 }),
     ghostBest: ex.arena?.ghostBest || [] };
   arenaRegion = G.region; ghostTick = 0;
   G.state = 'play'; show(null);
@@ -551,10 +563,19 @@ function arenaTick() {
     return;
   }
   if (arenaEnemies.length && arenaEnemies.every(e => !e || e.dead)) {
-    const r = arenaWaveCleared(ar, G.playTime || 0);
+    const r = arenaWaveCleared(ar, G.playTime || 0,
+      { ng: G.progress?.ngPlus || 0,
+        firstClear: ar.wave === 10 && !(ex.arenaClears > 0) });
     ex.arena = r.arena;
     ex.arenaBestWave = Math.max(ex.arenaBestWave || 0, r.clearedWave);
-    grantReward(r.reward); sfx.shrine(); checkAchievements();
+    if (r.done) ex.arenaClears = (ex.arenaClears || 0) + 1;
+    P.souls += r.reward.souls;
+    if (r.reward.relic && RELICS[r.reward.relic] &&
+        !G.progress.relicsOwned.includes(r.reward.relic)) {
+      G.progress.relicsOwned.push(r.reward.relic);
+      toast('◆ ' + RELICS[r.reward.relic].name[L()]);
+    }
+    sfx.shrine(); checkAchievements();
     toast(T(`موج ${r.clearedWave} تمام شد! +${r.reward.souls} روح`,
       `Wave ${r.clearedWave} cleared! +${r.reward.souls} souls`));
     arenaEnemies = [];
@@ -618,7 +639,7 @@ export function startChallenge(challengeId, opts = {}) {
   ex.challengeMods = r.challengeMods;
   if (fists) { pr.weapon = 'none'; applyStats(); } // real unarmed weapon
   toast(T('چالش آغاز شد: ', 'Challenge started: ') + def.name[L()] +
-    (region ? ' · ' + (REGION_NAMES[region]?.[fa() ? 0 : 1] || region) : ''));
+    (region ? ' · ' + (REGION_TUPLE[region]?.[fa() ? 0 : 1] || region) : ''));
   saveProgress();
   return r;
 }
@@ -677,8 +698,8 @@ function speedrunTick() {
   if (lastRegionSeen && G.region !== lastRegionSeen && ex.speedrun?.running) {
     const r = speedrunSplit(ex.speedrun, lastRegionSeen, G.playTime || 0);
     ex.speedrun = r.speedrun;
-    if (r.split) toast(T(`اسپلیت ${REGION_NAMES[r.split.region][0]}: `,
-      `Split ${REGION_NAMES[r.split.region][1]}: `) +
+    if (r.split) toast(T(`اسپلیت ${REGION_TUPLE[r.split.region][0]}: `,
+      `Split ${REGION_TUPLE[r.split.region][1]}: `) +
       formatTime(r.split.time) +
       (r.split.delta !== null
         ? ` (${r.split.delta <= 0 ? '−' : '+'}${Math.abs(r.split.delta)}s)` : ''));
@@ -702,8 +723,174 @@ export function show(id) {
   $('hudR').classList.toggle('hidden', !inGame);
   $('pauseBtn').classList.toggle('hidden', G.state !== 'play');
   G.ui.panelOpen = !!id?.endsWith('Panel');
-  $('continueBtn').disabled = !hasSave();
+  // Continue falls back to the newest slot (audit9 #107).
+  $('continueBtn').disabled = newestSlot() < 0;
+  if (id === 'menu') renderMenuExtras();
+  if (id === 'over') renderDeathSummary();
+  if (id) { sfx.uiMove?.(); focusFirst(id); }
   updateTouch();
+}
+// ---- keyboard/gamepad menu navigation (audit9 #89) ----
+// Every visible enabled control in the open panel is reachable:
+// arrows/D-pad move by geometry, Enter/A confirms, Esc/B goes back.
+// Focus ring = .navFocus + real DOM focus (screen readers follow).
+const NAV_SEL = 'button:not(:disabled),select,input,[tabindex="0"]';
+function navItems() {
+  const open = panels.find(p => $(p) &&
+    !$(p).classList.contains('hidden'));
+  const root = $('newGameCard') || (open && $(open));
+  if (!root) return [];
+  return [...root.querySelectorAll(NAV_SEL)].filter(el =>
+    el.offsetParent !== null || el.getClientRects().length);
+}
+function setNavFocus(el) {
+  document.querySelectorAll('.navFocus')
+    .forEach(x => x.classList.remove('navFocus'));
+  if (!el) return;
+  el.classList.add('navFocus');
+  if (el.classList.contains('mi')) {
+    el.closest('.menuList')?.querySelectorAll('.mi')
+      .forEach(x => x.classList.toggle('sel', x === el));
+  }
+  try { el.focus({ preventScroll: true }); } catch (e) {}
+  el.scrollIntoView?.({ block: 'nearest' });
+}
+function focusFirst(panelId) {
+  if (G.lastInput === 'touch') return; // don't ring for touch users
+  const root = $(panelId); if (!root) return;
+  const items = [...root.querySelectorAll(NAV_SEL)]
+    .filter(el => el.getClientRects().length);
+  const sel = items.find(el => el.classList.contains('sel')) || items[0];
+  if (sel) setNavFocus(sel);
+}
+export function navMove(dx, dy) {
+  const items = navItems(); if (!items.length) return;
+  const cur = items.find(el => el.classList.contains('navFocus')) ||
+    document.activeElement;
+  if (!items.includes(cur)) { setNavFocus(items[0]); return; }
+  const r = cur.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of items) {
+    if (el === cur) continue;
+    const q = el.getBoundingClientRect();
+    const vx = q.left + q.width / 2 - cx, vy = q.top + q.height / 2 - cy;
+    const along = vx * dx + vy * dy;
+    if (along <= 4) continue;
+    const across = Math.abs(vx * dy - vy * dx);
+    const score = along + across * 2.2;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (best) { setNavFocus(best); audio(); sfx.uiMove(); }
+}
+export function navConfirm() {
+  const items = navItems();
+  const cur = items.find(el => el.classList.contains('navFocus')) ||
+    items.find(el => el.classList.contains('sel')) || items[0];
+  if (!cur) return;
+  if (cur.tagName === 'SELECT' || cur.type === 'range') {
+    cur.focus(); return; }
+  cur.click();
+}
+export function navBack() {
+  if ($('newGameCard')) { $('newGameCard').remove(); return; }
+  if (G.ui.panelOpen) { closePanel(); return; }
+  const open = panels.find(p => $(p) &&
+    !$(p).classList.contains('hidden'));
+  if (open === 'settings') show(setReturn);
+  else if (open === 'extras' || open === 'slotsPanel') show('menu');
+  else if (G.state === 'pause') resumeGame();
+}
+// Main-menu cards (audit9 #95/#107): continue summary, daily, trials.
+function renderMenuExtras() {
+  let host = $('menuExtras');
+  if (!host) {
+    host = document.createElement('div'); host.id = 'menuExtras';
+    $('menu').querySelector('.menuList')?.after(host);
+  }
+  const infos = slotInfo(), newest = newestSlot();
+  const cont = newest >= 0 ? infos[newest] : null;
+  const daily = dailyChallenge(new Date(),
+    { discovered: cont ? [cont.region] : ['frostfall'] });
+  host.innerHTML =
+    (cont ? `<button type="button" class="menuCard" id="continueCard">
+       <b>${T('ادامهٔ سفر', 'Continue the road')} · ${esc(regionName(cont.region))}</b>
+       ✦ ${faDigits(cont.souls)} ${T('روح', 'souls')} · ☠ ${faDigits(cont.deaths)}${cont.ngPlus ? ' · NG+' + faDigits(cont.ngPlus) : ''}
+       </button>` : '') +
+    `<button type="button" class="menuCard" id="dailyCard">
+       <b>☀ ${T('چالش روزانه', 'Daily challenge')}</b>
+       ${esc(CHALLENGE_BY_ID[daily.challenge]?.name[L()] || '')} · ${esc(regionName(daily.region))}
+     </button>
+     <button type="button" class="menuCard" id="trialsCard">
+       <b>♜ ${T('آزمون‌ها و میدان', 'Trials & Arena')}</b>
+       ${T('میدان، نبرد دوباره، چالش‌ها', 'Arena, rematches, challenges')}
+     </button>`;
+  const cc = $('continueCard');
+  if (cc) cc.onclick = () => startGame(true);
+  const dc = $('dailyCard'), tc = $('trialsCard');
+  const openTrials = async () => {
+    if (!G.progress || !hasSave()) {
+      toast(T('اول یک سفر را آغاز کن', 'Start a journey first')); return; }
+    await startGame(true);
+    if (G.state === 'play') openPanel('journal');
+  };
+  if (dc) dc.onclick = openTrials;
+  if (tc) tc.onclick = openTrials;
+}
+// Ability unlock card (audit9 #95): a real moment, not just a toast.
+export function showUnlockCard(abilityId) {
+  const def = { 'holy-seal': [T('مهر مقدس', 'Holy Seal'),
+      T('درهای مهرشده با تعامل باز می‌شوند.', 'Sealed gates open with Interact.')],
+    'shadow-dash': [T('گام سایه', 'Shadow Dash'),
+      T(G.lastInput === 'touch' ? 'دکمهٔ گام سایه — در هوا هم کار می‌کند.'
+        : G.lastInput === 'pad' ? 'LT — در هوا هم کار می‌کند.'
+        : 'V — در هوا هم کار می‌کند.',
+        G.lastInput === 'touch' ? 'Dash button — works in mid-air too.'
+        : G.lastInput === 'pad' ? 'LT — works in mid-air too.'
+        : 'V — works in mid-air too.')] }[abilityId];
+  if (!def) return;
+  $('unlockCard')?.remove();
+  const card = document.createElement('div');
+  card.id = 'unlockCard';
+  card.innerHTML = `<span>${T('توان تازه', 'New ability')}</span>` +
+    `<b>◆ ${esc(def[0])}</b><span>${esc(def[1])}</span>`;
+  $('stage').appendChild(card);
+  setTimeout(() => card.remove(), 4200);
+}
+// New Game confirm + difficulty select (audit9 #92/#95): overwriting a
+// save is never one accidental tap.
+function confirmNewGame() {
+  $('newGameCard')?.remove();
+  const has = hasSave(G.slot);
+  const diffs = [[0, 'آسان', 'Easy'], [1, 'معمولی', 'Normal'],
+    [2, 'سخت', 'Hard'], [3, 'کابوس', 'Nightmare']];
+  const card = document.createElement('div');
+  card.id = 'newGameCard';
+  card.innerHTML = `<div class="dlg" role="dialog" aria-modal="true">
+    <span class="dlgName">${T('بازی جدید', 'New Game')}</span>
+    <p class="dlgText">${has
+      ? T(`ذخیرهٔ ${faDigits(G.slot + 1)} بازنویسی می‌شود. مطمئنی؟`,
+          `Slot ${G.slot + 1} will be overwritten. Are you sure?`)
+      : T('سفری تازه آغاز می‌شود.', 'A fresh road begins.')}</p>
+    <div class="diffRow" role="radiogroup" aria-label="Difficulty">
+      ${diffs.map(([v, f, e]) => `<button type="button" data-diff="${v}"
+        class="${G.S.difficulty === v ? 'on' : ''}">${fa() ? f : e}</button>`).join('')}
+    </div>
+    <nav class="menuList" style="flex-direction:row;gap:10px;width:100%">
+      <button class="mi sel" id="ngConfirm">${has
+        ? T('بازنویسی کن', 'Overwrite') : T('آغاز', 'Begin')}</button>
+      <button class="mi" id="ngCancel">${T('بازگشت', 'Back')}</button>
+    </nav></div>`;
+  $('stage').appendChild(card);
+  card.querySelectorAll('[data-diff]').forEach(b => b.onclick = () => {
+    G.S.difficulty = +b.dataset.diff; saveSettings();
+    card.querySelectorAll('[data-diff]').forEach(x =>
+      x.classList.toggle('on', x === b));
+    if ($('sDiff')) $('sDiff').value = G.S.difficulty;
+  });
+  $('ngCancel').onclick = () => { card.remove(); sfx.uiBack?.(); };
+  $('ngConfirm').onclick = () => { card.remove(); startGame(false); };
+  setNavFocus($('ngConfirm'));
 }
 export function applyTouchVars() { const t = $('touch'); if (!t) return;
   mergeExtraSettings();
@@ -777,6 +964,19 @@ function bindTouchEditor() {
       stage.width * 100, 0, 92);
     const y = clamp((e.clientY - drag.dy - stage.top) /
       stage.height * 100, 0, 88);
+    // Overlap rejection (audit9 #97): a button may not be dropped on
+    // top of another — the move is refused, last good spot stays.
+    const r = drag.el.getBoundingClientRect();
+    const nx = stage.left + x / 100 * stage.width;
+    const ny = stage.top + y / 100 * stage.height;
+    const overlaps = TOUCH_IDS.some(id => {
+      if (id === drag.id) return false;
+      const o = $(id)?.getBoundingClientRect();
+      return o && nx < o.right - 6 && nx + r.width > o.left + 6 &&
+        ny < o.bottom - 6 && ny + r.height > o.top + 6;
+    });
+    if (overlaps) { drag.el.classList.add('conflict'); return; }
+    drag.el.classList.remove('conflict');
     G.S.touchLayout[drag.id] = { x: +x.toFixed(2), y: +y.toFixed(2) };
     applyTouchVars();
   }, true);
@@ -793,7 +993,7 @@ function bindTouchEditor() {
   if ($('touchEditDone')) $('touchEditDone').onclick = endTouchEdit;
   if ($('touchEditReset')) $('touchEditReset').onclick = resetTouchLayout;
 }
-export function updateTouch() { const coarse = matchMedia('(pointer:coarse)').matches;
+export function updateTouch() { const coarse = matchMedia('(any-pointer:coarse)').matches;
   $('touch').classList.toggle('on', touchEditing ||
     (G.state === 'play' && (G.S.touch === 'on' || (G.S.touch === 'auto' && coarse)))); }
 function applyProgressToPlayer() {
@@ -808,13 +1008,16 @@ export async function startGame(continueSave) {
   audio();
   showLoading(continueSave ? undefined : 'frostfall', 0); // stage 0/3
   try {
-    if (continueSave) { const pr = loadSave(); if (!pr) { show('menu'); return; }
-      G.progress = pr; applyProgressToPlayer();
+    if (continueSave) {
+      if (!hasSave()) { const n = newestSlot();
+        if (n >= 0) setActiveSlot(n); } // continue fallback (#107)
+      const pr = loadSave(); if (!pr) { show('menu'); return; }
+      G.progress = applyMeta(pr); applyProgressToPlayer();
       setLoadProgress(33); // stage 1/3 save read
       await loadRegion(pr.region, pr.spawn);
       P.spawn = pr.spawn; P.spawnRegion = pr.spawnRegion; P.x = pr.spawn;
     } else {
-      G.progress = defaultProgress(); reset(true); applyStats();
+      G.progress = applyMeta(defaultProgress()); reset(true); applyStats();
       P.hp = P.maxhp; P.flasks = P.maxFlasks;
       setLoadProgress(33); // stage 1/3 progress ready
       await loadRegion('frostfall', 170);
@@ -885,12 +1088,8 @@ let loadTipI = Math.floor(Math.random() * LOAD_TIPS.length);
 export function setLoadProgress(pct) { const bar = $('loadBar');
   if (bar) bar.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
 export function showLoading(id, pct = 35) {
-  const names = { frostfall: ['گذرگاه یخبندان', 'Frostfall Pass'],
-    cathedral: ['کلیسای توخالی', 'Hollow Cathedral'],
-    crimson: ['جنگل سرخ', 'Crimson Forest'],
-    ashen: ['قلعه خاکستر', 'Ashen Fortress'], abyss: ['مغاک', 'The Abyss'] };
   $('loadTxt').textContent = L() === 'fa' ? 'در حال آماده‌سازی…' : 'Preparing…';
-  $('loadSub').textContent = names[id] ? names[id][L() === 'fa' ? 0 : 1] : '';
+  $('loadSub').textContent = id ? regionName(id) : '';
   const tip = $('loadTip');
   if (tip) tip.textContent = LOAD_TIPS[loadTipI++ % LOAD_TIPS.length][L()];
   setLoadProgress(pct); show('loading'); }
@@ -911,7 +1110,11 @@ export function showEnding() {
   }
   const secret = pr && secretEndingCheck(
     { ...pr, mor: P.mor }, extras()).eligible;
-  const id = secret ? SECRET_ENDING.id : endingId(), e = ENDINGS[id];
+  // v8.3 (audit9 #53): endingFor() actually decides — morality plus
+  // the last_gate choice; secret ending still overrides when earned.
+  const id = secret ? SECRET_ENDING.id
+    : endingFor(P.mor, pr?.decisions || []), e = ENDINGS[id];
+  if (pr) discoverCodexFor(pr, 'lore', 'ending');
   G.state = 'end';
   if (pr && !pr.endings.includes(id)) pr.endings.push(id);
   $('endTxt').textContent = secret
@@ -927,6 +1130,7 @@ export function showEnding() {
     ng.textContent = (L() === 'fa' ? 'بازی تازه+ (NG+' : 'New Game+ (NG+') +
       ((pr?.ngPlus || 0) + 1) + ')'; }
   show('end'); saveProgress(); checkAchievements();
+  if (pr) saveMeta(pr);
 }
 export async function startNgPlusGame() {
   const r = startNgPlus(G.progress);
@@ -942,6 +1146,20 @@ export async function startNgPlusGame() {
   toast((L() === 'fa' ? 'چرخهٔ تازه+ ' : 'NG+ cycle ') + r.ngPlus);
   saveProgress();
 }
+export function renderDeathSummary() {
+  const host = $('deathSummary'); if (!host) return;
+  const ex = G.progress ? extras() : null;
+  const ds = ex ? deathStatsSummary(ex.deathStats) : null;
+  const echoSouls = P.souls;
+  host.innerHTML = ds
+    ? `${T('مرگ‌ها', 'Deaths')}: ${faDigits(ds.deaths)} · ` +
+      `${T('روح همراه', 'Souls carried')}: ✦ ${faDigits(echoSouls)}` +
+      (echoSouls > 0
+        ? `<br>${T('روح‌هایت همان‌جا که افتادی می‌مانند — برگرد و بردارشان، وگرنه با مرگ بعدی گم می‌شوند.',
+            'Your souls remain where you fell — reclaim them, or a second death loses them.')}`
+        : '')
+    : '';
+}
 async function respawn() {
   const pr = G.progress;
   // soul echo: drop carried souls where you died (recoverable once)
@@ -954,7 +1172,11 @@ async function respawn() {
   applyStats(); P.hp = P.maxhp; P.flasks = P.maxFlasks; P.st = P.maxSt;
   resetPlayerTransientState('respawn'); P.ifr = 1.6;
   G._lifeStart = G.playTime || 0; G.rank = { score: 0, recent: [] };
-  G.state = 'play'; show(null); sfx.shrine(); saveProgress();
+  G.state = 'play'; show(null); sfx.shrine();
+  saveProgress({ immediate: true });
+  if (G.echo?.souls > 0)
+    toast(T(`پژواک روح: ✦ ${faDigits(G.echo.souls)} در ${regionName(G.echo.region)}`,
+      `Soul echo: ✦ ${G.echo.souls} in ${regionName(G.echo.region)}`));
 }
 // ---------- panels ----------
 export function openPanel(name) {
@@ -972,10 +1194,10 @@ function closePanel() {
   if (panelReturn === 'menu') { G.state = 'menu'; show('menu'); return; }
   G.state = panelReturn === 'pause' ? 'pause' : 'play';
   show(G.state === 'pause' ? 'pause' : null); }
-const REGION_NAMES = { frostfall: ['گذرگاه یخبندان', 'Frostfall Pass'],
-  cathedral: ['کلیسای توخالی', 'Hollow Cathedral'],
-  crimson: ['جنگل سرخ', 'Crimson Forest'], ashen: ['قلعه خاکستر', 'Ashen Fortress'],
-  abyss: ['مغاک', 'The Abyss'] };
+// Region names come from i18n.REGION_NAMES (single source, audit9 #96);
+// this adapter keeps the [fa,en] tuple shape local call sites use.
+const REGION_TUPLE = Object.fromEntries(Object.entries(REGION_NAMES)
+  .map(([id, n]) => [id, [n.fa, n.en]]));
 let mapZoom = 1, mapSel = null, mapDataCache = null;
 // audit7 map pan: drag offset in px, clamped to the zoom overflow so
 // the world can never be dragged off-stage. Reset on recenter/zoom-out.
@@ -1023,9 +1245,16 @@ async function loadMapData() {
   if (mapDataCache) return mapDataCache;
   try {
     const m = await import('../world/regions/index.js');
-    const all = await Promise.all(m.REGION_ORDER.map(id => m.loadRegion(id)));
-    mapDataCache = Object.fromEntries(all.map(r => [r.id, r]));
-  } catch (e) { mapDataCache = {}; }
+    // Current region first (audit9 #106): the map the player is
+    // standing in renders immediately; the rest fill in after.
+    mapDataCache = {};
+    const cur = await m.loadRegion(G.region);
+    mapDataCache[cur.id] = cur;
+    if (!$('mapPanel').classList.contains('hidden')) renderMap();
+    const rest = await Promise.all(m.REGION_ORDER
+      .filter(id => id !== G.region).map(id => m.loadRegion(id)));
+    for (const r of rest) mapDataCache[r.id] = r;
+  } catch (e) { mapDataCache = mapDataCache || {}; }
   return mapDataCache;
 }
 function renderMap() {
@@ -1091,7 +1320,7 @@ function renderMap() {
         return `<button type="button" data-mapregion="${id}"
           class="wd-room ${known ? '' : 'undisc'} ${known && !visited ? 'unvisited' : ''} ${cur ? 'cur' : ''}"
           style="left:${x}%;top:${y}%;width:${w}%;height:${h}%;background:${known && visited ? MAP_TINT[id] : ''}"
-          aria-label="${known ? esc(REGION_NAMES[id][fa() ? 0 : 1]) : '?'}">${segs}${ico}</button>`;
+          aria-label="${known ? esc(REGION_TUPLE[id][fa() ? 0 : 1]) : '?'}">${segs}${ico}</button>`;
       }).join('');
       return `<svg style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${links}</svg>${cells}`;
     }).join('');
@@ -1107,7 +1336,10 @@ function renderMap() {
       ['i-skull', '#ff8a7a', 'Guardian', 'نگهبان'],
       ['i-bag', '#e8c9a0', 'Merchant', 'سوداگر'],
       ['i-map', '#c9a0ff', 'Secret ?', 'راز ؟'],
-      ['i-halo', '#7fe8f0', 'You', 'تو']].map(([ico, col, en, faName]) =>
+      ['i-halo', '#7fe8f0', 'You', 'تو'],
+      ['i-key', '#ffe9a8', 'Ability gate', 'دروازهٔ توانایی'],
+      ['i-dash', '#c4a6ff', 'Dash rift', 'شکاف گام سایه']]
+      .map(([ico, col, en, faName]) =>
       `<span><svg style="color:${col}"><use href="#${ico}"/></svg>${fa() ? faName : en}</span>`).join('');
     $('mapBody').innerHTML = `
     <div class="wd-mapWrap">
@@ -1131,7 +1363,7 @@ function renderMap() {
       <div class="wd-mapLegend">${legend}</div>
     </div>
     <div class="wd-lore wd-mapDetail">
-      <h4>${selKnown ? esc(REGION_NAMES[sel][fa() ? 0 : 1]) : '؟؟؟'}
+      <h4>${selKnown ? esc(REGION_TUPLE[sel][fa() ? 0 : 1]) : '؟؟؟'}
         ${sel === G.region ? chip(fa() ? 'اینجایی' : 'You are here', 'good') : ''}
         ${selBossDead ? chip('♛ ' + (fa() ? 'نگهبان شکست خورده' : 'Guardian defeated'), 'good') : ''}</h4>
       <p>${selKnown
@@ -1139,6 +1371,16 @@ function renderMap() {
                 : `Rooms explored ${selSeen}/${selRooms.length || 4} · lit shrines ${selLit}`)
         : (fa() ? 'این سرزمین هنوز کشف نشده است.' : 'This land is still undiscovered.')}
       </p>
+      ${(() => { const g = data[sel]?.gate;
+          const need = g?.kind === 'seal'
+            ? T('مهر مقدس', 'Holy Seal')
+            : g?.kind === 'dash' ? T('گام سایه', 'Shadow Dash') : null;
+          const have = g?.kind === 'seal'
+            ? pr.abilities?.includes('holy-seal')
+            : pr.abilities?.includes('shadow-dash');
+          return need && selKnown
+            ? `<p>${have ? '✓' : '🔒'} ${T('دروازهٔ توانایی', 'Ability gate')}: ${esc(need)}${have ? '' : ' — ' + T('هنوز نداری', 'not yet yours')}</p>`
+            : ''; })()}
       <div class="wd-actions">
         ${sel !== G.region && travel
           ? `<button type="button" class="wd-act gold" data-travel="${sel}">${fa() ? 'سفر سریع' : 'Fast travel'}</button>`
@@ -1262,10 +1504,15 @@ function cmpRow(label, mine, theirs, suffix = '', invert = false) {
 function statsFor(pr, weaponId, relics = pr.relics) {
   const attrs = { vit: 10 + (pr.attrs?.vit || 0),
     end: 10 + (pr.attrs?.end || 0), str: 10 + (pr.attrs?.str || 0),
-    arc: 10 + (pr.attrs?.arc || 0) };
+    dex: 10 + (pr.attrs?.dex || 0),
+    fai: 10 + (pr.attrs?.fai ?? pr.attrs?.arc ?? 0),
+    aby: 10 + (pr.attrs?.aby || 0) };
   const ws = weaponStateOf(pr, weaponId);
   const ex = pr.extras || {};
-  return computeStats({}, weaponId, relics || [], pr.skills || [],
+  const base = { flaskCount: 3 + (pr.flaskUpgrades || 0),
+    relicSlots: 4 + (pr.relicSlotBonus || 0) +
+      ((pr.ngPlus || 0) >= 1 ? 1 : 0) };
+  return computeStats(base, weaponId, relics || [], pr.skills || [],
     attrs, P.mor, { upgradeLevel: ws.level, infusion: ws.infusion,
       effectMaps: [socketEffects(ex.sockets || {}, weaponId),
         setEffects(relics || []),
@@ -1591,16 +1838,20 @@ export function useItem(id) {
   pr.items[id]--;
   const fx = it.effect;
   if (fx?.key === 'gainSouls') P.souls += fx.value;
-  else if (fx?.key === 'heal') P.hp = clamp(P.hp + fx.value, 0, P.maxhp);
+  else if (fx?.key === 'heal')
+    // Crafted flask scales with the build's flaskHeal (audit9 #75).
+    P.hp = clamp(P.hp + Math.max(fx.value,
+      Math.round(stats().flaskHeal * 0.9)), 0, P.maxhp);
   else if (fx?.key === 'cleanseStatus') P.status = {};
   else if (fx?.key === 'staminaRegenBuff') P.st = P.maxSt;
   else if (fx?.key === 'throwDamage') {
     G.projectiles.push(makePlayerProjectile(id, P.x + P.dir * 20, P.y + 16,
-      P.dir)); }
+      P.dir, { stats: stats() })); }
   toast(it.name[L()]); saveProgress();
 }
 export function cycleWeapon() {
   const pr = G.progress; if (!pr) return;
+  if (weaponSwapLocked(P)) return; // audit9 #25: no mid-swing morph
   const owned = pr.weaponsOwned.filter(id => WEAPONS[id]);
   const i = owned.indexOf(pr.weapon);
   pr.weapon = owned[(i + 1) % owned.length];
@@ -1733,8 +1984,15 @@ function renderJournal() {
       ${st.status === 'active' && stageDef?.title ? '<br>' + stageDef.title[L()] : ''}
       ${doneOutcome ? `<br>${chip('◆ ' + doneOutcome.title[L()])}` : ''}
       ${outcomeBtns}</div>`; }).join('');
-  const decisions = pr.decisions.map(d =>
-    `<div class="cell">${pxIcon('sigil','wd-cellIco')}<b>${d.id}</b>${d.choice} · ${d.region}</div>`).join('')
+  const decisions = pr.decisions.map(d => {
+    const def = DECISIONS.find(x => x.id === d.id);
+    const title = def?.title[L()] ||
+      (d.id.startsWith('flag:') ? T('نشانهٔ راه', 'A mark on the road') : d.id);
+    const choice = def?.choices.find(c => c.id === d.choice)?.text[L()] ||
+      d.choice;
+    const where = d.region ? regionName(d.region) : '';
+    return `<div class="cell">${pxIcon('sigil','wd-cellIco')}<b>${esc(title)}</b>${esc(choice)}${where ? ' · ' + esc(where) : ''}</div>`;
+  }).join('')
     || `<div class="cell">${fa ? 'هنوز تصمیمی ثبت نشده' : 'No decisions yet'}</div>`;
   const factions = FACTIONS.map(f =>
     `<div class="cell">${pxIcon('banner','wd-cellIco')}<b>${f.name[L()]}</b>${pr.factions[f.id === 'order_of_light' ? 'light' : f.id === 'abyss_court' ? 'abyss' : 'forsaken'] ?? 0}</div>`).join('');
@@ -1779,7 +2037,11 @@ function renderJournal() {
       if (r.moralityDelta) shiftMorality(r.moralityDelta);
       toast((fa ? 'پاداش: +' : 'Reward: +') + r.soulsDelta +
         (r.item && ITEMS[r.item] ? ' · ' + ITEMS[r.item].name[L()] : '') +
-        (r.relic && RELICS[r.relic] ? ' · ◆ ' + RELICS[r.relic].name[L()] : ''));
+        (r.relic && RELICS[r.relic] ? ' · ◆ ' + RELICS[r.relic].name[L()] : '') +
+        (r.overflowSouls
+          ? (fa ? ` (کیف پر — +${r.overflowSouls} روح به‌جای آیتم)`
+                : ` (bag full — +${r.overflowSouls} souls instead)`)
+          : ''));
       if (r.item) questEvent({ type: 'collect', item: r.item, count: 1 });
       checkAchievements(); }
     renderJournal(); saveProgress(); });
@@ -1804,6 +2066,9 @@ export function talkNpc(regionNpcId) {
     decisions: pr?.decisions || [], outcomes: pr?.questOutcomes || {} });
   const lines = [g.appearance?.line, g.moralityLine, g.memoryLine]
     .filter(Boolean).map(x => x[L()]);
+  // Post-quest node (cond) replaces the start node once earned.
+  const startNode = curNpc.dialogue.find(n => n.cond &&
+    dialogueCondMet(n.cond, pr, P.mor))?.id || curNpc.startNode || 'start';
   if (lines.length) {
     $('npcName').textContent = curNpc.name[L()] +
       (g.returning ? ' ◆' : '');
@@ -1811,12 +2076,12 @@ export function talkNpc(regionNpcId) {
     const nav = $('npcChoices'); nav.innerHTML = '';
     const b = document.createElement('button'); b.className = 'mi sel';
     b.textContent = T('ادامه ▾', 'Continue ▾');
-    b.onclick = () => showNode(curNpc.startNode || 'start');
+    b.onclick = () => showNode(startNode);
     nav.appendChild(b);
     show('dialogue');
     return;
   }
-  showNode(curNpc.startNode || 'start');
+  showNode(startNode);
 }
 function showNode(nodeId) {
   const node = curNpc.dialogue.find(n => n.id === nodeId) || curNpc.dialogue[0];
@@ -1831,6 +2096,44 @@ function showNode(nodeId) {
       if (ch.next) showNode(ch.next);
       else { G.state = 'play'; show(null); saveProgress(); } };
     nav.appendChild(b); });
+  show('dialogue');
+}
+// v8.3 (audit9 #41/#42/#53): generic moral-decision dialogue. Every
+// DECISIONS entry has a world point (narrative.DECISION_POINTS); the
+// choice goes through applyDecisionChoice (morality + factions +
+// record) and fires the quest 'choice' event quests were waiting on.
+export function openDecision(point, onDone) {
+  const pr = G.progress; if (!pr || !point) { onDone?.(); return; }
+  const dec = DECISIONS.find(d => d.id === point.decision);
+  if (!dec) { onDone?.(); return; }
+  injectWd71Style();
+  G.state = 'dialogue'; releaseAll();
+  $('npcName').textContent = dec.title[L()];
+  $('npcTxt').textContent = dec.text[L()];
+  const nav = $('npcChoices'); nav.innerHTML = '';
+  for (const ch of dec.choices) {
+    const b = document.createElement('button'); b.className = 'mi';
+    b.textContent = ch.text[L()];
+    b.onclick = () => {
+      const r = applyDecisionChoice(pr, dec.id, ch.id);
+      if (r.ok) {
+        const reward = point.rewards?.[ch.id];
+        if (reward?.souls) P.souls += reward.souls;
+        if (reward?.item && ITEMS[reward.item]) {
+          const g = grantItem(pr, reward.item, 1,
+            { overflowSouls: true });
+          P.souls += g.soulsDelta;
+          questEvent({ type: 'collect', item: reward.item, count: 1 });
+        }
+        questEvent({ type: 'choice', decision: dec.id });
+        toast(ch.text[L()]);
+        sfx.shrine(); checkAchievements();
+      }
+      G.state = 'play'; show(null); saveProgress();
+      onDone?.();
+    };
+    nav.appendChild(b);
+  }
   show('dialogue');
 }
 function applyEffect(effect) {
@@ -1891,8 +2194,9 @@ export function openShop(npcId) {
          <br><button data-craft="${r.id}">${fa ? 'بساز' : 'Craft'}</button></div>`).join('') +
       `</div><h3 class="secHead">${fa ? 'توان‌ها' : 'Attributes'}</h3><div class="grid">` +
       [['str', 'قدرت', 'Strength'], ['vit', 'توان', 'Vitality'],
-       ['end', 'استقامت', 'Endurance'], ['arc', 'راز', 'Arcana']]
-        .map(([k, f, e]) => `<div class="cell">${pxIcon({str:'sword',vit:'heart',end:'wind',arc:'star'}[k],'wd-cellIco')}<b>${fa ? f : e} +1</b>
+       ['end', 'استقامت', 'Endurance'], ['dex', 'چابکی', 'Dexterity'],
+       ['fai', 'ایمان', 'Faith'], ['aby', 'مغاک', 'Abyss']]
+        .map(([k, f, e]) => `<div class="cell">${pxIcon({str:'sword',vit:'heart',end:'wind',dex:'wind',fai:'star',aby:'star'}[k],'wd-cellIco')}<b>${fa ? f : e} +1</b>
           ${shopPrice(pr, 300)} ${fa ? 'روح' : 'souls'} (${pr.attrs[k] || 0})
           <br><button data-attr="${k}">${fa ? 'خرید' : 'Buy'}</button></div>`).join('') +
       '</div>';
@@ -1900,12 +2204,19 @@ export function openShop(npcId) {
     const stock = merchantStock(G.region, pr.ngPlus, {
       morality: P.mor, factions: pr.factions,
       trust: pr.npcTrust?.merchant || 0, bossesDead: pr.bossesDead,
-      questOutcomes: pr.questOutcomes || {} });
+      questOutcomes: pr.questOutcomes || {},
+      relicsOwned: pr.relicsOwned });
     const ids = fx.rareStock && !stock.some(g => g.id === 'soul_shard')
       ? [...stock, { id: 'soul_shard', price: 240 }] : stock;
     body += `<h3 class="secHead">${fa ? 'خرید' : 'Buy'}</h3><div class="grid">` +
-      ids.filter(g => ITEMS[g.id]).map(g => {
+      ids.filter(g => ITEMS[g.id] || (g.relic && RELICS[g.id])).map(g => {
         const price = shopPrice(pr, g.price);
+        if (g.relic) return `<div class="cell"><b>◆ ${RELICS[g.id].name[L()]}</b>${RELICS[g.id].desc[L()]}
+          <br>${chip('◆ ' + (g.tag === 'ng'
+            ? T('یادگار چرخهٔ تازه+', 'NG+ relic')
+            : T('یادگار چرخشی امروز', "Today's rotating relic")))}
+          <br>${price} ${fa ? 'روح' : 'souls'}
+          <br><button data-buyrelic="${g.id}" data-price="${price}">${fa ? 'خرید' : 'Buy'}</button></div>`;
         return `<div class="cell">${iconForItem(g.id).replace('wd-px','wd-cellIco')}<b>${ITEMS[g.id].name[L()]}</b>${ITEMS[g.id].desc[L()]}
           ${g.tag && g.tag !== 'base' ? '<br>' + chip('◆ ' + ({ trusted: T('جنس مورد اعتماد', 'Trusted stock'), holy: T('نور', 'Holy'), abyssal: T('مغاک', 'Abyssal'), spoils: T('غنیمت باس', 'Boss spoils'), story: T('قصه', 'Story') }[g.tag] || g.tag)) : ''}
           <br>${price} ${fa ? 'روح' : 'souls'}
@@ -1934,6 +2245,13 @@ export function openShop(npcId) {
     grantItem(pr, b.dataset.buy, 1);
     questEvent({ type: 'collect', item: b.dataset.buy, count: 1 });
     toast(fa ? 'خریده شد' : 'Purchased'); openShop(npcId); saveProgress(); });
+  $('shopBody').querySelectorAll('[data-buyrelic]').forEach(b => b.onclick = () => {
+    const price = +b.dataset.price;
+    if (P.souls < price) { fail(); return; }
+    if (pr.relicsOwned.includes(b.dataset.buyrelic)) return;
+    P.souls -= price; pr.relicsOwned.push(b.dataset.buyrelic);
+    toast('◆ ' + RELICS[b.dataset.buyrelic].name[L()]);
+    checkAchievements(); openShop(npcId); saveProgress(); });
   $('shopBody').querySelectorAll('[data-attr]').forEach(b => b.onclick = () => {
     const price = shopPrice(pr, 300);
     if (P.souls < price) { fail(); return; }
@@ -1995,7 +2313,7 @@ export function openShrine(shrine) {
         <span>${fa ? 'روح‌ها را خرج کن و قوی‌تر شو.' : 'Spend souls, grow stronger.'}</span></button>
       <button type="button" class="wd-tile" data-shrine="map">
         <svg><use href="#i-map"/></svg><b>${fa ? 'نقشه و سفر سریع' : 'Map & fast travel'}</b>
-        <span>${dests.length ? dests.map(d => REGION_NAMES[d.id][fa ? 0 : 1]).join(' · ')
+        <span>${dests.length ? dests.map(d => REGION_TUPLE[d.id][fa ? 0 : 1]).join(' · ')
           : (fa ? 'هنوز زیارتگاه دیگری روشن نیست.' : 'No other lit shrine yet.')}</span></button>
      </div>`;
   $('shrineBody').querySelectorAll('[data-shrine]').forEach(b => b.onclick = async () => {
@@ -2014,16 +2332,58 @@ export function openShrine(shrine) {
 }
 // ---------- slots ----------
 function renderSlots() {
-  $('slotsBody').innerHTML = slotInfo().map((s, i) =>
+  const st = store.status();
+  const quotaWarn = !st.persistent
+    ? `<div class="cell" role="alert">⚠ ${T(
+        'حافظهٔ مرورگر در دسترس نیست — ذخیره‌ها فقط در این نشست می‌مانند. کد ذخیره بگیر.',
+        'Browser storage is unavailable — saves live only this session. Export a save code.')}</div>`
+    : '';
+  $('slotsBody').innerHTML = quotaWarn + slotInfo().map((s, i) =>
     `<div class="cell ${G.slot === i ? 'sel' : ''}" style="margin-bottom:9px">${pxIcon(s ? 'flame' : 'question','wd-cellIco')}<b>${L() === 'fa' ? 'ذخیره' : 'Slot'} ${i + 1}${G.slot === i ? ' ◆' : ''}</b>
-     ${s ? `${REGION_NAMES[s.region]?.[L() === 'fa' ? 0 : 1] || s.region} · ✦ ${s.souls} · ☠ ${s.deaths}` : (L() === 'fa' ? 'خالی — سفری تازه' : 'Empty — a fresh road')}
+     ${s ? `${REGION_TUPLE[s.region]?.[L() === 'fa' ? 0 : 1] || s.region} · ✦ ${s.souls} · ☠ ${s.deaths}` : (L() === 'fa' ? 'خالی — سفری تازه' : 'Empty — a fresh road')}
      <br><button data-slot="${i}">${L() === 'fa' ? 'انتخاب' : 'Select'}</button>
-     ${s ? `<button data-delslot="${i}">${L() === 'fa' ? 'حذف' : 'Delete'}</button>` : ''}</div>`).join('');
+     ${s ? `<button data-delslot="${i}">${L() === 'fa' ? 'حذف' : 'Delete'}</button>
+     <button data-exportslot="${i}">${L() === 'fa' ? 'کد ذخیره' : 'Save code'}</button>` : ''}
+     ${hasBackup(i) ? `<button data-restoreslot="${i}">${L() === 'fa' ? 'بازیابی پشتیبان' : 'Restore backup'}</button>` : ''}
+     <button data-importslot="${i}">${L() === 'fa' ? 'وارد کردن کد' : 'Import code'}</button></div>`).join('');
   $('slotsBody').querySelectorAll('[data-slot]').forEach(b => b.onclick = () => {
     setActiveSlot(+b.dataset.slot); // persists + restores on refresh (#12)
     renderSlots(); show('menu'); });
+  // Delete is double-tap confirm (audit9 #92): first tap arms.
   $('slotsBody').querySelectorAll('[data-delslot]').forEach(b => b.onclick = () => {
-    clearSave(+b.dataset.delslot); renderSlots(); show('slotsPanel'); });
+    if (!b.dataset.armed) {
+      b.dataset.armed = '1';
+      b.textContent = T('مطمئنی؟ دوباره بزن', 'Sure? Tap again');
+      b.classList.add('conflict');
+      setTimeout(() => { if (b.isConnected) renderSlots(); }, 3000);
+      return;
+    }
+    clearSave(+b.dataset.delslot); renderSlots(); show('slotsPanel');
+    toast(T('ذخیره حذف شد', 'Save deleted')); });
+  $('slotsBody').querySelectorAll('[data-restoreslot]').forEach(b =>
+    b.onclick = () => {
+      const r = restoreBackup(+b.dataset.restoreslot);
+      toast(r.ok ? T('پشتیبان بازیابی شد', 'Backup restored')
+        : T('پشتیبانی نیست', 'No backup found'));
+      renderSlots(); show('slotsPanel'); });
+  $('slotsBody').querySelectorAll('[data-exportslot]').forEach(b => b.onclick = () => {
+    const pr = loadSave(+b.dataset.exportslot);
+    if (!pr) return;
+    const code = exportSave(pr);
+    if (navigator.clipboard) navigator.clipboard.writeText(code);
+    prompt(L() === 'fa' ? 'کد ذخیره (کپی شد):' : 'Save code (copied):', code);
+  });
+  $('slotsBody').querySelectorAll('[data-importslot]').forEach(b => b.onclick = () => {
+    const code = prompt(L() === 'fa' ? 'کد ذخیره را بچسبان:' : 'Paste a save code:');
+    if (!code) return;
+    const r = importSave(code);
+    if (!r.ok) { toast(L() === 'fa' ? 'کد نامعتبر است' : 'Invalid save code');
+      return; }
+    setActiveSlot(+b.dataset.importslot);
+    G.progress = applyMeta(r.progress);
+    saveProgress(); renderSlots(); show('slotsPanel');
+    toast(L() === 'fa' ? 'ذخیره وارد شد' : 'Save imported');
+  });
 }
 export function bind() {
   mergeExtraSettings();
@@ -2041,9 +2401,15 @@ export function bind() {
   if ($('sHudMode')) $('sHudMode').value = G.S.hudMode;
   if ($('sTouchPreset')) $('sTouchPreset').value = G.S.touchPreset;
   applyHudPrefs();
-  for (const [id, key] of [['sShake', 'shake'], ['sReduced', 'reduced'], ['sContrast', 'contrast']]) {
+  for (const [id, key] of [['sShake', 'shake'], ['sHaptics', 'haptics'],
+      ['sReduced', 'reduced'], ['sContrast', 'contrast'],
+      ['sColorblind', 'colorblind'], ['sDmgNum', 'dmgNumbers'],
+      ['sSubs', 'subtitles']]) {
     const el = $(id); if (!el) continue;
-    el.classList.toggle('on', !!G.S[key]); el.setAttribute('aria-checked', !!G.S[key]); }
+    el.classList.toggle('on', !!G.S[key]);
+    el.setAttribute('aria-checked', String(!!G.S[key])); }
+  if ($('sStickSens')) { $('sStickSens').value = G.S.stickSens ?? 100;
+    $('sStickSensVal').textContent = G.S.stickSens ?? 100; }
   $('sParts').value = G.S.parts; $('sTouch').value = G.S.touch;
   if ($('sQual2')) $('sQual2').value = G.S.qual;
   if ($('sDiff')) $('sDiff').value = G.S.difficulty;
@@ -2052,7 +2418,14 @@ export function bind() {
   $('sBtnOp').value = G.S.btnOp; $('sBtnOpVal').textContent = G.S.btnOp;
   const sd=$('sDead'); if(sd){sd.value=G.S.deadzone??22;$('sDeadVal').textContent=sd.value;}
   document.body.classList.toggle('contrast', !!G.S.contrast);
+  document.body.classList.toggle('reduced', !!G.S.reduced);
+  document.body.classList.toggle('colorblind', !!G.S.colorblind);
+  // Text size (audit9 #91): root % for rem + --textScale for px text.
   document.documentElement.style.fontSize = G.S.textScale + '%';
+  document.documentElement.style.setProperty('--textScale',
+    (G.S.textScale / 100).toFixed(2));
+  const badge = document.querySelector('.verBadge');
+  if (badge) badge.textContent = 'v' + VERSION + ' · FULL';
   applyTouchVars();
 }
 export function initMenu() {
@@ -2060,9 +2433,9 @@ export function initMenu() {
   G.slot = clamp(+store.get('wd-slot') || 0, 0, 2);
   bind();
   $('flasks').innerHTML = '<div class="flask"></div>'.repeat(3);
-  $('newBtn').onclick = () => startGame(false);
+  $('newBtn').onclick = () => confirmNewGame();
   $('continueBtn').onclick = () => startGame(true);
-  $('againBtn').onclick = () => startGame(false);
+  $('againBtn').onclick = () => confirmNewGame();
   if ($('ngPlusBtn')) $('ngPlusBtn').onclick = () => startNgPlusGame();
   $('resumeBtn').onclick = resumeGame;
   $('pauseBtn').onclick = () => { if (G.state === 'play') pauseGame(); };
@@ -2071,7 +2444,7 @@ export function initMenu() {
   $('setBtn').onclick = () => { setReturn = 'menu'; show('settings'); };
   $('pauseSet').onclick = () => { setReturn = 'pause'; show('settings'); };
   $('setBack').onclick = () => show(setReturn);
-  $('extrasBtn').onclick = () => show('extras');
+  $('extrasBtn').onclick = () => { renderExtras(); show('extras'); };
   $('extrasBack').onclick = () => show('menu');
   $('slotsBtn').onclick = () => { panelReturn = 'menu'; renderSlots(); show('slotsPanel'); };
   $('pauseMap').onclick = () => openPanel('map');
@@ -2083,14 +2456,14 @@ export function initMenu() {
   $('langBtn').onclick = () => { G.lang = G.lang === 'fa' ? 'en' : 'fa';
     saveLang(); applyLang(); syncLangBits(); audio(); sfx.ui(); };
   $('spareBtn').onclick = () => { G.wounded.done = true;
-    recordDecision('wounded_man', 'spare', MORALITY.spare, 'light', 15);
+    recordDecision('wounded_man', 'spare_wounded', MORALITY.spare, 'light', 15);
     if (G.progress) G.progress.choice = true;
     G.state = 'play'; show(null); toast(I18N[L()].spared); sfx.spare();
     questEvent({ type: 'choice', decision: 'wounded_man' });
     checkAchievements(); saveProgress();
     burst(G.wounded.x, GY - 30, 34, '#ffe9a8', 125, 1.25, -80, 2); Bus.emit('choice', 'spare'); };
   $('killBtn').onclick = () => { G.wounded.done = true;
-    recordDecision('wounded_man', 'kill', MORALITY.killWounded, 'abyss', 15);
+    recordDecision('wounded_man', 'kill_wounded', MORALITY.killWounded, 'abyss', 15);
     if (G.progress) G.progress.choice = true;
     G.state = 'play'; show(null); toast(I18N[L()].killed); sfx.kill();
     questEvent({ type: 'choice', decision: 'wounded_man' });
@@ -2104,42 +2477,52 @@ export function initMenu() {
       list.querySelectorAll('.mi').forEach(x => x.classList.remove('sel'));
       b.classList.add('sel'); if (AudioSys.AC) sfx.uiMove(); })); });
   addEventListener('keydown', e => { if (G.state === 'play') return;
+    if (G.ui.captureKey) return;
     if (G.state === 'story' && ['e', ' ', 'Enter'].includes(e.key)) {
       e.preventDefault(); $('storyOk').click(); return; }
-    const open = panels.find(p => $(p) && !$(p).classList.contains('hidden'));
-    if (!open) return;
-    const items = [...$(open).querySelectorAll('.mi:not(:disabled)')];
-    if (!items.length) return;
-    let i = items.findIndex(b => b.classList.contains('sel'));
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault();
-      i = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-      items.forEach(x => x.classList.remove('sel')); items[i].classList.add('sel');
-      audio(); sfx.uiMove(); }
-    if (e.key === 'Enter' && i >= 0) items[i].click(); });
+    const tag = document.activeElement?.tagName;
+    const dirs = { ArrowDown: [0, 1], ArrowUp: [0, -1],
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    if (dirs[e.key] && tag !== 'INPUT' && tag !== 'SELECT') {
+      e.preventDefault(); navMove(...dirs[e.key]); return; }
+    if (e.key === 'Enter' && tag !== 'BUTTON') {
+      e.preventDefault(); navConfirm(); } });
   $('sMusic').oninput = e => { G.S.music = +e.target.value;
     $('sMusicVal').textContent = G.S.music;
-    setVolumes(G.S.music / 100, G.S.sfx / 100); saveSettings(); };
+    setVolumes(G.S.music / 100, G.S.sfx / 100); };
+  $('sMusic').onchange = () => saveSettings();
   $('sSfx').oninput = e => { G.S.sfx = +e.target.value;
     $('sSfxVal').textContent = G.S.sfx;
-    setVolumes(G.S.music / 100, G.S.sfx / 100); saveSettings(); audio(); sfx.ui(); };
-  for (const [id, key] of [['sShake', 'shake'], ['sReduced', 'reduced'], ['sContrast', 'contrast']]) {
+    setVolumes(G.S.music / 100, G.S.sfx / 100); };
+  $('sSfx').onchange = () => { saveSettings(); audio(); sfx.ui(); };
+  for (const [id, key] of [['sShake', 'shake'], ['sHaptics', 'haptics'],
+      ['sReduced', 'reduced'], ['sContrast', 'contrast'],
+      ['sColorblind', 'colorblind'], ['sDmgNum', 'dmgNumbers'],
+      ['sSubs', 'subtitles']]) {
     const el = $(id); if (!el) continue;
-    el.onclick = () => { G.S[key] = !G.S[key]; bind(); saveSettings(); audio(); sfx.ui(); }; }
+    el.onclick = () => { G.S[key] = !G.S[key]; bind(); saveSettings();
+      audio(); sfx.ui(); }; }
+  if ($('sStickSens')) { $('sStickSens').oninput = e => {
+      G.S.stickSens = +e.target.value;
+      $('sStickSensVal').textContent = G.S.stickSens; };
+    $('sStickSens').onchange = () => saveSettings(); }
   $('sParts').onchange = e => { G.S.parts = +e.target.value; saveSettings(); };
   $('sTouch').onchange = e => { G.S.touch = e.target.value; saveSettings(); updateTouch(); };
   if ($('sQual2')) $('sQual2').onchange = e => { G.S.qual = +e.target.value; saveSettings(); };
   if ($('sDiff')) $('sDiff').onchange = e => { G.S.difficulty = +e.target.value; saveSettings(); };
-  if ($('sText')) $('sText').oninput = e => { G.S.textScale = +e.target.value;
-    $('sTextVal').textContent = G.S.textScale; bind(); saveSettings(); };
-  if ($('remapAtk')) $('remapAtk').onclick = () => {
-    $('remapAtk').textContent = '…';
-    G.ui.captureKey = k => { G.S.remap = { ...(G.S.remap || {}), attack: k };
-      $('remapAtk').textContent = k.toUpperCase(); G.ui.captureKey = null; saveSettings(); }; };
+  if ($('sText')) { $('sText').oninput = e => {
+      G.S.textScale = +e.target.value;
+      $('sTextVal').textContent = G.S.textScale; bind(); };
+    $('sText').onchange = () => saveSettings(); }
+  renderRemapGrid();
   $('sBtnSize').oninput = e => { G.S.btnSize = +e.target.value;
-    $('sBtnSizeVal').textContent = G.S.btnSize; applyTouchVars(); saveSettings(); };
+    $('sBtnSizeVal').textContent = G.S.btnSize; applyTouchVars(); };
+  $('sBtnSize').onchange = () => saveSettings();
   $('sBtnOp').oninput = e => { G.S.btnOp = +e.target.value;
-    $('sBtnOpVal').textContent = G.S.btnOp; applyTouchVars(); saveSettings(); };
-  const sdEl=$('sDead'); if(sdEl) sdEl.oninput=e=>{G.S.deadzone=+e.target.value;$('sDeadVal').textContent=G.S.deadzone;saveSettings();};
+    $('sBtnOpVal').textContent = G.S.btnOp; applyTouchVars(); };
+  $('sBtnOp').onchange = () => saveSettings();
+  const sdEl=$('sDead'); if(sdEl){sdEl.oninput=e=>{G.S.deadzone=+e.target.value;$('sDeadVal').textContent=G.S.deadzone;};
+    sdEl.onchange=()=>saveSettings();}
   $('sLang').onchange = e => { G.lang = e.target.value; saveLang(); applyLang(); syncLangBits(); };
   // v8.1 per-bus audio sliders + mute, wired to the real audio API
   // (setBusVolume/getBusVolumes/setMuted in audio.js). Values persist in
@@ -2149,7 +2532,8 @@ export function initMenu() {
     const el = $(id); if (!el) continue;
     el.oninput = e => { G.S[key] = +e.target.value;
       $(id + 'Val').textContent = G.S[key];
-      setBusVolume(key, G.S[key] / 100); saveSettings(); }; }
+      setBusVolume(key, G.S[key] / 100); };
+    el.onchange = () => saveSettings(); }
   if ($('sMute')) $('sMute').onclick = () => {
     G.S.muted = !G.S.muted; setMuted(G.S.muted); bind(); saveSettings();
     if (!G.S.muted) { audio(); sfx.ui(); } };
@@ -2181,10 +2565,11 @@ export function initMenu() {
         (!played && !isMuted()
           ? ` · ${T('هنوز در حال آماده‌سازی است، دوباره بزنید', 'still preparing — tap again')}` : '');
     }; });
-  if ($('sHudScale')) $('sHudScale').oninput = e => {
-    G.S.hudScale = +e.target.value;
-    $('sHudScaleVal').textContent = G.S.hudScale;
-    applyHudPrefs(); saveSettings(); };
+  if ($('sHudScale')) { $('sHudScale').oninput = e => {
+      G.S.hudScale = +e.target.value;
+      $('sHudScaleVal').textContent = G.S.hudScale;
+      applyHudPrefs(); };
+    $('sHudScale').onchange = () => saveSettings(); }
   if ($('sHudMode')) $('sHudMode').onchange = e => {
     G.S.hudMode = e.target.value; applyHudPrefs(); saveSettings(); };
   if ($('sTouchPreset')) $('sTouchPreset').onchange = e => {
@@ -2192,8 +2577,129 @@ export function initMenu() {
     toast(T('چیدمان لمسی: ', 'Touch layout: ') +
       e.target.selectedOptions[0].textContent); };
   renderControlsGuide();
-  document.querySelectorAll('.mi,.goldBtn').forEach(b =>
-    b.addEventListener('click', () => { audio(); sfx.ui(); }));
+  // Delegation UI sounds (audit9 #102): every dynamic button clicks,
+  // hover moves, back/close plays uiBack, disabled plays uiDenied.
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b || b.closest('#touch')) return;
+    audio();
+    if (b.disabled) { sfx.uiDenied?.(); return; }
+    if (b.hasAttribute('data-close') || /Back|بازگشت/.test(b.textContent))
+      sfx.uiBack?.();
+    else sfx.ui();
+  });
+  document.addEventListener('mouseover', e => {
+    const b = e.target.closest('button:not(:disabled)');
+    if (b && AudioSys.AC && !b.dataset._hov) {
+      b.dataset._hov = '1';
+      setTimeout(() => delete b.dataset._hov, 350);
+      sfx.uiMove();
+    }
+  });
+  // Hooks other modules call through G.ui.
+  Object.assign(G.ui, {
+    navMove, navConfirm, navBack, closePanel,
+    back: navBack, unlockCard: showUnlockCard,
+    navStart: () => { // Select from main menu starts (#107)
+      const open = panels.find(p => $(p) &&
+        !$(p).classList.contains('hidden'));
+      if (open === 'menu')
+        newestSlot() >= 0 ? startGame(true) : confirmNewGame();
+      else navConfirm(); },
+    onSave: r => showSaveDot(r.pending ? 'pending'
+      : r.ok && r.persistent !== false ? 'ok' : 'bad'),
+    tutorialPulse: stepId => {
+      const map = { jump: 'bJump', attack: 'bAtk', heavy: 'bAtk',
+        roll: 'bRoll', block: 'bBlock', heal: 'bHeal',
+        interact: 'bAct', move: 'stick' };
+      const el = $(map[stepId] || '');
+      if (!el) return;
+      el.classList.add('tutPulse');
+      setTimeout(() => el.classList.remove('tutPulse'), 2600);
+    },
+    onLang: () => { // re-render open panel in new language (#96)
+      syncLangBits(); renderRemapGrid();
+      const open = panels.find(p => $(p) &&
+        !$(p).classList.contains('hidden'));
+      if (open === 'menu') renderMenuExtras();
+      else if (open === 'extras') renderExtras();
+      else if (open === 'slotsPanel') renderSlots();
+      else if (open === 'mapPanel') renderMap();
+      else if (open === 'bagPanel') renderBag();
+      else if (open === 'skillsPanel') renderSkills();
+      else if (open === 'journalPanel') renderJournal();
+      if (G.boss && !$('bossbar').classList.contains('hidden'))
+        setBossName(G.boss.name?.[L()] || '');
+    },
+  });
+  store.onQuota = () => toast(T(
+    'حافظه پر است — کد ذخیره بگیر تا پیشرفتت نرود',
+    'Storage is full — export a save code to keep your progress'));
+}
+// Full key remapping grid (audit9 #108) with conflict detection.
+function renderRemapGrid() {
+  const host = $('remapGrid'); if (!host) return;
+  const ACT = { left: ['چپ', 'Left'], right: ['راست', 'Right'],
+    down: ['پایین', 'Down'], jump: ['پرش', 'Jump'],
+    attack: ['حمله', 'Attack'], roll: ['غلت', 'Roll'],
+    block: ['دفاع', 'Block'], heal: ['درمان', 'Heal'],
+    interact: ['تعامل', 'Interact'], dash: ['گام سایه', 'Shadow Dash'],
+    skill: ['مهارت', 'Skill'], stance: ['حالت', 'Stance'],
+    weapon: ['تعویض سلاح', 'Cycle weapon'], map: ['نقشه', 'Map'],
+    bag: ['کیف', 'Bag'], skills: ['مهارت‌ها', 'Skills'] };
+  const keyName = k => k === ' ' ? 'Space'
+    : k.startsWith('arrow') ? k.slice(5).toUpperCase() : k.toUpperCase();
+  host.innerHTML = Object.entries(ACT).map(([a, [f, e]]) =>
+    `<div class="remapRow"><span>${fa() ? f : e}</span>
+     <button type="button" data-remap="${a}">${esc(keyName(
+       G.S.remap?.[a] || ACTIONS[a][0]))}</button></div>`).join('');
+  host.querySelectorAll('[data-remap]').forEach(b => b.onclick = () => {
+    const action = b.dataset.remap;
+    b.textContent = '…';
+    toast(T('کلید تازه را بزن (Esc = لغو)', 'Press a key (Esc cancels)'));
+    G.ui.captureKey = k => {
+      G.ui.captureKey = null;
+      if (k === 'escape') { renderRemapGrid(); return; }
+      const r = setRemap(action, k);
+      if (!r.ok) {
+        b.classList.add('conflict');
+        toast(T('این کلید گرفته شده است', 'That key is already bound'));
+        sfx.uiDenied?.();
+        setTimeout(renderRemapGrid, 900);
+        return;
+      }
+      saveSettings(); renderRemapGrid(); renderControlsGuide();
+      toast(T('کلید ثبت شد', 'Key bound'));
+    };
+  });
+  const reset = $('remapReset');
+  if (reset) reset.onclick = () => {
+    G.S.remap = {}; saveSettings(); renderRemapGrid();
+    renderControlsGuide();
+    toast(T('کلیدها بازنشانی شدند', 'Keys reset'));
+  };
+}
+// About / Extras / How to play (audit9 #95): real content, both langs.
+function renderExtras() {
+  const host = $('extrasBody'); if (!host) return;
+  host.innerHTML =
+    `<div class="wd-grid2" style="text-align:start">
+      <div class="cell"><b>${T('چطور بازی کنم؟', 'How to play')}</b>
+        ${T('حرکت و مبارزه با شمشیر؛ غلت از میان ضربه‌ها رد می‌شود و دفاعِ لحظهٔ آخر دفع می‌کند. زیارتگاه‌ها جان را پر و نقطهٔ بازگشت را ثبت می‌کنند. مرگ روح‌هایت را همان‌جا می‌گذارد — برگرد و بردارشان.',
+            'Move and fight with your sword; roll passes through attacks and a late block parries. Shrines restore you and mark your return. Death leaves your souls where you fell — go back and reclaim them.')}
+        <div class="controlsGuide" id="extrasControls"></div></div>
+      <div class="cell"><b>${T('درباره', 'About')}</b>
+        ${T('شیطان سپید — پنج منطقه، چهار نگهبان، سه مسیر اخلاقی و چهار پایان، به‌علاوهٔ راه پنجم پنهان. هر انتخاب، یک سرنوشت.',
+            'White Devil — five regions, four guardians, three moral paths and four endings, plus a hidden fifth road. Every choice, a destiny.')}
+        <br>${chip('v' + VERSION + ' · FULL')}
+        ${chip(T('انگلیسی / فارسی', 'English / Persian'))}
+        <br><b>${T('دسترسی‌پذیری', 'Accessibility')}</b>
+        ${T('کاهش حرکت، کنتراست بالا، نشانه‌های کوررنگی، اندازهٔ متن، تغییر همهٔ کلیدها، دستهٔ بازی و دکمه‌های لمسی قابل جابه‌جایی.',
+            'Reduced motion, high contrast, colorblind-safe cues, text size, full key remapping, gamepad, and movable touch buttons.')}
+      </div>
+    </div>`;
+  const cg = $('controlsGuide'), ec = $('extrasControls');
+  if (cg && ec) ec.innerHTML = cg.innerHTML;
 }
 
 // ---- v7.1 panel sections (bag / journal / shop / shrine) ----
@@ -2260,7 +2766,7 @@ function renderBagExtras(pr) {
   }).join('');
   const drops = regionDropTable()
     .filter(d => pr.discovered.includes(d.region)).map(d =>
-    `<div class="wd-split"><span><b>${esc(REGION_NAMES[d.region][fa() ? 0 : 1])}</b>
+    `<div class="wd-split"><span><b>${esc(REGION_TUPLE[d.region][fa() ? 0 : 1])}</b>
      · ${esc(itemName(d.item))}</span><span class="gold">${Math.round(d.chance * 100)}%</span></div>`).join('');
 
   // audit7 build presets: 3 slots (weapon + worn relics + stance),
@@ -2290,6 +2796,7 @@ function renderBagExtras(pr) {
         ? T('تهاجمی +۲۵٪ آسیب', 'Aggressive +25% damage')
         : T('متوازن', 'Balanced')))}
       ${chip(T('مسیر', 'Path') + ': ' + morStance.name[L()])}
+      ${fxChips(stanceEffects(ex.stance || 'balanced', P.mor))}
       <br><button data-stance="1">${T('تغییر حالت جنگی (T)', 'Toggle stance (T)')}</button></div></div>` +
     secHead('◆', T('ساخت‌های ذخیره‌شده', 'Build Presets')) +
     `<div class="grid">${presetCards}</div>` +
@@ -2343,7 +2850,8 @@ function renderBagExtras(pr) {
 }
 function renderJournalExtras(pr) {
   const ex = extras(), body = $('journalBody');
-  const daily = dailyChallenge();
+  const daily = dailyChallenge(new Date(),
+    { discovered: pr.discovered });
   const cm = ex.challengeMods;
   const sr = ex.speedrun;
   const challengeCards = CHALLENGES.map(c => {
@@ -2364,7 +2872,7 @@ function renderJournalExtras(pr) {
   const bossCards = BOSS_IDS.map(id => {
     const dead = pr.bossesDead.includes(id);
     const best = ex.bossReplay?.best?.[id];
-    return `<div class="cell ${dead ? '' : 'dim'}"><b>♛ ${esc(id)}</b>
+    return `<div class="cell ${dead ? '' : 'dim'}"><b>♛ ${esc(BOSS_NAME_DEFS[id]?.name[L()] || id)}</b>
       ${dead ? T('شکست خورده — نبرد دوباره ممکن است.', 'Defeated — rematch available.')
              : T('هنوز زنده است.', 'Still alive.')}
       ${best ? `<br>${chip('⏱ ' + T('بهترین', 'Best') + ' ' + formatTime(best))}` : ''}
@@ -2375,7 +2883,7 @@ function renderJournalExtras(pr) {
   }).join('');
   const splits = ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss'].map(r => {
     const t = sr.splits?.[r], best = sr.best?.[r];
-    return `<div class="wd-split"><span><b>${esc(REGION_NAMES[r][fa() ? 0 : 1])}</b></span>
+    return `<div class="wd-split"><span><b>${esc(REGION_TUPLE[r][fa() ? 0 : 1])}</b></span>
       <span>${t ? formatTime(t) : '—'}${best
         ? ` <span class="gold">(${T('بهترین', 'best')} ${formatTime(best)})</span>` : ''}</span></div>`;
   }).join('');
@@ -2385,7 +2893,7 @@ function renderJournalExtras(pr) {
         'Challenges and the arena pay souls and relics; the speedrun clock counts play time, never menu time.')) +
     secHead('☀', T('چالش روزانه', 'Daily Challenge')) +
     `<div class="wd-grid2"><div class="cell sel"><b>${esc(daily.date)} · ${esc(CHALLENGE_BY_ID[daily.challenge].name[L()])}</b>
-      ${T('منطقه', 'Region')}: ${esc(REGION_NAMES[daily.region][fa() ? 0 : 1])}<br>
+      ${T('منطقه', 'Region')}: ${esc(REGION_TUPLE[daily.region][fa() ? 0 : 1])}<br>
       ${daily.modifiers.map(m => chip('◆ ' + DAILY_MODIFIERS[m].name[L()]) +
         ` <span style="color:#cfc2a0">${esc(DAILY_MODIFIERS[m].desc[L()])}</span>`).join('<br>')}
       ${ex.dailyBest?.[daily.date]
@@ -2424,7 +2932,7 @@ function renderJournalExtras(pr) {
     startChallenge(daily.challenge, { region: daily.region,
       mods: daily.modifiers, daily: daily.date });
     toast(T('به منطقهٔ چالش برو: ', 'Head to the challenge region: ') +
-      REGION_NAMES[daily.region][fa() ? 0 : 1]);
+      REGION_TUPLE[daily.region][fa() ? 0 : 1]);
     renderJournal();
   };
   const ar = body.querySelector('[data-arenastart]');
@@ -2503,11 +3011,12 @@ function renderShrineExtras(pr, shrine) {
       <br>${gemBtns}${unsock ? '<br>' + unsock : ''}
       <div class="wd-sockPrev" id="sockPrev-${wid}">${T(
         'روی گوهر نگه دار تا اثرش پیش‌نمایش شود',
-        'Hover or focus a gem to preview its effect')}</div></div>`;
+        'Hover, focus or tap a gem to preview its effect')}</div></div>`;
   }).join('');
   const totalAttrs = Object.values(pr.attrs).reduce((a, b) => a + b, 0);
   const attrNames = { vit: T('توان', 'Vitality'), end: T('استقامت', 'Endurance'),
-    str: T('قدرت', 'Strength'), arc: T('راز', 'Arcana') };
+    str: T('قدرت', 'Strength'), dex: T('چابکی', 'Dexterity'),
+    fai: T('ایمان', 'Faith'), aby: T('مغاک', 'Abyss') };
   body.insertAdjacentHTML('afterbegin',
     hero(T('زیارتگاه سپید', 'White Shrine'),
       T('گوهر بنشان، توان‌ها را بازچین، و با روح تازه برگرد.',
@@ -2525,6 +3034,19 @@ function renderShrineExtras(pr, shrine) {
      <br><button data-respec="1" ${totalAttrs ? '' : 'disabled'}>${T('بازچینی همهٔ توان‌ها', 'Respec all attributes')}</button></div>` +
     secHead('⚒', T('ساخت زیارتگاهی', 'Shrine Crafting')) +
     `<div class="grid">${craftCards('shrine', pr)}</div>` +
+    secHead('✦', T('تطهیر و پیشکش', 'Cleanse & Offerings')) +
+    `<div class="cell"><b>${T('تطهیر روح', 'Cleanse the soul')}</b>
+     ${T('اخلاق به سوی نور برمی‌گردد (+۱۰).', 'Morality moves toward the light (+10).')}
+     <br>${cleanseCost(P.mor) === null
+       ? chip(T('روحت روشن است', 'Your soul is already light'), 'good')
+       : `${soulsTxt(cleanseCost(P.mor))}
+          <br><button data-cleanse="1">${T('تطهیر', 'Cleanse')}</button>`}
+     </div>
+     <div class="grid">${ENDGAME_SINK.map(x =>
+       `<div class="cell"><b>${esc(x.name[L()])}</b>${esc(x.desc[L()])}
+        <br>${soulsTxt(x.price)}
+        <br><button data-sink="${x.id}">${T('پیشکش', 'Offer')}</button></div>`).join('')}
+     </div>` +
     secHead('♜', T('آزمون‌ها', 'Trials')) +
     `<div class="grid"><div class="cell"><b>${T('میدان نبرد', 'Arena')}</b>
      ${T('ده موج؛ بهترین موج تو', 'Ten waves; your best wave')} ${ex.arenaBestWave || 0}/10
@@ -2557,10 +3079,33 @@ function renderShrineExtras(pr, shrine) {
           : !(pr.items[g.fromItem] > 0)
             ? ' · ' + T('ماده‌اش را نداری', 'material not owned') : '');
     };
+    // Root cause of the CI flake: preview listened only to mouseenter/
+    // focus, which synthetic/headless pointer moves and touch taps do
+    // not reliably fire — the hint text stayed. pointerover covers
+    // mouse+pen, pointerdown covers touch (tap = preview), and the
+    // first gem previews by default so the panel never shows a dead
+    // hint. Touch: first tap previews, second tap on the same gem
+    // confirms the socket.
     b.addEventListener('mouseenter', showPrev);
+    b.addEventListener('pointerover', showPrev);
     b.addEventListener('focus', showPrev);
+    b.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') {
+        showPrev();
+        if (b.dataset.armed !== '1') {
+          body.querySelectorAll('[data-sockprev]')
+            .forEach(x => delete x.dataset.armed);
+          b.dataset.armed = '1';
+          b.dataset.previewOnly = '1';
+        }
+      }
+    });
   });
+  body.querySelector('[data-sockprev]')
+    ?.dispatchEvent(new Event('pointerover'));
   body.querySelectorAll('[data-socket]').forEach(b => b.onclick = () => {
+    if (b.dataset.previewOnly) { // first touch tap was preview only
+      delete b.dataset.previewOnly; return; }
     const [wid, gid] = b.dataset.socket.split(':');
     const g = GEMS[gid];
     if (!(pr.items[g.fromItem] > 0)) {
@@ -2588,7 +3133,7 @@ function renderShrineExtras(pr, shrine) {
   if (rs) rs.onclick = () => {
     const r = respec(pr.attrs, P.souls);
     if (!r.ok) { toast(T('روح کافی نیست', 'Not enough souls')); return; }
-    pr.attrs = { vit: 0, end: 0, str: 0, arc: 0, ...r.attrs };
+    pr.attrs = { vit: 0, end: 0, str: 0, dex: 0, fai: 0, aby: 0 };
     P.souls = r.souls; ex.attrPoints = (ex.attrPoints || 0) + r.refundedPoints;
     applyStats(); P.hp = P.maxhp;
     toast(T(`${r.refundedPoints} نقطه برگشت`, `${r.refundedPoints} points refunded`));
@@ -2601,6 +3146,23 @@ function renderShrineExtras(pr, shrine) {
     applyStats(); openShrine(shrine); saveProgress();
   });
   bindCraft(body, () => openShrine(shrine));
+  const cl = body.querySelector('[data-cleanse]');
+  if (cl) cl.onclick = () => {
+    const r = shrineCleanse(P.souls, P.mor);
+    if (!r.ok) { toast(T('روح کافی نیست', 'Not enough souls')); return; }
+    P.souls -= r.cost; shiftMorality(r.delta);
+    toast(T('روحت سبک‌تر شد', 'Your soul feels lighter'));
+    sfx.shrine(); openShrine(shrine); saveProgress();
+  };
+  body.querySelectorAll('[data-sink]').forEach(b => b.onclick = () => {
+    const r = buyEndgameSink(pr, b.dataset.sink, P.souls);
+    if (!r.ok) { toast(r.reason === 'not-enough-souls'
+      ? T('روح کافی نیست', 'Not enough souls')
+      : T('دیگر نمی‌شود', 'No further')); return; }
+    P.souls += r.soulsDelta; applyStats(); P.flasks = P.maxFlasks;
+    toast(T('پیشکش پذیرفته شد', 'Offering accepted'));
+    sfx.shrine(); checkAchievements(); openShrine(shrine); saveProgress();
+  });
   const sa = body.querySelector('[data-shrine-arena]');
   if (sa) sa.onclick = () => startArena();
   const sj = body.querySelector('[data-shrine-journal]');

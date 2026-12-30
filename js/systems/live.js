@@ -4,14 +4,16 @@
 // loop and menu call these; nothing here imports them back.
 import { G, P } from '../core/state.js';
 import { toast } from '../ui/hud.js';
+import { sfx } from '../audio.js';
 import { handleQuestEvent, pollQuests, QUEST_BY_ID } from './quests.js';
 import { validateExtras, statsSnapshot, evaluateAchievements,
   ACHIEVEMENT_BY_ID, gainFocus, decayFocus, gainMastery, masteryXpGain,
   rankEventScore, decayRank, FOCUS_MAX, recordDeath, recordEcho,
   evaluateChallengeEvent, dailySeed, recordDailyBest, CHALLENGE_BY_ID,
-  dailyModifierEffects, formatTime } from './extras.js';
+  dailyModifierEffects, formatTime, achievementReward,
+  completionBreakdown } from './extras.js';
 import { RELICS, ITEMS, grantItem } from './progression.js';
-import { saveProgress } from './save.js';
+import { saveProgress, saveMeta } from './save.js';
 
 export const extras = () => {
   const pr = G.progress;
@@ -26,9 +28,10 @@ const questName = id => QUEST_BY_ID[id]?.title?.[G.lang] ||
 
 function announce(results) {
   for (const r of results || []) {
-    if (r.result === 'ready')
+    if (r.result === 'ready') {
       toast((fa() ? 'مأموریت آمادهٔ تحویل: ' : 'Quest ready to claim: ') +
         questName(r.questId));
+      sfx.sting?.(); }
     else if (r.result === 'stage')
       toast((fa() ? 'مأموریت پیش رفت: ' : 'Quest updated: ') +
         questName(r.questId));
@@ -53,14 +56,31 @@ export function questPoll() {
 export function checkAchievements() {
   const pr = G.progress; if (!pr) return [];
   const ex = extras();
+  // completionPct feeds the completionist achievement (was never fed).
+  const completionPct = completionBreakdown(
+    { ...pr, souls: P.souls }, ex).pct;
   const snap = statsSnapshot({ ...pr, souls: P.souls, mor: P.mor,
-    deaths: G.deaths || 0, time: G.playTime || 0 }, ex, ex.counters);
+    deaths: G.deaths || 0, time: G.playTime || 0 }, ex,
+    { ...ex.counters, completionPct });
   const fresh = evaluateAchievements(snap, ex.achievements);
   for (const id of fresh) {
     ex.achievements.push(id);
+    // v8.3 (audit9 #77): achievements pay, exactly once at unlock.
+    const reward = achievementReward(id, ex.achievements.length);
+    if (reward.souls) P.souls += reward.souls;
+    let extra = reward.souls ? ` +${reward.souls}` : '';
+    if (reward.relic && RELICS[reward.relic] &&
+        !pr.relicsOwned.includes(reward.relic)) {
+      pr.relicsOwned.push(reward.relic);
+      extra += ' · ' + RELICS[reward.relic].name[G.lang];
+    }
+    if (reward.title) { ex.title = reward.title;
+      extra += fa() ? ' · لقب: شیطان سپید' : ' · Title: White Devil'; }
     toast((fa() ? 'دستاورد: ' : 'Achievement: ') +
-      (ACHIEVEMENT_BY_ID[id]?.name[G.lang] || id));
+      (ACHIEVEMENT_BY_ID[id]?.name[G.lang] || id) + extra);
+    sfx.sting?.();
   }
+  if (fresh.length) saveMeta(pr); // cross-slot meta profile
   return fresh;
 }
 

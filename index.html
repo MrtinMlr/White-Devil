@@ -2,11 +2,32 @@
 <html lang="en" dir="ltr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0d14">
-<title>شیطان سپید | White Devil v8.2</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>◆</text></svg>">
+<meta name="description" content="White Devil — a dark-fantasy 2D pixel action platformer. Five cursed regions, four bosses, moral choices toward angel or devil. Play free in the browser, English / فارسی.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="White Devil | شیطان سپید">
+<meta property="og:description" content="A man slowly becoming a devil… or an angel. Five regions, four bosses, four endings — and a hidden fifth.">
+<meta property="og:image" content="https://mrtinmlr.github.io/White-Devil/assets/icon-512.png">
+<meta property="og:url" content="https://mrtinmlr.github.io/White-Devil/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'">
+<title>White Devil | شیطان سپید</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 <link rel="stylesheet" href="css/style.css">
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/core/state.js">
+<link rel="modulepreload" href="js/core/i18n.js">
+<link rel="modulepreload" href="js/ui/menu.js">
+<link rel="modulepreload" href="js/ui/hud.js">
+<link rel="modulepreload" href="js/input.js">
+<link rel="modulepreload" href="js/world/level.js">
+<link rel="modulepreload" href="js/render.js">
+<link rel="modulepreload" href="js/audio.js">
 </head><body>
 <svg class="sprite" aria-hidden="true"><defs>
 <symbol id="i-flourish" viewBox="0 0 340 40">
@@ -85,7 +106,7 @@
 <button id="pauseBtn" class="hidden" aria-label="Pause">❚❚</button>
 <div id="toast"></div>
 <div id="prompt" role="button" aria-label="Interact"></div>
-<div id="bossbar" class="hidden"><div class="nm" data-i="boss">نگهبان دروازه</div><div class="bar"><i></i></div></div>
+<div id="bossbar" class="hidden"><div class="nm" data-i="boss">GATE GUARDIAN</div><div class="bar"><i></i></div></div>
 <div class="panel hidden" id="menu">
  <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
  <h1 class="title" id="gameTitle">WHITE <span class="blood">DEVIL</span></h1>
@@ -101,7 +122,7 @@
   <button class="mi" id="langBtn">English</button>
  </nav>
  <div class="keys" data-i="keys">حرکت ←→ / A D • پرش Space • حمله J • غلت K • دفاع L • درمان Q • تعامل E • گام سایه V • توقف Esc • تمام‌صفحه F</div>
- <div class="foot"><span class="verBadge">v8.2 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
+ <div class="foot"><span class="verBadge">v8.3 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
 </div>
 <div class="panel hidden" id="settings"><div class="card">
  <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
@@ -127,6 +148,7 @@
  </div>
  <h3 class="setSec"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-en="Display" data-fa="نمایش">Display</span></h3>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-dash"/></svg></span><span data-i="shake">لرزش صفحه</span><button class="switch" id="sShake" role="switch" aria-checked="true"><i></i></button></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-hand"/></svg></span><span data-en="Haptics" data-fa="لرزش لمسی">Haptics</span><button class="switch" id="sHaptics" role="switch" aria-checked="true"><i></i></button></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-en="HUD size" data-fa="اندازهٔ HUD">HUD size</span><input type="range" id="sHudScale" min="70" max="130"><output id="sHudScaleVal"></output></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-en="HUD" data-fa="نمایش HUD">HUD</span><select id="sHudMode">
    <option value="full" data-en="Full" data-fa="کامل">Full</option><option value="minimal" data-en="Minimal" data-fa="مینیمال">Minimal</option><option value="hidden" data-en="Hidden" data-fa="پنهان">Hidden</option></select></div>
@@ -145,10 +167,16 @@
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-roll"/></svg></span><span data-i="reduced">کاهش حرکت</span><button class="switch" id="sReduced" role="switch"><i></i></button></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-halo"/></svg></span><span data-i="contrast">کنتراست بالا</span><button class="switch" id="sContrast" role="switch"><i></i></button></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-book"/></svg></span><span data-i="textSize">اندازه متن</span><input type="range" id="sText" min="80" max="140"><output id="sTextVal"></output></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-en="Colorblind-safe cues" data-fa="نشانه‌های امن برای کوررنگی">Colorblind-safe cues</span><button class="switch" id="sColorblind" role="switch" aria-checked="false"><i></i></button></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-sword"/></svg></span><span data-en="Damage numbers" data-fa="عدد آسیب">Damage numbers</span><button class="switch" id="sDmgNum" role="switch" aria-checked="true"><i></i></button></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-sfx"/></svg></span><span data-en="Sound subtitles" data-fa="زیرنویس صدا">Sound subtitles</span><button class="switch" id="sSubs" role="switch" aria-checked="true"><i></i></button></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-hand"/></svg></span><span data-en="Stick sensitivity" data-fa="حساسیت جوی‌استیک">Stick sensitivity</span><input type="range" id="sStickSens" min="50" max="160"><output id="sStickSensVal"></output></div>
  <h3 class="setSec"><svg aria-hidden="true"><use href="#i-skull"/></svg><span data-en="Game" data-fa="بازی">Game</span></h3>
- <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-skull"/></svg></span><span data-i="diff">سختی</span><select id="sDiff"><option value="0" data-i="easy">آسان</option><option value="1" data-i="normal">معمولی</option><option value="2" data-i="hard">سخت</option></select></div>
- <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-pad"/></svg></span><span>Gamepad deadzone</span><input type="range" id="sDead" min="5" max="50"><output id="sDeadVal"></output></div>
- <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-key"/></svg></span><span data-i="remap">تغییر کلید حمله</span><button class="goldBtn small" id="remapAtk">J</button></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-skull"/></svg></span><span data-i="diff">سختی</span><select id="sDiff"><option value="0" data-i="easy">آسان</option><option value="1" data-i="normal">معمولی</option><option value="2" data-i="hard">سخت</option><option value="3" data-i="nightmare">کابوس</option></select></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-pad"/></svg></span><span data-en="Gamepad deadzone" data-fa="ناحیهٔ مردهٔ دسته">Gamepad deadzone</span><input type="range" id="sDead" min="5" max="50"><output id="sDeadVal"></output></div>
+ <h3 class="setSec"><svg aria-hidden="true"><use href="#i-key"/></svg><span data-en="Key remapping" data-fa="تغییر کلیدها">Key remapping</span></h3>
+ <div class="remapGrid" id="remapGrid"></div>
+ <div class="row"><span data-en="Reset all keys" data-fa="بازنشانی همهٔ کلیدها">Reset all keys</span><button class="goldBtn small" id="remapReset" data-en="Reset" data-fa="بازنشانی">Reset</button></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-globe"/></svg></span><span data-i="lang">زبان</span><select id="sLang"><option value="fa">فارسی</option><option value="en">English</option></select></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-expand"/></svg></span><span data-i="full">تمام‌صفحه</span><button class="goldBtn small" id="fsBtn" data-i="enter">ورود</button></div>
  <nav class="menuList panelFoot"><button class="mi" id="setBack" data-i="back">بازگشت</button></nav>
@@ -157,6 +185,7 @@
  <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
  <h2 data-i="extras">افزونه‌ها</h2>
  <p class="tagline" data-i="extrasTxt">پنج منطقه، چهار باس، سه مسیر اخلاقی و چهار پایان. هر انتخاب، یک سرنوشت.</p>
+ <div id="extrasBody"></div>
  <nav class="menuList" style="margin:14px auto 0"><button class="mi" id="extrasBack" data-i="back">بازگشت</button></nav>
 </div></div>
 <div class="panel hidden" id="pause">
@@ -185,6 +214,7 @@
 <div class="panel hidden" id="over">
  <div class="bigDeath" data-i="died">مردی</div>
  <p class="tagline" data-i="diedSub">تاریکی تو را پس می‌دهد… از آخرین زیارتگاه برگرد.</p>
+ <div id="deathSummary"></div>
  <nav class="menuList">
   <button class="mi sel" id="respawnBtn" data-i="respawn">برخاستن</button>
   <button class="mi" id="overQuit" data-i="quit">منوی اصلی</button>
@@ -207,7 +237,7 @@
  <svg class="flourish flip" aria-hidden="true"><use href="#i-flourish"/></svg>
  <div class="subtitle" data-i="subtitle">شیطان سپید</div>
  <div id="loadBarWrap"><div id="loadBar"></div></div>
- <div id="loadTxt" data-i="loading">در حال آماده‌سازی…</div>
+ <div id="loadTxt" data-i="loading">Preparing…</div>
  <p class="tagline" id="loadSub"></p>
  <p id="loadTip"></p>
 </div>
@@ -221,7 +251,7 @@
 <div class="panel hidden" id="bagPanel"><div class="card wide"><div class="panelHead"><h2 data-i="bagT">کیف و تجهیزات</h2><button class="closeX" data-close="bagPanel" aria-label="Close">✕</button></div><div id="bagBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="bagPanel" data-i="back">بازگشت</button></nav></div></div>
 <div class="panel hidden" id="skillsPanel"><div class="card wide"><div class="panelHead"><h2 data-i="skillsT">مهارت‌ها</h2><button class="closeX" data-close="skillsPanel" aria-label="Close">✕</button></div><div id="skillsBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="skillsPanel" data-i="back">بازگشت</button></nav></div></div>
 <div class="panel hidden" id="journalPanel"><div class="card wide"><div class="panelHead"><h2 data-i="journalT">ژورنال و مأموریت‌ها</h2><button class="closeX" data-close="journalPanel" aria-label="Close">✕</button></div><div id="journalBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="journalPanel" data-i="back">بازگشت</button></nav></div></div>
-<div class="panel hidden" id="shopPanel"><div class="card wide"><div class="panelHead"><h2 id="shopTitle">فروشگاه</h2><button class="closeX" data-close="shopPanel" aria-label="Close">✕</button></div><div id="shopBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shopPanel" data-i="back">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="shopPanel"><div class="card wide"><div class="panelHead"><h2 id="shopTitle">Shop</h2><button class="closeX" data-close="shopPanel" aria-label="Close">✕</button></div><div id="shopBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shopPanel" data-i="back">بازگشت</button></nav></div></div>
 <div class="panel hidden" id="slotsPanel"><div class="card"><div class="panelHead"><h2 data-i="savesT">ذخیره‌ها</h2><button class="closeX" data-close="slotsPanel" aria-label="Close">✕</button></div><div id="slotsBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="slotsPanel" data-i="back">بازگشت</button></nav></div></div>
 <div class="panel hidden" id="shrinePanel"><div class="card wide"><div class="panelHead"><h2 data-i="shrineT">زیارتگاه</h2><button class="closeX" data-close="shrinePanel" aria-label="Close">✕</button></div><div id="shrineBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shrinePanel" data-i="back">بازگشت</button></nav></div></div>
 <!-- Touch layout v7.2: 4 primary (thumb diamond, solid) + 3 secondary
@@ -262,5 +292,6 @@
 </div>
 </div></div>
 <button id="fsRestore" type="button"><svg aria-hidden="true"><use href="#i-expand"/></svg><span>Back to fullscreen landscape</span></button>
+<script src="js/boot-guard.js"></script>
 <script type="module" src="js/main.js"></script>
 </body></html>

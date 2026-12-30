@@ -9,8 +9,9 @@ export const QUALITY = [ // audit2 #16: real quality profiles
   { parts: 1, fog: 1, shadows: 1, rays: 1, glow: 1 },
 ];
 function loadSettings() {
-  const d = { music: 65, sfx: 85, shake: true, parts: 2, touch: 'auto', qual: 1,
+  const d = { music: 65, sfx: 85, shake: true, haptics: true, parts: 2, touch: 'auto', qual: 1,
     btnSize: 100, btnOp: 92, reduced: false, contrast: false, textScale: 100,
+    colorblind: false, dmgNumbers: true, subtitles: true, stickSens: 100,
     difficulty: 1, remap: {}, deadzone: 22, // deadzone: gamepad % (audit4 a11y)
     master: 92, ambience: 70, dialogue: 90, ui: 80, muted: false,
     hudScale: 100, hudMode: 'full', touchPreset: 'classic' }; // v8.1 audit6
@@ -20,10 +21,11 @@ function loadSettings() {
   d.btnSize = Math.min(130, Math.max(70, +d.btnSize || 100));
   d.btnOp = Math.min(100, Math.max(40, +d.btnOp || 92));
   d.qual = Math.min(2, Math.max(0, d.qual | 0));
-  d.difficulty = Math.min(2, Math.max(0, d.difficulty | 0));
+  d.difficulty = Math.min(3, Math.max(0, d.difficulty | 0));
   d.parts = Math.min(2, Math.max(0, d.parts | 0));
   d.textScale = Math.min(140, Math.max(80, +d.textScale || 100));
   d.deadzone = Math.min(50, Math.max(5, +d.deadzone || 22));
+  d.stickSens = Math.min(160, Math.max(50, +d.stickSens || 100));
   return d;
 }
 // Language (Martin rule): default English; Persian in settings. First run
@@ -33,6 +35,12 @@ export function detectLang(stored, navLang) {
   if (stored === 'fa' || stored === 'en') return stored;
   return /^fa\b/i.test(String(navLang || '')) ? 'fa' : 'en';
 }
+export const VERSION = '8.3'; // single source: menu badge, SW cache, docs
+// Reduced motion (audit9 #90/#113): the setting OR the OS preference.
+// Every animation/particle/camera/flash consumer gates on this.
+export const reducedMotion = () => !!G.S?.reduced ||
+  (typeof matchMedia === 'function' &&
+   matchMedia('(prefers-reduced-motion: reduce)').matches);
 export const G = {
   state: 'menu', time: 0, playTime: 0, deaths: 0, trauma: 0, hitstop: 0,
   cam: { x: 0, y: 0 }, firstKill: false, particles: [], projectiles: [],
@@ -44,6 +52,7 @@ export const G = {
   S: loadSettings(), ui: { show: () => {} },
   region: 'frostfall', regionData: null, loading: false,
   progress: null, echo: null, tutorial: 0, debug: false,
+  lastInput: 'keys', // 'keys' | 'touch' | 'pad' — tutorial/prompt modality
   slot: Math.min(2, Math.max(0, parseInt(store.get('wd-slot'), 10) || 0)),
 };
 export const P = { x: 170, y: 276, vx: 0, vy: 0, dir: 1, hp: 100, maxhp: 100,

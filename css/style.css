@@ -1080,3 +1080,141 @@ body.hud-hidden #hud,body.hud-hidden #hudR{display:none!important}
  border-bottom:1px solid rgba(216,198,144,.1);padding:2px 0;color:#e3d7b8}
 .wd-reqRow .ok{color:#9fe8b0}.wd-reqRow .no{color:#f0a49a}
 @media(prefers-reduced-motion:reduce){#rotate .phone{animation:none}}
+
+/* ================= v8.3 audit9 UI/a11y/mobile ================= */
+:root{--textScale:1;--uiScale:1}
+.srOnly{position:absolute;width:1px;height:1px;overflow:hidden;
+ clip:rect(0 0 0 0);white-space:nowrap}
+/* Text size actually scales (audit9 #91): --textScale multiplies the
+   reading text; root font-size % (menu bind) covers rem users. */
+.tagline,.dlgText,.cell,.row,.cgRow,.panelHint,.wd-hero span,
+#objectiveChip,#toast,.keys,.foot{font-size:calc(1em * var(--textScale))}
+.cell{font-size:calc(12.5px * var(--textScale))}
+.row{font-size:calc(15px * var(--textScale))}
+.dlgText{font-size:calc(clamp(16px,3vw,20px) * var(--textScale))}
+.tagline{font-size:calc(clamp(12px,2.2vw,15px) * var(--textScale))}
+.mi{font-size:calc(clamp(16px,3vw,21px) * var(--textScale))}
+/* Objective chip floor (audit9 #114): never below 12.5px effective. */
+#objectiveChip{font-size:max(12.5px,calc(12.5px * var(--textScale)))!important}
+/* HUD scale with stage (audit9 #93) */
+#hud{transform-origin:top left}
+#hudR{transform-origin:top right}
+#bossbar{width:min(calc(560px * var(--uiScale)),86vw)}
+#bossbar .nm{font-size:calc(15px * var(--uiScale))}
+#bossbar .bar{height:calc(12px * var(--uiScale))}
+#bossbar i{background:linear-gradient(180deg,#fff3,
+ var(--bossCol,#c22a5e) 45%,#1a0510)}
+#bossPips{display:flex;gap:6px;justify-content:center;margin-top:5px}
+#bossPips i{width:9px;height:9px;transform:rotate(45deg);
+ border:1px solid var(--bossCol,#c22a5e);background:transparent}
+#bossPips i.on{background:var(--bossCol,#c22a5e);
+ box-shadow:0 0 8px var(--bossCol,#c22a5e)}
+#bossPosture{height:4px;margin-top:4px;background:rgba(0,0,0,.7);
+ border:1px solid rgba(232,200,119,.5);overflow:hidden}
+#bossPosture i{display:block;height:100%;width:100%;
+ transform-origin:left center;background:linear-gradient(90deg,#8a7a58,#ffe9a8)}
+#bossbar.finisher .nm{color:#ffe9a8;text-shadow:0 0 16px #ffe9a8}
+#prompt{font-size:calc(14px * var(--uiScale))}
+/* Save indicator */
+#saveDot{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));
+ inset-inline-start:calc(12px + env(safe-area-inset-left));z-index:7;
+ color:var(--gold-hi);opacity:0;transition:opacity .3s;pointer-events:none;
+ text-shadow:0 0 9px rgba(232,200,119,.9)}
+#saveDot.on{opacity:.95}#saveDot.bad{color:#ff7a6a}
+/* Menu/gamepad focus ring (audit9 #89) — every focusable cell */
+.navFocus{outline:2px solid var(--gold-hi)!important;outline-offset:2px;
+ box-shadow:0 0 0 4px rgba(240,212,138,.25),0 0 18px rgba(240,212,138,.45)!important}
+button:focus-visible,select:focus-visible,input:focus-visible{
+ outline:2px solid var(--gold-hi);outline-offset:2px}
+/* Reduced motion class (audit9 #90/#113) */
+body.reduced *,body.reduced *::before,body.reduced *::after{
+ animation-duration:.001s!important;animation-iteration-count:1!important;
+ transition-duration:.001s!important}
+body.reduced h1.title,body.reduced #rotate .phone,body.reduced .bigDeath,
+body.reduced #hud.low #medal{animation:none!important}
+body.reduced .cell:hover{transform:none}
+/* High contrast = real theme, not a GPU filter (audit9 #108) */
+body.contrast{filter:none;--ink:#ffffff;--ink-dim:#e8e2d0;
+ --gold:#ffd75e;--gold-hi:#fff3b0;--gold-lo:#c9a44a}
+body.contrast .cell,body.contrast .card,body.contrast .dlg{
+ background:#000;border-color:#ffd75e;color:#fff}
+body.contrast .cell b,body.contrast .tagline,body.contrast .row,
+body.contrast .cgRow{color:#fff}
+body.contrast .statusChip{border:2px solid #fff;background:#000;color:#fff}
+body.contrast .mi{color:#fff}
+body.contrast #toast{color:#fff;text-shadow:0 0 6px #000,0 2px 2px #000}
+/* Colorblind: pattern/border coding on status chips */
+body.colorblind .statusChip{border-width:2px;font-weight:700}
+body.colorblind .st-bleed{border-style:solid}
+body.colorblind .st-frost{border-style:dashed}
+body.colorblind .st-burn{border-style:dotted}
+body.colorblind .st-curse{border-style:double}
+/* Touch target floor 44px effective (audit9 #97): layout min-width
+   divided by the visual scale, so slider 0.7 x preset 0.85 still
+   yields a 44px thumb target. */
+.tbtn{min-width:calc(44px / var(--btnScale,1));
+ min-height:calc(44px / var(--btnScale,1))}
+.hicon,#pauseBtn{min-width:44px;min-height:44px}
+@media(any-pointer:coarse){.keys{display:none}
+ .cell button,.wd-act,.goldBtn.small{min-height:44px}
+ .wd-tab{min-height:44px}}
+/* Safe-area on panels/footer; footer never overlaps menu list */
+.panel{padding:max(16px,env(safe-area-inset-top))
+ max(16px,env(safe-area-inset-right))
+ max(16px,env(safe-area-inset-bottom))
+ max(16px,env(safe-area-inset-left))}
+.foot{bottom:calc(11px + env(safe-area-inset-bottom));pointer-events:none;
+ z-index:2}
+#menu{padding-bottom:44px;overflow-y:auto}
+/* vh fallback before dvh (audit9 #109) */
+.card{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
+@media(max-height:430px){
+ .card{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
+ .card.wide{height:calc(100vh - 16px);height:calc(100dvh - 16px)}
+ .wd-mapStage{height:38vh;height:38dvh}}
+/* Narrow / split-screen: cards and grids shrink, nothing clips */
+@media(max-width:520px){
+ .card{width:97vw;padding:14px 14px 10px}
+ .grid{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}
+ .menuList{width:min(340px,92vw)}
+ .cgGrid{grid-template-columns:1fr}
+ #touchEditBar{flex-wrap:wrap;justify-content:center;text-align:center}}
+/* Menu extras: continue/daily cards, trials row, confirm card */
+#menuExtras{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;
+ margin-top:12px;max-width:min(640px,94vw)}
+.menuCard{border:1px solid rgba(216,198,144,.55);padding:8px 14px;
+ background:linear-gradient(180deg,rgba(30,24,46,.92),rgba(13,10,22,.95));
+ font-family:var(--fa);font-size:calc(13px * var(--textScale));
+ color:#e3d7b8;text-align:start;cursor:pointer;min-height:44px}
+.menuCard b{color:var(--gold-hi);display:block}
+.menuCard:hover,.menuCard.navFocus{border-color:var(--gold-hi)}
+#newGameCard{position:absolute;inset:0;z-index:12;display:flex;
+ align-items:center;justify-content:center;background:rgba(3,3,8,.72)}
+#newGameCard .dlg{text-align:center}
+.diffRow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;
+ margin:10px 0}
+.diffRow button{border:1px solid var(--gold-lo);padding:8px 16px;
+ color:#e8dcbc;font-family:var(--fa);min-height:44px}
+.diffRow button.on{border-color:var(--gold-hi);color:#fff3cf;
+ background:rgba(140,105,45,.4)}
+/* Remap grid + controls page */
+.remapGrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;
+ grid-column:1/-1;text-align:start;font-family:var(--fa)}
+.remapRow{display:flex;justify-content:space-between;align-items:center;
+ gap:10px;padding:4px 2px;border-bottom:1px solid rgba(216,198,144,.1);
+ font-size:calc(13.5px * var(--textScale))}
+.remapRow button{min-width:64px;min-height:38px;border:1px solid var(--gold-lo);
+ color:#ffe9b0;font-family:var(--serif)}
+.remapRow button.conflict{border-color:#ff7a6a;color:#ffb3a3}
+@media(max-width:560px){.remapGrid{grid-template-columns:1fr}}
+/* Ability unlock + death summary cards */
+#unlockCard{position:absolute;left:50%;top:22%;transform:translateX(-50%);
+ z-index:11;text-align:center;padding:16px 30px;pointer-events:none;
+ border:1px solid var(--gold);background:linear-gradient(180deg,
+ rgba(30,24,46,.96),rgba(13,10,22,.97));font-family:var(--fa);
+ box-shadow:0 18px 50px rgba(0,0,0,.8)}
+#unlockCard b{color:var(--gold-hi);font-size:20px;display:block}
+#deathSummary{font-family:var(--fa);color:#e3d7b8;line-height:2;
+ font-size:calc(14px * var(--textScale));margin-top:8px}
+.tutPulse{outline:3px solid var(--gold-hi)!important;
+ box-shadow:0 0 22px rgba(240,212,138,.95)!important}

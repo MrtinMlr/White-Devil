@@ -3,12 +3,37 @@ import { $, clamp, W, H } from '../core/utils.js';
 import { rankFor, FOCUS_MAX, WEAPON_SKILLS, masteryLevel }
   from '../systems/extras.js';
 import { questObjectiveHud } from '../systems/quests.js';
+import { STATUS_LABELS, faDigits } from '../core/i18n.js';
+// Per-boss bar colours mirror BOSS_IDENTITY accents (level.js).
+const BOSS_BAR = { 'frost-guardian': '#7fb6e8', 'pale-bishop': '#e8c96a',
+  'ashen-warden': '#f07a2e', 'abyss-sovereign': '#9a6aff' };
 // Gothic HUD v7: cached nodes, transform-only bar updates (compositor),
 // interact prompt pill positioned over its world target, tap = interact.
 let C = null; const last = {};
-export function toast(txt) { const t = $('toast'); if (!t) return;
-  t.textContent = txt; t.classList.add('on');
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2700); }
+// Toast queue (audit9 #27): 3 slots, deduped, queued toasts cycle
+// faster (1.4s) so a tutorial hint never stomps a vital notice.
+const _toastQ = []; let _toastBusy = false;
+export const toastQueueLength = () => _toastQ.length;
+let _saveDotT = null;
+export function showSaveDot(state) {
+  const dot = $('saveDot'); if (!dot) return;
+  dot.classList.toggle('on', true);
+  dot.classList.toggle('bad', state === 'bad');
+  clearTimeout(_saveDotT);
+  if (state !== 'pending')
+    _saveDotT = setTimeout(() => dot.classList.remove('on'), 1400);
+}
+export function toast(txt) { const t = $('toast'); if (!t || !txt) return;
+  if (_toastBusy) {
+    if (_toastQ.includes(txt) || t.textContent === txt) return;
+    if (_toastQ.length < 3) _toastQ.push(txt);
+    return; }
+  _toastBusy = true; t.textContent = txt; t.classList.add('on');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => { _toastBusy = false;
+    const next = _toastQ.shift();
+    if (next) toast(next); else t.classList.remove('on');
+  }, _toastQ.length ? 1400 : 2400); }
 function cache() { if (C) return C;
   C = { hp: document.querySelector('#hp i'), ghost: $('hpGhost'),
     st: document.querySelector('#st i'), hud: $('hud'),
@@ -51,6 +76,14 @@ function cache() { if (C) return C;
     C.prompt.setAttribute('aria-label', 'Interact');
     C.prompt.addEventListener('pointerdown', e => {
       e.preventDefault(); G.pressed.interact = true; }); }
+  if (!$('saveDot')) { // save indicator (audit9 #92/#98)
+    const dot = document.createElement('div'); dot.id = 'saveDot';
+    dot.setAttribute('aria-hidden', 'true'); dot.textContent = '◆';
+    $('stage')?.appendChild(dot); }
+  if (!$('ariaSummary')) { // text alternative for HP/objective (#108)
+    const sum = document.createElement('div'); sum.id = 'ariaSummary';
+    sum.className = 'srOnly'; sum.setAttribute('aria-live', 'polite');
+    $('stage')?.appendChild(sum); }
   const toastEl = $('toast'); // screen readers hear toasts, not silence
   if (toastEl && !toastEl.getAttribute('aria-live')) {
     toastEl.setAttribute('role', 'status');
@@ -68,21 +101,47 @@ export function applyHudPrefs() {
   const mode = ['full', 'minimal', 'hidden'].includes(G.S?.hudMode)
     ? G.S.hudMode : 'full';
   const short = innerHeight <= 430;
+  // Stage-relative scale (audit9 #93): viewport fit() publishes
+  // --uiScale; HUD multiplies it so big screens get a big HUD.
+  const ui = parseFloat(getComputedStyle(document.documentElement)
+    .getPropertyValue('--uiScale')) || 1;
   const hud = $('hud'), hudR = $('hudR');
-  if (hud) hud.style.transform = `scale(${(scale * (short ? 0.84 : 1)).toFixed(3)})`;
-  if (hudR) hudR.style.transform = `scale(${(scale * (short ? 0.86 : 1)).toFixed(3)})`;
+  if (hud) hud.style.transform =
+    `scale(${(scale * ui * (short ? 0.84 : 1)).toFixed(3)})`;
+  if (hudR) hudR.style.transform =
+    `scale(${(scale * ui * (short ? 0.86 : 1)).toFixed(3)})`;
   document.body.classList.toggle('hud-minimal', mode === 'minimal');
   document.body.classList.toggle('hud-hidden', mode === 'hidden');
-  last.hudPrefs = `${scale}|${mode}|${short}`;
+  last.hudPrefs = `${scale}|${mode}|${short}|${ui.toFixed(2)}`;
 }
 export function updateBossBar(e) { const c = cache(); if (!c.bossBar || !e) return;
-  setScale(c.bossBar, 'boss', e.hp / e.maxhp); }
+  setScale(c.bossBar, 'boss', e.hp / e.maxhp);
+  // Phase pips + posture (poise) + per-boss colour (audit9 #94).
+  const wrap = $('bossbar');
+  if (wrap && last.bossId !== e.id) { last.bossId = e.id;
+    wrap.style.setProperty('--bossCol', BOSS_BAR[e.id] || '#c22a5e');
+    if (!$('bossPips')) {
+      const pips = document.createElement('div'); pips.id = 'bossPips';
+      pips.innerHTML = '<i></i><i></i><i></i>';
+      const post = document.createElement('div'); post.id = 'bossPosture';
+      post.innerHTML = '<i></i>';
+      wrap.append(pips, post); } }
+  const phase = e.phase || 1;
+  if (last.bossPhase !== phase) { last.bossPhase = phase;
+    document.querySelectorAll('#bossPips i').forEach((p, i) =>
+      p.classList.toggle('on', i < phase)); }
+  const post = document.querySelector('#bossPosture i');
+  if (post) setScale(post, 'bossPosture',
+    e.maxPoise ? Math.max(0, e.poise) / e.maxPoise : 1);
+  wrap?.classList.toggle('finisher', e.state === 'stagger'); }
 export function setBossName(txt) { const c = cache();
   if (c.bossName && last.bossName !== txt) { last.bossName = txt;
     c.bossName.textContent = txt; } }
 export function updateHUD() { const c = cache();
+  const uiBucket = Math.min(2.2, Math.max(0.85,
+    Math.min(innerWidth / 640, innerHeight / 360))).toFixed(2);
   const hudKey = `${clamp((G.S?.hudScale ?? 100) / 100, 0.7, 1.3)}|` +
-    `${G.S?.hudMode || 'full'}|${innerHeight <= 430}`;
+    `${G.S?.hudMode || 'full'}|${innerHeight <= 430}|${uiBucket}`;
   if (last.hudPrefs !== hudKey) applyHudPrefs();
   setScale(c.hp, 'hp', P.hp / P.maxhp);
   setScale(c.ghost, 'ghost', P.hp / P.maxhp);
@@ -92,6 +151,11 @@ export function updateHUD() { const c = cache();
   const low = P.hp <= P.maxhp * .25 && !P.dead;
   if (last.low !== low) { last.low = low; c.hud?.classList.toggle('low', low); }
   setScale(c.st, 'st', P.st / (P.maxSt || 100));
+  { const flash = P._stFlash > 0; // stamina-denied flash (audit9 #9)
+    if (last.stFlash !== flash) { last.stFlash = flash;
+      const wrap = c.st?.parentElement;
+      if (wrap) { wrap.style.outline = flash ? '2px solid #ff5040' : '';
+        wrap.style.filter = flash ? 'brightness(1.9)' : ''; } } }
   setScale(c.posture, 'posture', Math.max(0, P.posture) / 100);
   // v7 extras: focus bar + combat rank (minimal, cached like the rest)
   const ex = G.progress?.extras;
@@ -155,7 +219,11 @@ export function updateHUD() { const c = cache();
       c.objective.innerHTML = txt;
       c.objective.title = q ? `${q.title} — ${q.objective}` : '';
       c.objective.setAttribute('aria-label', c.objective.title);
-      c.objective.style.display = txt ? '' : 'none'; }
+      c.objective.style.display = txt ? '' : 'none';
+      const sum = $('ariaSummary');
+      if (sum) sum.textContent =
+        `HP ${Math.max(0, Math.ceil(P.hp))}/${P.maxhp}` +
+        (q ? ` · ${q.title}: ${q.objective}` : ''); }
   }
   const score = G.rank?.score || 0, rk = rankFor(score);
   const rankOn = score >= 40 && G.state === 'play';
@@ -180,10 +248,18 @@ export function updateHUD() { const c = cache();
       c.flasks.innerHTML = '<div class="flask"></div>'.repeat(P.maxFlasks);
     [...c.flasks.children].forEach((f, i) =>
       f.classList.toggle('empty', i >= P.flasks)); }
-  const stKey = Object.keys(P.status || {}).filter(k => P.status[k] > 0).join(',');
+  // Status chips: icon + localized label + remaining seconds (#94),
+  // never the raw key. Key includes the second so timers tick.
+  const stEntries = Object.entries(P.status || {})
+    .filter(([, v]) => v > 0);
+  const stKey = stEntries.map(([k, v]) => k + Math.ceil(v)).join(',') +
+    G.lang;
   if (last.status !== stKey && c.status) { last.status = stKey;
-    c.status.innerHTML = stKey ? stKey.split(',').map(k =>
-      `<span class="statusChip st-${k}">${k}</span>`).join('') : ''; }
+    c.status.innerHTML = stEntries.map(([k, v]) => {
+      const d = STATUS_LABELS[k] || { fa: k, en: k, icon: '◆' };
+      return `<span class="statusChip st-${k}">${d.icon} ` +
+        `${d[G.lang] || d.en} ${faDigits(Math.ceil(v))}</span>`;
+    }).join(''); }
   const pr = G.state === 'play' ? G.prompt : null;
   if (c.prompt) {
     if (!pr) { if (last.prompt) { last.prompt = null;

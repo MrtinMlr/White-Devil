@@ -186,16 +186,18 @@ export function claimQuest(progress, questId, opts = {}) {
       outcomes: q.outcomes.map(o => o.id) };
   }
   const reward = outcome?.reward || q.reward || {};
-  if (reward.item && ITEMS[reward.item]) {
-    const chk = canGrantItem(progress, reward.item, reward.itemCount || 1);
-    if (!chk.ok) return { ok: false, reason: 'stack-full',
-      overflow: chk.overflow, status: cur }; }
-  const souls = reward.souls || 0;
+  // v8.3 (audit9 #67): a full stack no longer silently blocks the
+  // claim — overflow converts to souls and the caller toasts it.
+  let souls = reward.souls || 0, overflow = 0, overflowSouls = 0;
   let item = null, relic = null;
   progress.items = progress.items || {};
   if (reward.item && ITEMS[reward.item]) {
     item = reward.item;
-    grantItem(progress, item, reward.itemCount || 1);
+    const g = grantItem(progress, item, reward.itemCount || 1,
+      { overflowSouls: true });
+    overflow = g.overflow || 0;
+    overflowSouls = g.soulsDelta || 0;
+    souls += overflowSouls;
   }
   if (reward.relic && RELICS[reward.relic]) {
     relic = reward.relic;
@@ -230,8 +232,10 @@ export function claimQuest(progress, questId, opts = {}) {
   sync(progress, questId, { status: 'claimed',
     stage: q.stages.length - 1, count: 0, claimed: true,
     ...(outcome ? { outcome: outcome.id } : {}) });
-  emit('quest.claimed', q, { souls, item, relic, outcome: outcome?.id || null });
+  emit('quest.claimed', q, { souls, item, relic, overflow, overflowSouls,
+    outcome: outcome?.id || null });
   return { ok: true, souls, soulsDelta: souls, item, relic,
+    overflow, overflowSouls,
     outcome: outcome?.id || null, outcomeDef: outcome,
     moralityDelta, reward };
 }

@@ -2,9 +2,31 @@ import { G, P } from '../core/state.js';
 import { clamp } from '../core/utils.js';
 // Morality (audit2 #13): the number is an OUTPUT of recorded decisions,
 // faction reputation and deeds — not the whole system.
-export const MORALITY = { spare: +30, killWounded: -30, killEnemy: -2,
+// v8.3 (audit9 #44): kill drift -2 made every fighting player a devil
+// (~86 kills = -172 vs ~+90 of authored mercy). -0.2 keeps a full-clear
+// around -17, so the DECISIONS are what decide the ending again.
+export const MORALITY = { spare: +30, killWounded: -30, killEnemy: -0.2,
   spareEnemy: +6, rescue: +18, betray: -25, sacrifice: +22, devour: -20 };
-export function shiftMorality(delta) { P.mor = clamp(P.mor + delta, -100, 100); return P.mor; }
+// Shrine cleanse (audit9 #44): buy morality back toward the light at a
+// shrine. Price scales with how far gone you are; one rite per rest is
+// the caller's pacing, the math lives here. Returns {ok,cost,delta,mor}.
+export const cleanseCost = (mor = P.mor) =>
+  mor >= 40 ? null : Math.round(300 + Math.max(0, -mor) * 12);
+export function shrineCleanse(souls, mor = P.mor) {
+  const cost = cleanseCost(mor);
+  if (cost === null) return { ok: false, reason: 'already-light', cost: 0 };
+  if (souls < cost) return { ok: false, reason: 'not-enough-souls', cost };
+  const delta = Math.min(10, 40 - mor);
+  return { ok: true, cost, delta, mor: clamp(mor + delta, -100, 100) };
+}
+export function shiftMorality(delta) {
+  const before = moralityForm();
+  P.mor = clamp(P.mor + delta, -100, 100);
+  // codex lore: first time the form changes (horns_and_halo)
+  if (moralityForm() !== before && G.progress)
+    discoverCodexFor(G.progress, 'lore', 'moralityForm');
+  return P.mor;
+}
 export function recordDecision(id, choice, delta = 0, faction = null, rep = 0) {
   const p = G.progress; if (!p) return;
   if (!p.decisions.some(d => d.id === id))
@@ -31,7 +53,7 @@ export function endingKey(mor = P.mor) { // legacy i18n keys
 // ------------------------------------------- faction / trust (audit3 #16)
 // Narrative faction ids (order_of_light/forsaken/abyss_court) and save
 // keys (light/forsaken/abyss) are interchangeable everywhere below.
-import { DECISIONS, NPCS } from './narrative.js';
+import { DECISIONS, NPCS, discoverCodexFor } from './narrative.js';
 export const FACTION_KEY = { order_of_light: 'light', forsaken: 'forsaken',
   abyss_court: 'abyss', light: 'light', abyss: 'abyss' };
 export const factionRep = (progress, faction) =>

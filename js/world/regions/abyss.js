@@ -51,12 +51,13 @@ export default {
     { type: 'wraith', x: 1300, y: 190 },
     { type: 'shade', x: 2250, y: 246 },
     { type: 'acolyte', x: 2485, y: 142 },                          // high balcony
-    { type: 'shade', x: 3200, y: 200 },
+    { type: 'shade', x: 3200, y: 200, elite: true },
     { type: 'brute', x: 3800, y: 252, elite: true, patrol: [3680, 3920] },
     { type: 'wraith', x: 3980, y: 170 },
     { type: 'shade', x: 4020, y: 360 },                            // under-isle shade
     { type: 'acolyte', x: 4950, y: 164 },
-    { type: 'brute', x: 5100, y: GY - 50, patrol: [4980, 5200] },
+    { type: 'brute', x: 5100, y: GY - 50, elite: true, patrol: [4980, 5200] },
+    { type: 'wraith', x: 1650, y: 190, patrol: [1520, 1820] },     // rift patrol
   ],
   shrines: [240, 2780, 5240],
   npcs: [{ id: 'mirror-self', x: 460 }, { id: 'nameless-pilgrim', x: 2720 },

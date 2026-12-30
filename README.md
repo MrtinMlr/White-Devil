@@ -1,4 +1,4 @@
-# شیطان سپید | White Devil — v8.2 FULL
+# شیطان سپید | White Devil — v8.3 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the
@@ -44,10 +44,15 @@ harder road of staying human. Four endings — and a hidden fifth.
   daily seeded modifiers (numeric effects), speedrun splits.
 - **Language**: English by default, Persian in settings; first run detects
   the browser language (fa → Persian), settings choice persists.
-- Staged tutorial, accessibility (reduced motion, contrast, text size,
-  difficulty, gamepad deadzone setting, background auto-pause, screen-reader
-  toast announcements), gamepad (disconnect releases only pad inputs), key
-  remapping, quality profiles, touch controls.
+- Staged tutorial with per-device prompts (keys/touch/gamepad),
+  accessibility that actually wires: reduced motion, high-contrast theme,
+  colorblind-safe telegraph/status cues, text size, damage numbers,
+  sound subtitles, difficulty, gamepad deadzone, background auto-pause,
+  screen-reader announcements. Full keyboard + gamepad menu navigation,
+  full key remapping with conflict detection, quality profiles, movable
+  touch controls with a 44px target floor.
+- **PWA**: installable, offline shell + versioned audio cache via service
+  worker; self-hosted Vazirmatn + Cinzel fonts (no CDN dependency).
 
 ## Controls
 Move ←→/AD · Jump Space · Attack J (hold = heavy) · Roll K · Block/Parry L ·
@@ -66,21 +71,17 @@ with `?debug=1`, never in the release build. Run over http(s) — `file://`
 blocks modules.
 
 ## Tests
-`node tests/run.mjs` (40) + `node tests/extras.test.mjs` (33) +
-`node tests/audio.test.mjs` (17) + `node tests/levels.test.mjs` (39) +
-`node tests/e2e.mjs` (13) — weapons/stats/skills/relics/resistances,
-narrative graph integrity, region geometry + lazy chain, save
-migration/validation/fuzz, registry/quest/difficulty/boss/extras systems,
-challenge/daily/arena integration, gamepad disconnect + deadzone, debug
-gating, loading stages, frame-pacing metrics. The level suite simulates
-the hero body over real jump/walk/wall-jump/dash arcs (solid + one-way
-collision, mover timing, mechanism/shortcut/ability-gate states, lock-in
-arenas) and proves a per-region playthrough route spawn -> gate with no
-soft-locks; the room-connection graph and map geometry/icons are pinned
-there too. E2E drives headless Chrome over CDP with zero dependencies
-(boot, new game, move/jump/attack, map, all five regions, boss arena,
-no page errors; skips locally without Chrome, `--require` in CI). CI runs
-**all** suites + a syntax check on every push/PR.
+206 unit tests + 30 browser E2E checks, all zero-dependency:
+`node tests/run.mjs` (40) + `tests/wiring.test.mjs` (18) +
+`tests/wiring2.test.mjs` (22) + `tests/wiring3.test.mjs` (11) +
+`tests/combat.test.mjs` (18) + `tests/extras.test.mjs` (33) +
+`tests/audio.test.mjs` (23) + `tests/levels.test.mjs` (41) +
+`node tests/e2e.mjs --require` (30, headless Chrome over CDP:
+boot, menu nav, new-game confirm, real-key playthrough, boss kill,
+map/bag, touch editor, gem touch preview, portrait gate, no page
+errors). `npm test` runs the unit suites; CI runs everything plus a
+syntax check on every push/PR. Audio loudness ceilings:
+`python3 tools/check-lufs.py`.
 
 ## Art (v6.1 tilesets — current; v7/v7.1 added UI/world dressing)
 Every region has a bespoke baked tileset and parallax background:
@@ -98,4 +99,4 @@ live stats board (last/max/total damage, combo, staggers).
 Art is procedural pixel work baked at runtime, not hand-painted sprite
 sheets; character animation is articulated rather than frame-by-frame.
 Balance is tuned by headless QA, not yet by a full human playthrough.
-Known open items live in `AUDIT6-2026-12-30.md` (v8.1 audit pass).
+Audit history lives in `docs/audits/`; current state in `docs/STATUS.md`.

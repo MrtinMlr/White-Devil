@@ -31,7 +31,9 @@ export function defaultProgress() {
     souls: 0, hp: 100, flasks: 3, maxFlasks: 3, deaths: 0, time: 0,
     firstKill: false, choice: false, weapon: 'longsword',
     weaponsOwned: ['longsword'], weaponUpgrades: {}, relics: [], relicsOwned: [],
-    skills: [], items: {}, attrs: { vit: 0, end: 0, str: 0, arc: 0 },
+    skills: [], items: {},
+    attrs: { vit: 0, end: 0, str: 0, dex: 0, fai: 0, aby: 0 },
+    flaskUpgrades: 0, relicSlotBonus: 0,
     decisions: [], factions: { light: 0, forsaken: 0, abyss: 0 },
     quests: {}, questState: {}, questOutcomes: {}, discoveredQuests: [], npcTrust: {}, codex: [], discovered: ['frostfall'],
     shrinesLit: [], bossesDead: [], secrets: [], pickups: [], shortcuts: [],
@@ -51,7 +53,8 @@ function migrate(s) { // v2 (demo) -> v3 progress; unknown -> null
     return { ver: SAVE_VER, progress: validateProgress(p) };
   }
   if (s.ver === SAVE_VER && s.progress && typeof s.progress === 'object')
-    return { ver: SAVE_VER, progress: validateProgress(s.progress) };
+    return { ver: SAVE_VER, savedAt: +s.savedAt || 0,
+      progress: validateProgress(s.progress) };
   return null; // unknown/future version: reject, never overwrite
 }
 export function validateProgress(raw) {
@@ -61,8 +64,7 @@ export function validateProgress(raw) {
   p.spawnRegion = isKnown('regions', s.spawnRegion) ? s.spawnRegion : p.region;
   p.spawn = clampSpawnX(p.spawnRegion, s.spawn); p.mor = num(s.mor, 0, -100, 100);
   p.souls = Math.round(num(s.souls, 0, 0, SOULS_CAP));
-  p.hp = num(s.hp, 100, 1, 400); p.maxFlasks = Math.round(num(s.maxFlasks, 3, 1, 8));
-  p.flasks = Math.round(num(s.flasks, 3, 0, p.maxFlasks));
+  p.hp = num(s.hp, 100, 1, 400);
   p.deaths = Math.round(num(s.deaths, 0, 0, 99999)); p.time = num(s.time, 0, 0, 1e7);
   p.firstKill = !!s.firstKill; p.choice = !!s.choice;
   p.weaponsOwned = knownArr('weapons', s.weaponsOwned, 12);
@@ -93,16 +95,39 @@ export function validateProgress(raw) {
       if (!ok) changed = true;
       return ok;
     }); }
+  // v8.3 (audit9 #43): flask upgrades persist as a count; maxFlasks is
+  // DERIVED (3 + upgrades + human_undying, cap 8) so applyStats can
+  // never wipe a world flask again. Old saves migrate from maxFlasks.
+  const undying = p.skills.includes('human_undying') ? 1 : 0;
+  p.flaskUpgrades = Number.isFinite(+s.flaskUpgrades)
+    ? Math.round(num(s.flaskUpgrades, 0, 0, 5))
+    : Math.round(num((+s.maxFlasks || 3) - 3 - undying, 0, 0, 5));
+  p.maxFlasks = Math.min(8, 3 + p.flaskUpgrades + undying);
+  p.flasks = Math.round(num(s.flasks, p.maxFlasks, 0, p.maxFlasks));
+  p.relicSlotBonus = Math.round(num(s.relicSlotBonus, 0, 0, 2));
   p.items = {}; if (s.items && typeof s.items === 'object')
     for (const [k, v] of Object.entries(s.items).slice(0, 80))
       if (isKnown('items', k) && Number.isFinite(+v) && +v > 0)
         p.items[k] = Math.min(ITEMS[k].stack, Math.round(+v));
-  p.attrs = { vit: 0, end: 0, str: 0, arc: 0 };
-  if (s.attrs) for (const k in p.attrs) p.attrs[k] = Math.round(num(s.attrs[k], 0, 0, 40));
+  // v8.3 (audit9 #50): dex/faith/abyss are real purchasable attributes;
+  // legacy 'arc' points migrate into faith.
+  p.attrs = { vit: 0, end: 0, str: 0, dex: 0, fai: 0, aby: 0 };
+  if (s.attrs) {
+    for (const k in p.attrs) p.attrs[k] = Math.round(num(s.attrs[k], 0, 0, 40));
+    if (!s.attrs.fai && s.attrs.arc)
+      p.attrs.fai = Math.round(num(s.attrs.arc, 0, 0, 40));
+  }
   p.decisions = arr(s.decisions, 60)
     .filter(x => x && typeof x.id === 'string' &&
       (isKnown('decisions', x.id) || x.id.startsWith('flag:')))
-    .map(x => ({ id: x.id, choice: String(x.choice || ''),
+    .map(x => ({ id: x.id,
+      // v8.3: wounded_man recorded 'spare'/'kill' while DECISIONS,
+      // achievements and the secret ending expect spare_wounded /
+      // kill_wounded — migrate old saves so mercy counts retroactively.
+      choice: x.id === 'wounded_man' && x.choice === 'spare'
+        ? 'spare_wounded'
+        : x.id === 'wounded_man' && x.choice === 'kill'
+          ? 'kill_wounded' : String(x.choice || ''),
       region: isKnown('regions', x.region) ? x.region : '' }));
   p.factions = { light: 0, forsaken: 0, abyss: 0 };
   if (s.factions) for (const k in p.factions) p.factions[k] = num(s.factions[k], 0, -100, 100);
@@ -188,12 +213,46 @@ export function hasSave(slot = G.slot) { return !!readSlot(slot); }
 export function slotInfo() { return [0, 1, 2].map(i => { const s = readSlot(i);
   return s ? { slot: i, region: s.progress.region, mor: s.progress.mor,
     souls: s.progress.souls, time: s.progress.time, deaths: s.progress.deaths,
-    ngPlus: s.progress.ngPlus, endings: s.progress.endings } : null; }); }
+    ngPlus: s.progress.ngPlus, endings: s.progress.endings,
+    savedAt: s.savedAt || 0,
+    objective: s.progress.region } : null; }); }
+// Continue fallback (audit9 #107): newest save across slots, by wall
+// clock stamp, then play time. -1 when every slot is empty.
+export function newestSlot() {
+  let best = -1, bestKey = -1;
+  for (const s of slotInfo()) if (s) {
+    const k = (s.savedAt || 0) * 1e7 + (s.time || 0);
+    if (k > bestKey) { bestKey = k; best = s.slot; } }
+  return best; }
+export const hasBackup = (slot = G.slot) =>
+  !!validateSave(store.get(bak(slot)));
+// Restore the last-good backup over the slot (audit9 #92). The current
+// (possibly corrupt/newer) value is kept as the new backup first, so
+// restore is itself undoable.
+export function restoreBackup(slot = G.slot) {
+  const b = store.get(bak(slot));
+  if (!validateSave(b)) return { ok: false, reason: 'no-backup' };
+  const cur = store.get(key(slot));
+  store.set(key(slot), b);
+  if (cur && cur !== b) store.set(bak(slot), cur);
+  return { ok: true }; }
 // Audit3 #12: slot selection persists AND is restored on refresh (state.js
 // reads wd-slot at load; menu should call setActiveSlot, not poke G.slot).
 export function setActiveSlot(slot) { return setActiveSlotState(slot); }
 export const getActiveSlot = () => G.slot;
-export function saveProgress() {
+// Autosave debounce (audit9 #98): 76 call sites used to re-validate +
+// JSON-write synchronously on every pickup/click. Writes coalesce for
+// 1.2s; flushSave() forces (death/shrine/transition/pagehide call it
+// via saveProgress({immediate:true}) or main.js pagehide hook).
+let _saveTimer = null, _saveDirty = false;
+export const savePending = () => _saveDirty;
+export function flushSave() {
+  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
+  if (!_saveDirty) return { ok: true, flushed: false };
+  _saveDirty = false;
+  return writeSave();
+}
+function writeSave() {
   if (!G.progress) return { ok: false, reason: 'no-progress' };
   const p = G.progress;
   p.region = G.region; p.spawn = P.spawn; p.spawnRegion = P.spawnRegion;
@@ -203,10 +262,24 @@ export function saveProgress() {
   p.choice = G.wounded ? G.wounded.done : p.choice;
   p.echo = G.echo;
   const prev = store.get(key(G.slot));
-  if (prev && validateSave(prev)) store.set(bak(G.slot), prev); // last good
-  const ok = store.setJSON(key(G.slot), { ver: SAVE_VER, progress: p });
+  // Last-good backup: copy raw without re-validating on every write
+  // (#98); readSlot validates the backup before trusting it.
+  if (prev) store.set(bak(G.slot), prev);
+  const ok = store.setJSON(key(G.slot),
+    { ver: SAVE_VER, savedAt: Date.now(), progress: p });
   // audit3 #14: quota fallback is reported to the caller/UI, never silent
-  return { ok, persistent: ok, storage: store.status() };
+  const r = { ok, persistent: ok, storage: store.status() };
+  try { G.ui?.onSave?.(r); } catch (e) {}
+  return r;
+}
+export function saveProgress(opts = {}) {
+  if (!G.progress) return { ok: false, reason: 'no-progress' };
+  _saveDirty = true;
+  try { G.ui?.onSave?.({ ok: true, pending: true }); } catch (e) {}
+  if (opts.immediate) return flushSave();
+  if (!_saveTimer && typeof setTimeout === 'function')
+    _saveTimer = setTimeout(() => { _saveTimer = null; flushSave(); }, 1200);
+  return { ok: true, pending: true };
 }
 export function clearSave(slot = G.slot) {
   store.remove(key(slot)); store.remove(bak(slot));
@@ -229,6 +302,7 @@ export function startNgPlus(progress) {
   const p = defaultProgress();
   Object.assign(p, {
     mor: old.mor, souls: old.souls, maxFlasks: old.maxFlasks,
+    flaskUpgrades: old.flaskUpgrades, relicSlotBonus: old.relicSlotBonus,
     flasks: old.maxFlasks, deaths: old.deaths, time: old.time,
     firstKill: true, weapon: old.weapon, weaponsOwned: old.weaponsOwned,
     weaponUpgrades: old.weaponUpgrades, relics: old.relics,
@@ -241,4 +315,76 @@ export function startNgPlus(progress) {
   });
   p.hp = 100; // applyStats() in the game layer rescales to the kept build
   return { ok: true, progress: validateProgress(p), ngPlus: p.ngPlus };
+}
+
+// --------------------------------------- export / import (audit9 #62)
+// A save code is the validated {ver, progress} JSON, base64-wrapped so
+// it survives chat/clipboard. Import runs the full schema validation;
+// unknown/future versions and corrupt payloads are rejected, never
+// partially applied.
+export function exportSave(progress) {
+  const clean = validateProgress(progress);
+  const json = JSON.stringify({ ver: SAVE_VER, progress: clean });
+  const b64 = typeof btoa === 'function'
+    ? btoa(unescape(encodeURIComponent(json)))
+    : Buffer.from(json, 'utf8').toString('base64');
+  return 'WD1.' + b64;
+}
+export function importSave(code) {
+  if (typeof code !== 'string' || code.length > 200000)
+    return { ok: false, reason: 'invalid-code' };
+  let json = code.trim();
+  if (json.startsWith('WD1.')) {
+    try {
+      const b64 = json.slice(4);
+      json = typeof atob === 'function'
+        ? decodeURIComponent(escape(atob(b64)))
+        : Buffer.from(b64, 'base64').toString('utf8');
+    } catch (e) { return { ok: false, reason: 'invalid-code' }; }
+  }
+  const s = validateSave(json);
+  if (!s) return { ok: false, reason: 'schema-rejected' };
+  return { ok: true, progress: s.progress };
+}
+
+// --------------------------------------- meta profile (audit9 #63)
+// Achievements, codex and endings are shared across the 3 slots via a
+// separate validated key. Merging is union-only, so no slot can lose
+// progress another slot earned; per-slot fields stay per-slot.
+const META_KEY = 'wd-meta';
+export function validateMeta(raw) {
+  let s = raw;
+  if (typeof s === 'string') { try { s = JSON.parse(s); } catch (e) { s = null; } }
+  s = s && typeof s === 'object' ? s : {};
+  return {
+    achievements: knownArr('achievements', s.achievements, 80),
+    codex: knownArr('codex', s.codex, 160),
+    endings: knownArr('endings', s.endings, 12),
+  };
+}
+export const loadMeta = () => validateMeta(store.get(META_KEY));
+export function mergeMeta(meta, progress) {
+  const m = validateMeta(meta);
+  const union = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+  return validateMeta({
+    achievements: union(m.achievements,
+      progress?.extras?.achievements),
+    codex: union(m.codex, progress?.codex),
+    endings: union(m.endings, progress?.endings),
+  });
+}
+export function saveMeta(progress) {
+  const m = mergeMeta(loadMeta(), progress);
+  store.setJSON(META_KEY, m);
+  return m;
+}
+// Apply the shared profile onto a freshly loaded progress (union).
+export function applyMeta(progress, meta = loadMeta()) {
+  if (!progress) return progress;
+  const m = mergeMeta(meta, progress);
+  progress.codex = m.codex;
+  progress.endings = m.endings;
+  progress.extras = progress.extras || validateExtras(null);
+  progress.extras.achievements = m.achievements;
+  return progress;
 }

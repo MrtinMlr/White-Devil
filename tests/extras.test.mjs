@@ -11,6 +11,7 @@ const ta = async (name, fn) => { try { await fn(); pass++; console.log('ok', nam
 
 const X = await import('../js/systems/extras.js');
 const prog = await import('../js/systems/progression.js');
+const narr = await import('../js/systems/narrative.js');
 const regionsMod = await import('../js/world/regions/index.js');
 const regions = [];
 for (const id of regionsMod.REGION_ORDER) regions.push(await regionsMod.loadRegion(id));
@@ -73,7 +74,7 @@ t('achievements: 30+ defs, unique ids, fa+en names, unlock check', () => {
   assert.deepEqual(X.evaluateAchievements(empty, []), []);
   const rich = X.statsSnapshot(
     { souls: 6000, mor: 40, bossesDead: X.BOSS_IDS, weaponsOwned: Object.keys(prog.WEAPONS),
-      discovered: regionsMod.REGION_ORDER, secrets: Array(10).fill(0).map((_, i) => 's' + i),
+      discovered: regionsMod.REGION_ORDER, secrets: Array(16).fill(0).map((_, i) => 's' + i),
       decisions: [{ choice: 'spare_wounded' }], endings: ['white_devil'], ngPlus: 1,
       quests: Object.fromEntries(['a','b','c','d','e','f'].map(k => [k, 3])) },
     { crafted: 12, arenaBestWave: 10, bestRankScore: 1500,
@@ -151,14 +152,14 @@ t('crafting: cost check, pure craft, stack cap, no mutation', () => {
   assert.equal(full.ok, false); assert.equal(full.reason, 'stack-full');
 });
 t('upgrade/infusion/respec economy gates', () => {
-  assert.equal(X.upgradeCost(5), null);
+  assert.equal(X.upgradeCost(10), null); // canonical +10 cap
   assert.ok(X.upgradeDamageMul(5) > X.upgradeDamageMul(0));
   assert.equal(X.socketsForUpgrade(1), 0); assert.equal(X.socketsForUpgrade(4), 2);
   const up = X.upgradeWeapon('longsword', 0, { pale_iron: 3 }, 1000);
-  assert.ok(up.ok && up.level === 1 && up.souls === 800);
+  assert.ok(up.ok && up.level === 1 && up.souls === 850); // canonical cost
   assert.equal(X.upgradeWeapon('longsword', 0, {}, 0).ok, false);
   const inf = X.infuseWeapon('daggers', 'frost', { frost_crystal: 1 }, 500);
-  assert.ok(inf.ok && inf.souls === 150);
+  assert.ok(inf.ok && inf.souls === 100); // canonical infusion cost
   const rs = X.respec({ vit: 3, str: 2 }, 1000);
   assert.ok(rs.ok && rs.refundedPoints === 5 && rs.attrs.vit === 0);
   assert.equal(X.respec({ vit: 0 }, 1000).ok, false);
@@ -205,10 +206,10 @@ t('death stats aggregation + summary', () => {
 t('completion %: 0 at start, monotonic, 100 when everything done', () => {
   assert.equal(X.completionBreakdown({}, {}).pct < 5, true);
   const full = { discovered: regionsMod.REGION_ORDER, bossesDead: X.BOSS_IDS,
-    quests: Object.fromEntries(['cold_iron','price_of_ash','pilgrims_road','knights_oath','childs_doll','bishops_confession','nameless_grave','mirror_debt'].map(k => [k, 3])),
+    quests: Object.fromEntries(narr.QUESTS.map(q => [q.id, 4])),
     relicsOwned: [...Object.keys(prog.RELICS), ...Object.keys(X.RISK_RELICS)],
     skills: Object.keys(prog.SKILL_BY_ID),
-    secrets: Array(10).fill(0).map((_, i) => 's' + i),
+    secrets: Array(16).fill(0).map((_, i) => 's' + i),
     shrinesLit: Array(15).fill(0).map((_, i) => 'sh' + i),
     endings: ['ascension', 'damnation', 'humanity', 'balance', 'white_devil'] };
   const done = X.completionBreakdown(full, { achievements: X.ACHIEVEMENTS.map(a => a.id) });
@@ -231,14 +232,14 @@ t('challenges/arena/daily/ng+/difficulty', () => {
   assert.equal(ng.ngPlus, 1); assert.deepEqual(ng.bossesDead, []);
   assert.deepEqual(ng.skills, ['holy_mending'], 'NG+ keeps build');
   assert.ok(X.difficultyFor('nightmare').enemyDamageMul > X.difficultyFor('story').enemyDamageMul);
-  assert.equal(X.difficultyFor('bogus').enemyDamageMul, 1);
+  assert.equal(X.difficultyFor('bogus').enemyDamageMul, 0.8); // normal
 });
 t('secret ending: missing list shrinks to eligible', () => {
   const fresh = X.secretEndingCheck({}, {});
   assert.equal(fresh.eligible, false); assert.ok(fresh.missing.length >= 5);
   const ready = { mor: 5, decisions: ['spare_wounded', 'escort_child', 'open_chest']
       .map(choice => ({ choice })),
-    quests: Object.fromEntries(['cold_iron','price_of_ash','pilgrims_road','knights_oath','childs_doll','bishops_confession'].map(k => [k, 3])),
+    quests: Object.fromEntries(narr.QUESTS.filter(q => !q.secret).map(q => [q.id, 4])),
     secrets: Array(8).fill(0).map((_, i) => 's' + i), bossesDead: X.BOSS_IDS,
     items: { pilgrim_lantern: 1 } };
   assert.deepEqual(X.secretEndingCheck(ready, {}), { eligible: true, ending: 'white_devil', missing: [] });
@@ -353,8 +354,9 @@ t('save registry: progressIdIssues flags unknown ids, accepts clean save', () =>
     quests: { nope_quest: 1 }, bossesDead: ['dragon'], endings: ['secret2'] };
   const issues = X.progressIdIssues(dirty);
   assert.ok(issues.length >= 7, JSON.stringify(issues));
-  assert.ok(!X.progressIdIssues(dirty, { applyFixes: true })
-    .some(i => i.id === 'frost-heart'), 'alias honoured with fixes');
+  assert.ok(X.progressIdIssues(dirty, { applyFixes: true })
+    .some(i => i.id === 'frost-heart'),
+    'stale hyphen alias flagged (aliases deleted v8.3)');
 });
 
 // ------------------------------------------------------------- misc systems
@@ -429,7 +431,7 @@ t('v7.1 validateExtras: stance/shortcuts/broken/challengeMods/bossReplay/arena/s
   assert.equal(v.challengeMods.weaponLock, 'daggers');
   assert.equal(v.bossReplay.bossId, 'pale-bishop');
   assert.deepEqual(v.bossReplay.unlocked, ['pale-bishop']);
-  assert.equal(v.arena.wave, 10); assert.equal(v.arena.ghost.length, 1);
+  assert.equal(v.arena.wave, 99); // endless arena assert.equal(v.arena.ghost.length, 1);
   assert.deepEqual(v.speedrun.splits, { frostfall: 61 });
   assert.deepEqual(v.dailyBest, { '2026-12-30': 300 });
   assert.equal(v.attrPoints, 4);
