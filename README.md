@@ -1,4 +1,4 @@
-# شیطان سپید | White Devil — v8 FULL
+# شیطان سپید | White Devil — v8.1 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the
@@ -66,13 +66,21 @@ with `?debug=1`, never in the release build. Run over http(s) — `file://`
 blocks modules.
 
 ## Tests
-`node tests/run.mjs` (39) + `node tests/extras.test.mjs` (33) —
-weapons/stats/skills/relics/resistances, narrative graph integrity, region
-geometry + lazy chain, save migration/validation/fuzz + spawn-vs-region
-geometry, registry/quest/difficulty/boss/extras systems, challenge/daily/
-arena integration through save round-trips, gamepad disconnect + deadzone,
-debug gating, loading stages, frame-pacing metrics. CI runs **both** suites
-+ a syntax check on every push/PR.
+`node tests/run.mjs` (40) + `node tests/extras.test.mjs` (33) +
+`node tests/audio.test.mjs` (17) + `node tests/levels.test.mjs` (39) +
+`node tests/e2e.mjs` (13) — weapons/stats/skills/relics/resistances,
+narrative graph integrity, region geometry + lazy chain, save
+migration/validation/fuzz, registry/quest/difficulty/boss/extras systems,
+challenge/daily/arena integration, gamepad disconnect + deadzone, debug
+gating, loading stages, frame-pacing metrics. The level suite simulates
+the hero body over real jump/walk/wall-jump/dash arcs (solid + one-way
+collision, mover timing, mechanism/shortcut/ability-gate states, lock-in
+arenas) and proves a per-region playthrough route spawn -> gate with no
+soft-locks; the room-connection graph and map geometry/icons are pinned
+there too. E2E drives headless Chrome over CDP with zero dependencies
+(boot, new game, move/jump/attack, map, all five regions, boss arena,
+no page errors; skips locally without Chrome, `--require` in CI). CI runs
+**all** suites + a syntax check on every push/PR.
 
 ## Art (v6.1 tilesets — current; v7/v7.1 added UI/world dressing)
 Every region has a bespoke baked tileset and parallax background:
@@ -90,4 +98,4 @@ live stats board (last/max/total damage, combo, staggers).
 Art is procedural pixel work baked at runtime, not hand-painted sprite
 sheets; character animation is articulated rather than frame-by-frame.
 Balance is tuned by headless QA, not yet by a full human playthrough.
-Known open items live in `AUDIT5-2026-12-30.md` (v8 truly-playable pass).
+Known open items live in `AUDIT6-2026-12-30.md` (v8.1 audit pass).

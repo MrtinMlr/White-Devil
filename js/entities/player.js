@@ -20,6 +20,14 @@ import { scalingFor } from '../systems/difficulty.js';
 import { questEvent,combatHit,combatKill,combatParry,combatHurt,extras,
  recordPlayerDeath,checkAchievements,flaskUsed,challengeEvent } from '../systems/live.js';
 import { audioEvent } from '../audio.js';
+// Footstep/landing surface from the actual ground under the hero:
+// one-way ledges are wood planks; solid ground takes the region surface.
+function groundSurface(){const feet=P.y+42;
+ for(const p of plats){if(P.x>p[0]-4&&P.x<p[0]+p[2]+4&&Math.abs(p[1]-feet)<6)
+  return p[4]?({frostfall:'snow',cathedral:'stone',crimson:'leaves',
+   ashen:'ash',abyss:'stone'}[G.region]||'stone'):'wood'}
+ return {frostfall:'snow',cathedral:'stone',crimson:'leaves',
+  ashen:'ash',abyss:'stone'}[G.region]||'stone'}
 // Frame-rate independent exponential approach: fast start, soft settle.
 // Linear approach() felt stiff (instant start/stop); this curves both ends.
 const damp=(v,target,rate,dt)=>v+(target-v)*(1-Math.exp(-rate*dt));
@@ -287,7 +295,7 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
  G.floaters.push({x:e.x,y:e.y-8,txt:(crit?'✦':'')+dmg,t:0,col:crit?'#ffe9a8':'#f2d38a'});
  if(e.type!=='boss'&&e.type!=='brute'&&e.type!=='shieldbearer')e.vx+=P.dir*95;
  if(e.type==='boss'&&e.hp<e.maxhp*0.35&&!e.roared){e.roared=true;e.phase=3;
-   sfx.boss();G.hitstop=0.09;addShake(0.6);setMusicIntensity(2);
+   sfx.boss(e.id);G.hitstop=0.09;addShake(0.6);setMusicIntensity(2);
    burst(e.x,e.y+26,40,'#ff5a8a',220,0.9,60,3)}
  if(e.hp<=0&&!e.dead){e.dead=true;sfx.kill();G.hitstop=Math.max(G.hitstop,0.085);addShake(0.45);
   burst(e.x,e.y+22,38,e.type==='boss'?'#e8c9ff':'#7d1f1f',215,1.05);
@@ -408,7 +416,7 @@ export function updatePlayer(dt){
       if(P.atkKind==='plunge')P.vy=880;
       else if(!P.onG)P.vy=Math.min(P.vy,60);swingHitbox(a);
       if(P.atkKind==='plunge'&&P.onG){P.atkT=a.ant+a.act;
-        addShake(0.35);sfx.land();burst(P.x,P.y+42,16,'#d7e2f0',160,0.5,120)}}
+        addShake(0.35);sfx.land(groundSurface());burst(P.x,P.y+42,16,'#d7e2f0',160,0.5,120)}}
     else{P.vx=damp(P.vx,ax*stats().moveSpeed*0.35,P.onG?9:3,dt);
      if(P.skillBuf>0)tryWeaponSkill()} // recovery cancel into weapon skill
     if(P.atkT!==undefined&&P.atkT>=a.ant+a.act+a.rec){P.atkT=undefined;
@@ -453,13 +461,13 @@ export function updatePlayer(dt){
    const feet=P.y+42;
    for(const p of plats){if(p[4]&&Math.abs(p[1]-feet)<3&&
      P.x>p[0]+44&&P.x<p[0]+p[2]-44){P.safeX=P.x;break}}}
- if(!wasG&&P.onG){P.landT=0.16;P.landV=fallV;if(fallV>390){sfx.land();
+ if(!wasG&&P.onG){P.landT=0.16;P.landV=fallV;if(fallV>390){sfx.land(groundSurface());
    burst(P.x,P.y+42,12,'#d7e2f0',115,0.5,150);if(fallV>560)addShake(0.18)}}
  P.x=clamp(P.x,24,WORLD-24);
  /* run cycle distance-driven; footstep on contact poses */
  if(P.onG&&Math.abs(P.vx)>40){const prev=P.runPh;
   P.runPh+=Math.abs(P.vx)*dt/118;
-  if(Math.floor(P.runPh*2)!==Math.floor(prev*2)){sfx.step();
+  if(Math.floor(P.runPh*2)!==Math.floor(prev*2)){sfx.step(groundSurface());
     burst(P.x-P.dir*8,P.y+41,2,'#d7e2f0',40,0.3,90)}}
  shrines.forEach(s=>{if(Math.abs(P.x-s.x)<34&&P.onG){
   if(!s.lit||P.spawn!==s.x){s.lit=true;P.spawn=s.x;P.spawnRegion=G.region;
@@ -473,7 +481,7 @@ export function updatePlayer(dt){
  if(G.boss&&!G.boss.awake&&G.boss.arena&&P.x>G.boss.arena[0]+40){
   G.boss.awake=true;G.boss.state='idle';
   toast(G.boss.name?G.boss.name[G.lang]:I18N[G.lang].bossWake);
-  sfx.boss();addShake(0.6);setMusicIntensity(2);
+  sfx.boss(G.boss.id);addShake(0.6);setMusicIntensity(2);
   G.ui.showBossBar?.(G.boss)}
  // region exit / gate handled by world transitions in loop.js
 }

@@ -6,7 +6,7 @@ import { WORLD, GY, traps, movers, pickups, secrets, npcs, shrines,
 import { updatePlayer, hurtPlayer, hitEnemy, tryFinisher } from '../entities/player.js';
 import { finisherAvailable } from '../entities/boss.js';
 import { pointHitsPlatform } from './physics.js';
-import { updateEnemy } from '../entities/enemies.js';
+import { updateEnemy, separate } from '../entities/enemies.js';
 import { setMusicIntensity, sfx } from '../audio.js';
 import { burst, POOL } from '../systems/particles.js';
 import { updateHUD, toast } from '../ui/hud.js';
@@ -128,6 +128,12 @@ export function update(dt) { G.time += dt;
       else { e.cd = Math.max(0, e.cd - dt); e.hurt = Math.max(0, e.hurt - dt);
         e.st += dt; if (e.alert > 0) e.alert = Math.max(0, e.alert - dt * 0.5); } });
     if (G.boss && !G.boss.dead) updateEnemy(G.boss, dt);
+    // Separation pass (audit6): grounded enemies that don't separate in
+    // their own FSM (casters) still can't stack into one sprite; the
+    // wall-aware push lives in enemies.js separate().
+    for (const e of G.enemies)
+      if (!e.dead && e.type !== 'wraith' && e.type !== 'shade' &&
+          Math.abs(e.x - P.x) < 980) separate(e);
     if (G.combatT > 0) { G.combatT -= dt;
       if (!G.boss || !G.boss.awake || G.bossDead)
         setMusicIntensity(G.combatT > 0 ? 1 : 0); }

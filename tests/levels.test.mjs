@@ -1,9 +1,18 @@
-// White Devil v8 level tests (audit5 level architecture + encounters).
-// Reachability graph over real platform surfaces with the game's actual
-// jump physics (simulated from level.js T), no-soft-lock exit paths,
-// content-variety (the anti-template assertions), enemy placement not
-// inside geometry, mechanism/miniboss/encounter data sanity, and the
-// teach-by-doing tutorial predicates (every step completable).
+// White Devil v8.1 level tests (audit6: real-physics reachability).
+// The reachability core SIMULATES the hero body (18x42 AABB, level.js T
+// tuning, axis-separated collision like engine/physics.js: solid sides/
+// ceilings, one-way ledges land-from-above) over jump / walk-off /
+// wall-jump / shadow-dash arcs from sampled takeoff points on every
+// reached surface. State is modelled, not assumed away: mechanism
+// bridges/barriers appear only after their mechanism is reached,
+// destructibles break when reached, shortcut doors open from the far
+// side, backtrack barriers stand until the ability is held, movers move
+// (pingpong/activated phases, elevator ride, falling-platform shake
+// timer), encounter lock-ins are checked as sealed arenas. On top:
+// per-region automated playthrough route (spawn -> gate following the
+// room-connection graph), no-soft-lock reverse reachability, room
+// graph/map-geometry/icon assignment, overlap rules, encounter
+// director + hitbox sectors, content variety, tutorial predicates.
 import assert from 'node:assert/strict';
 
 let pass = 0, fail = 0;
@@ -18,10 +27,10 @@ const ta = async (name, fn) => {
 
 const regions = await import('../js/world/regions/index.js');
 const level = await import('../js/world/level.js');
-const { T, TUTORIAL_STEPS, mechanismReleased } = level;
-const GY = 318;
+const { T, TUTORIAL_STEPS, mechanismReleased, roomAt, roomGraph,
+  roomPath, mapRooms, pickRoom } = level;
+const GY = 318, HW = 9, HH = 42;
 
-// ---- real jump physics, simulated from the tuning constants ----
 function jumpSim() {
   let y = 0, vy = T.jumpV, time = 0, peak = 0;
   const dt = 1 / 600;
@@ -35,123 +44,380 @@ function jumpSim() {
   return { height: -peak, airtime: time, range: T.run * time };
 }
 const JUMP = jumpSim();
-const MAX_RISE = 104;            // authored limit, margin under height
-const MAX_GAP = 150;             // authored limit, margin under range
 t('physics: jump height/range leave design margin', () => {
-  assert.ok(JUMP.height > MAX_RISE + 15, `height ${JUMP.height}`);
-  assert.ok(JUMP.range > MAX_GAP + 20, `range ${JUMP.range}`);
+  assert.ok(JUMP.height > 119, `height ${JUMP.height}`);
+  assert.ok(JUMP.range > 170, `range ${JUMP.range}`);
 });
 
-// ---- platform graph ----
-// Nodes: every plat top surface + mover end positions + mechanism
-// bridges. Edge A->B when the jump/fall between surfaces is inside the
-// authored limits. Shortcut doors are teleport edges (both ways once
-// open; the far side is reached on foot first, so no false progress).
-function buildGraph(r) {
-  const nodes = [];
-  const add = (x, y, w, tag) => { nodes.push({ x, y, w, tag }); return nodes.length - 1; };
-  for (const p of r.plats) add(p.x, p.y, p.w, 'plat');
-  for (const w of r.walls || []) add(w.x, w.y, w.w, 'wall-top');
-  const moverNodes = [];
-  for (const m of r.movers || []) {
-    const a = add(m.x, m.y, m.w, 'mover');
-    const b = add(m.x + (m.dx || 0), m.y + (m.dy || 0), m.w, 'mover');
-    moverNodes.push([a, b]);
-  }
-  const bridgeNodes = new Map();
-  for (const m of r.mechanisms || []) if (m.bridge)
-    bridgeNodes.set(m.id, add(m.bridge.x, m.bridge.y, m.bridge.w, 'bridge'));
-  const gap = (a, b) => Math.max(0,
-    Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w)));
-  const canReach = (a, b) => {
-    const rise = a.y - b.y, g = gap(a, b);
-    if (rise > MAX_RISE) return false;
-    const maxGap = rise >= 0 ? MAX_GAP - rise * 0.35
-      : MAX_GAP + Math.min(130, -rise * 0.55);
-    return g <= maxGap;
+// ---------------------------------------------------- world + simulator
+function buildWorld(r, state) {
+  const solids = [];
+  const add = (x, y, w, h, solid, tag) => {
+    const s = { x, y, w, h, solid, tag, id: solids.length };
+    solids.push(s); return s;
   };
-  const adj = nodes.map(() => []);
-  for (let i = 0; i < nodes.length; i++)
-    for (let j = 0; j < nodes.length; j++)
-      if (i !== j && canReach(nodes[i], nodes[j])) adj[i].push(j);
-  for (const [a, b] of moverNodes) { adj[a].push(b); adj[b].push(a); }
-  return { nodes, adj, bridgeNodes };
-}
-function bfs(adj, starts) {
-  const seen = new Set(starts), q = [...starts];
-  while (q.length) {
-    const n = q.shift();
-    for (const m of adj[n]) if (!seen.has(m)) { seen.add(m); q.push(m); }
+  for (const p of r.plats) add(p.x, p.y, p.w, p.h ?? 12, !p.oneway, 'plat');
+  for (const w of r.walls || []) add(w.x, w.y, w.w, w.h, true, 'wall');
+  for (const d of r.destructibles || []) if (!state.broken.has(d.id))
+    add(d.x - d.w / 2, d.y - d.h, d.w, d.h, true, 'destructible:' + d.id);
+  for (const b of r.backtracks || []) {
+    const need = b.kind === 'dash' ? 'shadow-dash' : 'holy-seal';
+    if (b.barrier && !state.abilities.has(need))
+      add(b.x + (b.barrier.dx || -34), b.y - (b.barrier.h || 140),
+        b.barrier.w || 22, b.barrier.h || 140, true, 'backtrack:' + b.id);
   }
-  return seen;
+  for (const m of r.mechanisms || []) {
+    const group = (r.mechanisms || [])
+      .filter(o => m.group ? o.group === m.group : o === m);
+    const released = group.every(o => state.mechOpen.has(o.id));
+    if (m.barrier && !released)
+      add(m.barrier.x, m.barrier.y, m.barrier.w, m.barrier.h, true,
+        'mechbarrier:' + m.id);
+    if (m.bridge && released)
+      add(m.bridge.x, m.bridge.y, m.bridge.w, m.bridge.h ?? 14,
+        !m.bridge.oneway, 'bridge:' + m.id);
+  }
+  for (const s of state.extraSolids || [])
+    add(s.x, s.y, s.w, s.h, true, s.tag || 'extra');
+  const movers = (r.movers || []).map((m, i) => ({ ...m, idx: i,
+    live: m.kind !== 'activated' || state.mechOpen.has(m.activatedBy),
+    tag: 'mover:' + i + ':' + m.kind }));
+  return { solids, movers };
 }
-// nearest surface node a point (feet at fy) can stand on / jump from
-function nodeAt(nodes, x, fy) {
-  let best = -1, bestScore = 1e9;
-  nodes.forEach((n, i) => {
-    if (x < n.x - 46 || x > n.x + n.w + 46) return;
-    const dy = Math.abs(n.y - fy);
-    if (dy > 140) return;
-    const score = dy + Math.max(0, Math.max(n.x - x, x - (n.x + n.w)));
-    if (score < bestScore) { bestScore = score; best = i; }
-  });
-  return best;
+function moverPos(m, t, phase0 = 0) {
+  if (m.kind === 'falling' || !m.live) return { x: m.x, y: m.y };
+  if (m.kind === 'elevator') // phase0 = ride position k (0 or 1)
+    return { x: m.x + (m.dx || 0) * phase0, y: m.y + (m.dy || 0) * phase0 };
+  const ph = ((t / (m.period || 3)) + phase0) % 2, k = ph < 1 ? ph : 2 - ph;
+  return { x: m.x + (m.dx || 0) * k, y: m.y + (m.dy || 0) * k };
 }
+function surfacesOf(world) {
+  const out = world.solids.map(s => ({ key: 's' + s.id, x: s.x, y: s.y,
+    w: s.w, tag: s.tag }));
+  for (const m of world.movers) {
+    if (m.kind === 'elevator') {
+      out.push({ key: m.tag + ':0', x: m.x, y: m.y, w: m.w, tag: m.tag, mover: m, k: 0 });
+      out.push({ key: m.tag + ':1', x: m.x + (m.dx || 0),
+        y: m.y + (m.dy || 0), w: m.w, tag: m.tag, mover: m, k: 1 });
+    } else out.push({ key: m.tag, x: m.x, y: m.y, w: m.w, tag: m.tag, mover: m });
+  }
+  return out;
+}
+// One simulated action. Collision mirrors engine/physics.js collide().
+function simulate(r, world, startX, startSurf, action, grid) {
+  const dt = 1 / 120;
+  let x = startX, y = startSurf.y - HH;
+  let vx = action.vx0 ?? action.target, vy = action.jump ? T.jumpV : 0;
+  let target = action.target, onG = !action.jump;
+  let wallJumped = false, dashed = false, t = 0, landT = 0;
+  const landed = new Set(), pts = [];
+  const near = world.solids.filter(p =>
+    p.x + p.w > startX - 760 && p.x < startX + 760);
+  let fallT = startSurf.mover?.kind === 'falling' ? 0 : null;
+  for (let step = 0; step < 380; step++) {
+    t += dt;
+    if (action.dashAt !== undefined && !dashed && t >= action.dashAt) {
+      dashed = true; vx = Math.sign(target || 1) * 760; vy = Math.min(vy, 0);
+    }
+    if (dashed && t < action.dashAt + 0.22) {
+      vx = Math.sign(target || 1) * 760 * (1 - 0.35 * (t - action.dashAt) / 0.22);
+      vy = Math.min(vy, 40);
+    } else {
+      vx += (target - vx) * (1 - Math.exp(-(onG ? 15 : 7.5) * dt));
+      const g = vy > 0 ? T.grav * T.fallMul
+        : (Math.abs(vy) < 90 ? T.grav * T.apexMul : T.grav);
+      vy = Math.min(vy + g * dt, T.maxFall);
+    }
+    x += vx * dt; let wall = 0;
+    for (const p of near) { if (!p.solid) continue;
+      if (x + HW > p.x && x - HW < p.x + p.w && y + HH > p.y + 2 && y < p.y + p.h) {
+        if (vx > 0) { x = p.x - HW; wall = 1; }
+        else if (vx < 0) { x = p.x + p.w + HW; wall = -1; }
+        vx = 0;
+      } }
+    if (wall && action.wallJump && !wallJumped && !onG && vy > -160) {
+      wallJumped = true; vy = T.jumpV * 0.94; vx = -wall * 300;
+      target = -wall * T.run;
+    }
+    const prevBottom = y + HH; y += vy * dt;
+    const wasG = onG; onG = false; let standing = null;
+    for (const m of world.movers) {
+      let pos;
+      if (m.kind === 'elevator') {
+        const k = startSurf.mover === m ? startSurf.k : 0;
+        pos = moverPos(m, t, k);
+        if (x + HW > pos.x && x - HW < pos.x + m.w && vy >= 0 &&
+            prevBottom <= pos.y + 10 && y + HH >= pos.y) {
+          y = pos.y - HH; vy = 0; onG = true; standing = m;
+          landed.add(m.tag + ':' + k);
+        }
+        continue;
+      }
+      pos = moverPos(m, t, action.phase || 0);
+      if (m.kind === 'falling' && startSurf.mover === m &&
+          fallT !== null && fallT > 0.55) pos = { x: m.x, y: m.y + 900 };
+      if (x + HW > pos.x && x - HW < pos.x + m.w && vy >= 0 &&
+          prevBottom <= pos.y + 10 && y + HH >= pos.y) {
+        y = pos.y - HH; vy = 0; onG = true; standing = m;
+        landed.add(m.tag);
+      }
+    }
+    for (const p of near) {
+      if (x + HW <= p.x || x - HW >= p.x + p.w) continue;
+      if (vy >= 0 && prevBottom <= p.y + 8 && y + HH >= p.y) {
+        y = p.y - HH; vy = 0; onG = true; landed.add('s' + p.id);
+      } else if (p.solid && vy < 0 && prevBottom - HH >= p.y + p.h - 8 &&
+          y < p.y + p.h) { y = p.y + p.h; vy = 0; }
+    }
+    if (standing?.kind === 'falling') fallT = (fallT ?? 0) + dt;
+    pts.push({ x, y });
+    if (grid) grid.add(Math.round(x / 20) + ',' + Math.round((y + 21) / 20));
+    if (y > 520 || x < -40 || x > r.width + 40) break;
+    if (action.jump && onG && t > 0.08) {
+      if (!landT) landT = t;
+      if (t - landT > 0.3) break; // walk across seams after landing
+    }
+    if (!action.jump && onG && t > 2.2) break;
+    if (!action.jump && !onG && wasG && t > 2.8) break;
+  }
+  return { landed, pts };
+}
+const gridNear = (grid, x, y, dx = 44, dy = 66) => {
+  for (let gx = Math.round((x - dx) / 20); gx <= Math.round((x + dx) / 20); gx++)
+    for (let gy = Math.round((y - dy) / 20); gy <= Math.round((y + dy) / 20); gy++)
+      if (grid.has(gx + ',' + gy)) return true;
+  return false;
+};
+
+function analyze(r, abilities, opts = {}) {
+  const state = { abilities: new Set(abilities), mechOpen: new Set(),
+    broken: new Set(), shortcutOpen: false, extraSolids: opts.extraSolids };
+  let result = null;
+  for (let iter = 0; iter < 8; iter++) {
+    const world = buildWorld(r, state), surfs = surfacesOf(world);
+    const byKey = new Map(surfs.map(s => [s.key, s]));
+    const surfAt = (x, fy) => surfs
+      .filter(s => x >= s.x - 9 && x <= s.x + s.w + 9 && Math.abs(s.y - fy) < 70)
+      .sort((a, b) => Math.abs(a.y - fy) - Math.abs(b.y - fy))[0];
+    const spawnSurf = surfAt(r.spawn.x, GY);
+    const starts = [spawnSurf.key];
+    if (state.shortcutOpen) for (const sc of r.shortcuts || []) {
+      const near = surfAt(sc.nearX, sc.nearY ?? GY);
+      if (near) starts.push(near.key);
+    }
+    const reached = new Set(starts), edges = new Map(), parent = new Map();
+    const grid = new Set(), queue = [...starts];
+    const actions = [];
+    for (const v of [-262, -170, -80, 0, 80, 170, 262])
+      actions.push({ jump: true, target: v, vx0: v });
+    for (const v of [-262, -170, 170, 262])
+      actions.push({ jump: true, target: v, vx0: v, wallJump: true });
+    for (const v of [-262, 262])
+      actions.push({ jump: false, target: v, vx0: v });
+    if (state.abilities.has('shadow-dash'))
+      for (const v of [-262, 262])
+        actions.push({ jump: true, target: v, vx0: v, dashAt: 0.28 });
+    const addEdge = (a, b) => {
+      if (!edges.has(a)) edges.set(a, new Set());
+      edges.get(a).add(b);
+      if (!reached.has(b)) { reached.add(b); parent.set(b, a); queue.push(b); }
+    };
+    while (queue.length) {
+      const key = queue.shift(), surf = byKey.get(key);
+      if (!surf) continue;
+      const xs = [], x0 = surf.x + 10, x1 = surf.x + surf.w - 10;
+      if (x1 < x0) xs.push(surf.x + surf.w / 2);
+      else {
+        for (let x = x0; x <= x1; x += 40) xs.push(x);
+        if (xs[xs.length - 1] < x1 - 4) xs.push(x1);
+      }
+      // mover timing: sample phases when a live timed mover is in range
+      const timed = world.movers.some(m => m.live &&
+        m.kind !== 'falling' && m.kind !== 'elevator' &&
+        Math.abs(m.x - surf.x) < 560);
+      const phases = timed ? [0, 0.5, 1, 1.5] : [0];
+      for (const sx of xs) for (const a of actions) for (const ph of phases) {
+        const res = simulate(r, world, sx, surf, { ...a, phase: ph }, grid);
+        for (const lk of res.landed) if (byKey.has(lk)) addEdge(key, lk);
+      }
+      if (surf.mover?.live && surf.mover.kind === 'elevator')
+        addEdge(key, surf.mover.tag + ':' + (surf.k ? 0 : 1)); // ride
+    }
+    if (state.shortcutOpen) for (const sc of r.shortcuts || []) {
+      const far = surfAt(sc.farX, sc.farY ?? GY);
+      const near = surfAt(sc.nearX, sc.nearY ?? GY);
+      if (far && near && reached.has(far.key)) {
+        if (!edges.has(far.key)) edges.set(far.key, new Set());
+        edges.get(far.key).add(near.key);
+        if (!edges.has(near.key)) edges.set(near.key, new Set());
+        edges.get(near.key).add(far.key);
+      }
+    }
+    result = { world, surfs, byKey, reached, edges, parent, grid,
+      spawnSurf, state, surfAt, starts };
+    let grew = false;
+    for (const m of r.mechanisms || [])
+      if (!state.mechOpen.has(m.id) && gridNear(grid, m.x, m.y - 21, 56, 76)) {
+        state.mechOpen.add(m.id); grew = true;
+      }
+    for (const d of r.destructibles || [])
+      if (!state.broken.has(d.id) &&
+          gridNear(grid, d.x, d.y - 21, 66, d.h / 2 + 56)) {
+        state.broken.add(d.id); grew = true;
+      }
+    if (!state.shortcutOpen) for (const sc of r.shortcuts || [])
+      if (gridNear(grid, sc.farX, (sc.farY ?? GY) - 21, 52, 76)) {
+        state.shortcutOpen = true; grew = true;
+      }
+    if (!grew) break;
+  }
+  return result;
+}
+
+// Abilities held on ENTRY (seal from Frostfall boss, dash from Bishop).
+const ENTRY = { frostfall: [], cathedral: ['holy-seal'],
+  crimson: ['holy-seal', 'shadow-dash'],
+  ashen: ['holy-seal', 'shadow-dash'],
+  abyss: ['holy-seal', 'shadow-dash'] };
 
 const regs = [];
 for (const id of regions.REGION_ORDER) regs.push(await regions.loadRegion(id));
+const analysis = new Map();
+for (const r of regs) analysis.set(r.id, analyze(r, ENTRY[r.id]));
 
 for (const r of regs) {
-  await ta(`levels ${r.id}: spawn reaches gate/shrines/content, no soft-lock`, () => {
-    const { nodes, adj, bridgeNodes } = buildGraph(r);
-    const spawn = nodeAt(nodes, r.spawn.x, GY);
-    assert.ok(spawn >= 0, 'spawn surface');
-    // mechanism bridges join the graph once their mechanism is reached
-    let seen = bfs(adj, [spawn]);
-    for (let iter = 0; iter < 4; iter++) {
-      let grew = false;
-      for (const m of r.mechanisms || []) {
-        const at = nodeAt(nodes, m.x, m.y);
-        const bridge = bridgeNodes.get(m.id);
-        if (at >= 0 && seen.has(at) && bridge !== undefined &&
-            !seen.has(bridge)) {
-          seen = bfs(adj, [...seen, bridge]); grew = true;
-        }
-      }
-      // shortcut teleport: far side reached on foot -> near side opens
-      for (const sc of r.shortcuts || []) {
-        const far = nodeAt(nodes, sc.farX, sc.farY ?? GY);
-        const near = nodeAt(nodes, sc.nearX, sc.nearY ?? GY);
-        if (far >= 0 && near >= 0 && seen.has(far) && !seen.has(near)) {
-          seen = bfs(adj, [...seen, near]); grew = true;
-        }
-      }
-      if (!grew) break;
+  await ta(`playthrough ${r.id}: physics route spawn->gate/exit + all content`, () => {
+    const a = analysis.get(r.id);
+    const must = [['gate', r.gate.x, GY - 21], ['exit', r.exit.x, GY - 21],
+      ...r.shrines.map((x, i) => [`shrine${i}`, x, GY - 21]),
+      ...r.npcs.map(n => [`npc ${n.id}`, n.x, GY - 21]),
+      ...r.pickups.map(p => [`pickup ${p.id}`, p.x, p.y]),
+      ...(r.mechanisms || []).map(m => [`mechanism ${m.id}`, m.x, m.y - 21]),
+      ...(r.secrets || []).map(s => [`secret ${s.id}`,
+        s.x + s.w / 2, s.y + s.h / 2])];
+    if (r.miniboss) must.push(['miniboss', r.miniboss.x, r.miniboss.y + 25]);
+    if (r.boss) must.push(['boss', r.boss.x, GY - 29]);
+    for (const [label, x, y] of must)
+      assert.ok(gridNear(a.grid, x, y), `${label} unreachable by simulated physics`);
+    // every mechanism actually released en route (bridges/barriers state)
+    for (const m of r.mechanisms || [])
+      assert.ok(a.state.mechOpen.has(m.id), `mechanism ${m.id} never reached`);
+    // route: parent chain spawn -> gate surface, rooms follow connections
+    const gateSurf = a.surfAt(r.gate.x, GY);
+    assert.ok(gateSurf && a.reached.has(gateSurf.key), 'gate surface reached');
+    const chain = []; let cur = gateSurf.key;
+    while (cur) { chain.unshift(cur); cur = a.parent.get(cur); }
+    assert.ok(a.starts.includes(chain[0]),
+      'route starts at spawn (or opened shortcut door)');
+    const graph = roomGraph(r);
+    const roomSeq = [];
+    for (const key of chain) {
+      const s = a.byKey.get(key);
+      const room = roomAt(r, s.x + s.w / 2, s.y - HH);
+      if (room && roomSeq[roomSeq.length - 1] !== room.id)
+        roomSeq.push(room.id);
     }
-    const mustReach = [
-      ['gate', r.gate.x, GY], ['exit', r.exit.x, GY],
-      ...r.shrines.map((x, i) => [`shrine${i}`, x, GY]),
-      ...r.npcs.map(n => [`npc ${n.id}`, n.x, GY]),
-      ...r.pickups.map(p => [`pickup ${p.id}`, p.x, p.y + 30]),
-      ...(r.mechanisms || []).map(m => [`mechanism ${m.id}`, m.x, m.y]),
-      ...(r.secrets || []).map(s => [`secret ${s.id}`, s.x + s.w / 2, s.y + s.h]),
-    ];
-    if (r.miniboss) mustReach.push(['miniboss', r.miniboss.x,
-      r.miniboss.y + 50]);
-    for (const [label, x, fy] of mustReach) {
-      const n = nodeAt(nodes, x, fy);
-      assert.ok(n >= 0, `${label}: no surface near ${x},${fy}`);
-      assert.ok(seen.has(n), `${label} unreachable from spawn`);
+    for (let i = 1; i < roomSeq.length; i++) {
+      const [u, v] = [roomSeq[i - 1], roomSeq[i]];
+      const ru = graph.byId.get(u), rv = graph.byId.get(v);
+      const stacked = ru.x0 < rv.x1 && rv.x0 < ru.x1; // vertical move
+      // surface centres are coarse (long floors span rooms), so allow a
+      // short graph path: the route passed through those rooms on foot
+      const hop = roomPath(r, u, v);
+      assert.ok(stacked || (hop && hop.length <= 4),
+        `route jumps ${u} -> ${v} with no connection`);
     }
-    // no soft-lock: every reachable surface can get back to spawn or
-    // onward to the gate (reverse BFS from both)
-    const radj = nodes.map(() => []);
-    adj.forEach((outs, i) => outs.forEach(j => radj[j].push(i)));
-    const gate = nodeAt(nodes, r.gate.x, GY);
-    const canExit = bfs(radj, [spawn, gate]);
-    for (const n of seen)
-      assert.ok(canExit.has(n),
-        `soft-lock: surface ${JSON.stringify(nodes[n])} has no exit path`);
+    // authored graph route spawn room -> gate room exists
+    const goalRoom = roomAt(r, r.gate.x, GY - 42);
+    assert.ok(roomPath(r, graph.spawnRoomId, goalRoom.id),
+      'room graph path spawn->gate');
+  });
+
+  await ta(`levels ${r.id}: no soft-lock (every reached surface can exit)`, () => {
+    const a = analysis.get(r.id);
+    const radj = new Map();
+    for (const [u, outs] of a.edges) for (const v of outs) {
+      if (!radj.has(v)) radj.set(v, []);
+      radj.get(v).push(u);
+    }
+    const gateSurf = a.surfAt(r.gate.x, GY);
+    const canExit = new Set([a.spawnSurf.key, gateSurf?.key]);
+    const q = [...canExit].filter(Boolean);
+    while (q.length) { const n = q.shift();
+      for (const m of radj.get(n) || [])
+        if (!canExit.has(m)) { canExit.add(m); q.push(m); } }
+    for (const key of a.reached)
+      assert.ok(canExit.has(key),
+        `soft-lock surface ${JSON.stringify(a.byKey.get(key))}`);
+  });
+
+  await ta(`levels ${r.id}: lock-ins seal a real arena, trigger inside`, () => {
+    const locks = [...(r.encounters || []).filter(e => e.lock)
+      .map(e => ({ id: e.id, x0: e.lock[0], x1: e.lock[1] + 18,
+        tx0: e.x0, tx1: e.x1, floorY: e.lockY ?? GY, waves: e.waves })),
+      ...(r.miniboss ? [{ id: r.miniboss.id, x0: r.miniboss.arena[0],
+        x1: r.miniboss.arena[1] + 18, tx0: r.miniboss.arena[0] + 30,
+        tx1: r.miniboss.arena[1] - 30, floorY: r.miniboss.lockY ?? GY,
+        waves: [[{ x: r.miniboss.x }]] }] : [])];
+    assert.ok(locks.length >= 1, 'at least one lock-in');
+    for (const L of locks) {
+      assert.ok(L.x1 - L.x0 >= 180, `${L.id} arena width`);
+      assert.ok(L.tx0 >= L.x0 - 20 && L.tx1 <= L.x1 + 20,
+        `${L.id} trigger ${L.tx0}-${L.tx1} vs lock ${L.x0}-${L.x1}`);
+      const floor = r.plats.some(p => Math.abs(p.y - L.floorY) < 4 &&
+        p.x < L.x1 && p.x + p.w > L.x0);
+      assert.ok(floor, `${L.id} has arena floor`);
+      for (const wave of L.waves) for (const e of wave)
+        assert.ok(e.x > L.x0 - 160 && e.x < L.x1 + 160,
+          `${L.id} wave enemy at ${e.x} spawns by the arena`);
+      // sealed simulation: walking either way from arena centre cannot
+      // cross the barrier walls (state: lock active)
+      const a = analysis.get(r.id);
+      const world = buildWorld(r, { ...a.state,
+        extraSolids: [{ x: L.x0, y: L.floorY - 190, w: 18, h: 190, tag: 'lock' },
+          { x: L.x1 - 18, y: L.floorY - 190, w: 18, h: 190, tag: 'lock' }] });
+      const cx = (L.x0 + L.x1) / 2;
+      const floorTop = Math.min(...r.plats
+        .filter(p => cx >= p.x && cx <= p.x + p.w &&
+          Math.abs(p.y - L.floorY) < 40).map(p => p.y), L.floorY);
+      const surf = { x: L.x0, y: floorTop, w: L.x1 - L.x0 };
+      for (const v of [-262, 262]) {
+        const res = simulate(r, world, cx, surf,
+          { jump: false, target: v, vx0: v }, null);
+        for (const p of res.pts)
+          assert.ok(p.x > L.x0 + 8 && p.x < L.x1 - 8,
+            `${L.id} sealed walk escaped to ${Math.round(p.x)}`);
+      }
+    }
+  });
+
+  await ta(`levels ${r.id}: ability gates are states, caches open with ability`, () => {
+    const entry = analysis.get(r.id);
+    const all = ENTRY[r.id].length === 2 ? entry
+      : analyze(r, ['holy-seal', 'shadow-dash']);
+    for (const b of r.backtracks || []) {
+      const need = b.kind === 'dash' ? 'shadow-dash' : 'holy-seal';
+      if (!ENTRY[r.id].includes(need)) {
+        const w = buildWorld(r, { abilities: new Set(ENTRY[r.id]),
+          mechOpen: new Set(), broken: new Set() });
+        assert.ok(w.solids.some(s => s.tag === 'backtrack:' + b.id),
+          `${b.id} barrier stands without ${need}`);
+      }
+      assert.ok(gridNear(all.grid, b.x, b.y - 21, 58, 80),
+        `backtrack ${b.id} reachable with ${need}`);
+    }
+    for (const g of r.sealedGates || [])
+      assert.equal(g.kind, 'seal', `sealed gate ${g.id} needs holy-seal`);
+    // mover timing sanity: falling reform/shake, elevator pause, periods
+    for (const m of r.movers || []) {
+      assert.ok((m.period || 3) >= 2.6, `mover period ${m.period}`);
+      if (m.kind === 'elevator')
+        assert.ok(Math.abs(m.dy || 0) <= 140 && (m.pause ?? 1) >= 0.8,
+          'elevator travel/pause readable');
+      if (m.kind === 'activated')
+        assert.ok((r.mechanisms || []).some(x => x.id === m.activatedBy),
+          `activated mover mechanism ${m.activatedBy} exists`);
+    }
   });
 
   await ta(`levels ${r.id}: enemy placement not inside geometry`, () => {
@@ -196,6 +462,131 @@ for (const r of regs) {
     assert.ok(moverKinds.size >= 2, 'varied mover kinds');
   });
 }
+
+// ------------------------------------------------ room graph / map / overlap
+await ta('rooms: connections form a valid connected graph in every region', () => {
+  for (const r of regs) {
+    const g = roomGraph(r);
+    assert.deepEqual(g.issues, [], `${r.id}: ${g.issues.join('; ')}`);
+    assert.equal(g.reachable.size, r.rooms.length, `${r.id} all rooms reachable`);
+    for (const room of r.rooms)
+      assert.ok((room.connections || []).length >= 1, `${r.id}:${room.id} connected`);
+  }
+});
+
+await ta('rooms: overlap picks smallest containing band, nearest outside', () => {
+  const stacked = [
+    { id: 'hall', x0: 0, x1: 900, y0: 60, y1: 360 },
+    { id: 'basement', x0: 0, x1: 900, y0: 360, y1: 480 },
+    { id: 'full', x0: 0, x1: 900 }, // legacy full-height, listed last
+  ];
+  assert.equal(pickRoom(stacked, 100, 276).id, 'hall');
+  assert.equal(pickRoom(stacked, 100, 396).id, 'basement');
+  assert.equal(pickRoom([...stacked].reverse(), 100, 396).id, 'basement',
+    'authoring order does not decide');
+  assert.equal(pickRoom(stacked.slice(0, 2), 100, -40).id, 'hall',
+    'apex above bounded bands -> nearest band');
+  assert.equal(pickRoom(stacked, 100).id, 'hall', 'x-only -> standing room');
+  assert.equal(pickRoom(stacked, 950, 276), null);
+  // real data: frostfall basement vs house, ravine vs bridges
+  const frost = regs[0];
+  assert.equal(roomAt(frost, 3000, 396).id, 'house-basement');
+  assert.equal(roomAt(frost, 3000, 276).id, 'pilgrim-house');
+  assert.equal(roomAt(frost, 2300, 388).id, 'ravine');
+  assert.equal(roomAt(frost, 2300, 246).id, 'snow-bridges');
+});
+
+await ta('map: real geometry + icons assigned by room, not X only', () => {
+  for (const r of regs) {
+    const rooms = mapRooms({ roomsVisited: [], shrinesLit: [], secrets: [],
+      bossesDead: [] }, r);
+    assert.equal(rooms.length, r.rooms.length);
+    for (const room of rooms) {
+      assert.ok(room.geometry.length >= 1, `${r.id}:${room.id} has geometry`);
+      assert.ok(room.rect.nw > 0 && room.rect.nh > 0, 'normalized rect');
+      assert.ok(room.links.length >= 1, `${r.id}:${room.id} door links`);
+      for (const seg of room.geometry)
+        assert.ok(seg.x >= room.x0 - 1 && seg.x + seg.w <= room.x1 + 1,
+          'geometry clipped to room');
+    }
+    // every shrine/NPC icon in exactly ONE room
+    const shrineIcons = rooms.flatMap(rm => rm.icons.filter(i => i.kind === 'shrine'));
+    assert.equal(shrineIcons.length, r.shrines.length, `${r.id} shrine icons once`);
+    const npcIcons = rooms.flatMap(rm => rm.icons.filter(i => i.kind === 'npc'));
+    assert.equal(npcIcons.length, r.npcs.length, `${r.id} npc icons once`);
+    // stacked-room regression: no basement/cellar/crypt room claims a
+    // shrine that stands on the main floor above it
+    for (const room of rooms)
+      if (/basement|cellar|crypt|ravine|under/.test(room.id))
+        assert.equal(room.shrines.length, 0,
+          `${r.id}:${room.id} must not claim hall shrine`);
+  }
+  const frost = mapRooms(null, regs[0]);
+  const house = frost.find(rm => rm.id === 'pilgrim-house');
+  assert.ok(house.shrines.includes(2760), 'house shrine in house room');
+  assert.ok(house.npcs.includes('pilgrim'), 'pilgrim in house room');
+});
+
+// ------------------------------------------------ simulator self-tests
+await ta('simulator: walls block, one-way passes up, wide gap fails', () => {
+  const mk = plats => ({ id: 'synthetic', width: 2000, plats, walls: [],
+    movers: [], mechanisms: [], destructibles: [], backtracks: [] });
+  const state = { abilities: new Set(), mechOpen: new Set(), broken: new Set() };
+  const G = (x, y, w) => ({ x, y, w, h: 140 });
+  // wall 200 tall on flat ground: jump arc cannot cross x=500
+  let r = mk([G(0, GY, 2000)]);
+  r.walls = [{ x: 500, y: GY - 200, w: 24, h: 200 }];
+  let world = buildWorld(r, state);
+  let res = simulate(r, world, 420, { x: 0, y: GY, w: 2000 },
+    { jump: true, target: 262, vx0: 262 }, null);
+  assert.ok(Math.max(...res.pts.map(p => p.x)) < 500, 'wall blocks jump');
+  // one-way ledge above: jump up through it and land on top
+  r = mk([G(0, GY, 2000), { x: 300, y: 240, w: 200, h: 12, oneway: true }]);
+  world = buildWorld(r, state);
+  res = simulate(r, world, 400, { x: 0, y: GY, w: 2000 },
+    { jump: true, target: 0, vx0: 0 }, null);
+  assert.ok(res.pts.some(p => Math.abs(p.y + HH - 240) < 2),
+    'lands on one-way from below');
+  // 260px gap fails, 120px gap passes (same height)
+  for (const [gap, ok] of [[260, false], [120, true]]) {
+    r = mk([G(0, GY, 400), G(400 + gap, GY, 800)]);
+    world = buildWorld(r, state);
+    res = simulate(r, world, 390, { x: 0, y: GY, w: 400 },
+      { jump: true, target: 262, vx0: 262 }, null);
+    const crossed = res.pts.some(p => p.x > 400 + gap && p.y + HH <= GY + 2);
+    assert.equal(crossed, ok, `gap ${gap}`);
+  }
+});
+
+// ------------------------------------------------ encounters: director/sector
+await ta('encounters: director caps attackers, sector hitboxes', async () => {
+  const enemies = await import('../js/entities/enemies.js');
+  const { G, P } = await import('../js/core/state.js');
+  P.x = 1000; P.y = GY - 42;
+  const husk = { type: 'husk', x: 950, y: GY - 40, dir: 1, h: 40 };
+  assert.equal(enemies.inSector(husk, 52, 55), true, 'in front connects');
+  assert.equal(enemies.inSector({ ...husk, x: 1050 }, 52, 55), false,
+    'behind misses');
+  P.y = GY - 42 - 120;
+  assert.equal(enemies.inSector(husk, 52, 55), false, 'above arc misses');
+  P.y = GY - 42;
+  G.enemies = [
+    { type: 'husk', state: 'windup', x: 940, dead: false },
+    { type: 'brute', state: 'active', x: 1060, dead: false },
+  ];
+  assert.equal(enemies.directorAllows({ type: 'husk', x: 900 }), false,
+    'third melee attacker waits');
+  assert.equal(enemies.directorAllows({ type: 'cult', x: 800 }, 'ranged'),
+    true, 'first caster allowed');
+  G.enemies.push({ type: 'cult', state: 'windup', x: 820, dead: false });
+  assert.equal(enemies.directorAllows({ type: 'cult', x: 780 }, 'ranged'),
+    false, 'second caster waits');
+  G.enemies = [];
+  const boss = await import('../js/entities/boss.js');
+  assert.equal(boss.bossInSector({ x: 930, y: GY - 58, dir: 1 }, 72), true);
+  assert.equal(boss.bossInSector({ x: 1070, y: GY - 58, dir: 1 }, 72), false,
+    'boss slash misses behind');
+});
 
 await ta('levels: regions are NOT one template (content variety)', () => {
   const vec = r => ({

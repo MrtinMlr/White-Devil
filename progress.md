@@ -196,7 +196,7 @@ Audit4 #9/#12/#13/#14/#15/#16/#18 + a11y/engineering ideas:
 ## v7.2 stability & polish (2026-12-30, local, not pushed)
 Martin bugs: lag (tree/ground/vignette baking, frame 15.9->4.3-4.8ms frostfall, 60fps 1%low), tree morph (world-seeded), touch cluster redesign, audio noise/gain/cuts (limiter, voice cap, resync). Audit4 18 bugs fixed incl event challenges, daily mods wired, real unarmed, arena/replay reload, gamepad disconnect, CI both suites, spawn clamp, zoom, debug gate. Tests 39+33.
 
-## v8 truly playable (2026-12-30, local, not pushed)
+## v8 truly playable (2026-12-30, published — live)
 Audit5 + Martin: real audio library (143 .ogg assets, 18MB, offline-rendered
 tools/render-audio.py; per-region music explore/combat/boss stems, 3 ambience
 layers/region, per-weapon/enemy/boss SFX, dialogue blips; buses/ducking/
@@ -210,3 +210,58 @@ zoom; fullscreen/landscape restore, settings responsive fit portrait+
 landscape. Fixed pre-existing rollDrops TypeError on every non-boss kill.
 Tests: run 39 + extras 33 + audio 6 + levels 19, all in CI. Headless
 Frostfall playthrough to boss kill + gate open; 60fps.
+
+## v8.1 slice C — levels/tests/docs (2026-12-30, local, not pushed)
+Audit6 levels/encounters/engineering items:
+- Room connections are a real graph now (roomGraph/roomPath in level.js:
+  dangling/asymmetric/self-loop/disconnected validation, route hint on
+  zone entry via G.roomRoute, door links in map data). roomAt/zoneAt
+  overlap: smallest containing band wins, nearest band outside — the
+  basement/ravine no longer loses to authoring order or a full-height
+  room. mapRooms() returns real geometry (platform/wall/mover segments
+  clipped per room, normalized rects) and icons (shrine/NPC/secret/boss/
+  miniboss/mechanism/shortcut/gate) assigned by room via floor height,
+  not X only — a hall shrine no longer marks the basement. Menu map
+  still draws its own cells; it should consume geometry/links/icons.
+- Encounter fairness: lock-in warning before the seal (encounters +
+  miniboss), hero clamped inside the lock span when barriers drop,
+  reinforcement sign + 0.9s delay with spawn markers. Director caps
+  simultaneous attackers (2 melee / 3 with elite-miniboss / 1 caster);
+  melee hitboxes are facing sectors (enemies + boss), husk wander and
+  loop separation pass respect ledges/walls.
+- Level tests are real physics now (39): simulated hero AABB over
+  jump/walk-off/wall-jump/shadow-dash arcs with solid/one-way collision,
+  mover phases + elevator ride + falling shake timer, mechanism/
+  destructible/shortcut/ability-gate states, sealed lock-in simulation,
+  per-region playthrough route following room connections, no-soft-lock
+  reverse reachability. Simulator self-tests (wall blocks, one-way
+  passes up, gap limits). run.mjs 40 with graph/map pin.
+- Browser E2E without heavy deps: tests/e2e.mjs (13) serves the repo,
+  drives headless Chrome over CDP (built-in WebSocket/fetch) — boot,
+  new game + story dismiss, move/jump/attack, map, all 5 regions, boss
+  arena, zero page errors. Skips without Chrome locally; CI runs it
+  with --require (ubuntu runners ship Chrome). No Playwright install.
+- tools/__pycache__ removed from repo; .gitignore covers caches.
+  README test counts synced (40+33+17+39+13), v8 marked published.
+- Deferred honestly: menu map rendering from mapRooms geometry (menu
+  slice), projectile-path reachability, authoring tool, Crimson boss
+  decision, full human playthrough / phone verdict.
+
+## v8.1 production pass (audit6 + Martin orders) — published
+- Phone loudness root-caused by measurement: assets peaked above
+  0 dBTP (parry -2.4 LUFS/+2.1 dBTP). SFX+dialogue re-rendered to
+  per-category targets (all SFX peak <= -6 dBFS), runtime staging:
+  limiter -8 dB + trim, bus scales, stem gains. Default explore
+  ~-27 LUFS, parry peak ~-18 dBFS; sliders max still < -15 dBFS.
+- Portrait mobile: game does not run. Gothic rotate page, one button
+  fullscreen -> orientation lock landscape, no skip; auto-resume in
+  landscape. Desktop narrow windows unaffected.
+- Audio wiring P0s: cult naming, footstep surface, boss id, SFX queue,
+  retry/backoff, mute stops+aborts, morality race, PCM budget 72MB,
+  progressive preload max 4 concurrent, occlusion from geometry.
+- UI: objective full text, HUD scale/mode, inventory sort/filter/
+  compare, skill prerequisites, touch presets, per-bus audio sliders
+  + test panel, per-input guides, map from real room geometry.
+- Tests: 40+33+17+39+13 = 142, all green incl. browser E2E.
+- Deferred: music/ambience re-render (runtime staging compensates;
+  Suno prompts ready), recorded voice/music, real-phone verdict.

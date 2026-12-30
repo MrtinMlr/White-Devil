@@ -1,10 +1,11 @@
 import { G, P, resetPlayerTransientState } from '../core/state.js';
 import { $, clamp, W, Bus } from '../core/utils.js';
 import { I18N, applyLang } from '../core/i18n.js';
-import { audio, sfx, AudioSys, setVolumes, playDialogue } from '../audio.js';
+import { audio, sfx, AudioSys, setVolumes, playDialogue, setBusVolume,
+  getBusVolumes, setMuted, isMuted, playSfx, audioState } from '../audio.js';
 import { WORLD, GY, shrines, reset, loadRegion, ENEMY_STATS } from '../world/level.js';
 import { burst, addShake } from '../systems/particles.js';
-import { toast, setBossName } from './hud.js';
+import { toast, setBossName, applyHudPrefs } from './hud.js';
 import { saveProgress, hasSave, saveSettings, saveLang, loadSave, clearSave,
   defaultProgress, slotInfo, setActiveSlot, canStartNgPlus,
   startNgPlus } from '../systems/save.js';
@@ -20,7 +21,7 @@ import { NPCS, QUESTS, ENDINGS, FACTIONS, visibleCodex,
 import { startQuest, claimQuest, questStatus, visibleQuests,
   discoverSecretQuests, questObjectiveHud } from '../systems/quests.js';
 import { REGION_NPC_MAP } from '../systems/registry.js';
-import { fastTravelTarget } from '../world/level.js';
+import { fastTravelTarget, mapRooms } from '../world/level.js';
 import { validateExtras, ACHIEVEMENTS, BOSS_SOUL_CHOICES, bossSoulChoice,
   secretEndingCheck, SECRET_ENDING, completionBreakdown, deathStatsSummary,
   merchantStock, GEMS, socketGem, unsocketGem, socketSummary, RELIC_SETS,
@@ -35,7 +36,7 @@ import { validateExtras, ACHIEVEMENTS, BOSS_SOUL_CHOICES, bossSoulChoice,
 import { extras, questEvent, checkAchievements,
   recordEchoOutcome, challengeEvent } from '../systems/live.js';
 import { applyStats, stats } from '../entities/player.js';
-import { releaseAll } from '../input.js';
+import { releaseAll, ACTIONS } from '../input.js';
 import { store } from '../core/storage.js';
 // Full-game UI: menu, slots, map, inventory, skills, journal, dialogue,
 // shop/blacksmith, shrine fast-travel, settings, pause, death, endings.
@@ -330,13 +331,93 @@ function keepScroll(bodyId, render) {
   if (el) el.scrollTop = top;
 }
 export function syncLangBits() {
-  document.querySelectorAll('.setSec [data-en]').forEach(el =>
-    el.textContent = fa() ? el.dataset.fa : el.dataset.en);
+  // v8.1: every [data-en][data-fa] label follows the language (settings
+  // rows, rotate hint, audio test, HUD/touch options). Option elements
+  // included; their value attributes are untouched.
+  document.querySelectorAll('[data-en][data-fa]').forEach(el => {
+    if (el.id === 'rotateHint' && el.classList.contains('on')) return;
+    el.textContent = fa() ? el.dataset.fa : el.dataset.en;
+  });
   const fs = $('fsBtn');
   if (fs && !document.fullscreenElement)
     fs.textContent = fa() ? 'ورود' : 'Enter';
+  renderControlsGuide();
+}
+// v8.1 extra settings (audit6): per-bus audio, mute, HUD scale/mode,
+// touch preset. state.js loadSettings() only restores its own known keys,
+// so these live in the same 'wd-set' blob (saveSettings writes all of
+// G.S) and are merged back here from the raw stored object. audio()
+// already honours G.S.master/ambience/dialogue/ui/muted (0..100).
+const EXTRA_SET = { master: 92, ambience: 70, dialogue: 90, ui: 80,
+  muted: false, hudScale: 100, hudMode: 'full', touchPreset: 'classic' };
+let extraMerged = false;
+function mergeExtraSettings() {
+  if (extraMerged) return; extraMerged = true;
+  const raw = store.getJSON('wd-set', {}) || {};
+  for (const [k, dflt] of Object.entries(EXTRA_SET)) {
+    const v = raw[k];
+    G.S[k] = (typeof v === typeof dflt) ? v : dflt;
+  }
+  for (const k of ['master', 'ambience', 'dialogue', 'ui'])
+    G.S[k] = clamp(+G.S[k] || 0, 0, 100);
+  G.S.hudScale = clamp(+G.S.hudScale || 100, 70, 130);
+  if (!['full', 'minimal', 'hidden'].includes(G.S.hudMode))
+    G.S.hudMode = 'full';
+  if (!['classic', 'compact', 'raised', 'lefty'].includes(G.S.touchPreset))
+    G.S.touchPreset = 'classic';
 }
 
+// v8.1 per-input control guides (audit6): keyboard (live from ACTIONS +
+// the player's attack remap), touch, gamepad (standard mapping, mirrors
+// PAD in input.js). Re-rendered on language switch via syncLangBits().
+function renderControlsGuide() {
+  const host = $('controlsGuide'); if (!host) return;
+  const ACT = { left: ['چپ', 'Move left'], right: ['راست', 'Move right'],
+    down: ['پایین / ضربه سنگین با حمله', 'Down / heavy with attack'],
+    jump: ['پرش', 'Jump'], attack: ['حمله', 'Attack'],
+    roll: ['غلت', 'Roll'], block: ['دفاع', 'Block'], heal: ['درمان', 'Heal'],
+    interact: ['تعامل / دعا', 'Interact / pray'], dash: ['گام سایه', 'Shadow dash'],
+    skill: ['مهارت سلاح', 'Weapon skill'], stance: ['حالت شمشیر', 'Stance'],
+    weapon: ['تعویض سلاح', 'Cycle weapon'], map: ['نقشه', 'Map'],
+    bag: ['کیف', 'Bag'], skills: ['مهارت‌ها', 'Skills'] };
+  const keyName = k => k === ' ' ? 'Space' : k === 'arrowleft' ? '←'
+    : k === 'arrowright' ? '→' : k === 'arrowup' ? '↑'
+    : k === 'arrowdown' ? '↓' : k.toUpperCase();
+  const kbRows = Object.entries(ACT).map(([a, [f, e]]) => {
+    const remap = a === 'attack' && G.S?.remap?.attack;
+    const keys = (remap ? [G.S.remap.attack, ...ACTIONS[a]] : ACTIONS[a])
+      .map(keyName).join(' / ');
+    return `<div class="cgRow"><span>${fa() ? f : e}</span><b>${esc(keys)}</b></div>`;
+  }).join('') +
+    `<div class="cgRow"><span>${T('توقف', 'Pause')}</span><b>Esc</b></div>` +
+    `<div class="cgRow"><span>${T('تمام‌صفحه افقی', 'Fullscreen landscape')}</span><b>F</b></div>`;
+  const touchRows = [
+    ['جوی‌استیک چپ', 'Left stick', T('حرکت — بالا = پرش', 'Move — up = jump')],
+    ['شمشیر', 'Sword', T('حمله', 'Attack')],
+    ['پیکان خمیده', 'Curved arrow', T('پرش', 'Jump')],
+    ['چرخش', 'Swirl', T('غلت', 'Roll')],
+    ['سپر', 'Shield', T('دفاع (نگه دارید)', 'Block (hold)')],
+    ['فلاسک', 'Flask', T('درمان', 'Heal')],
+    ['پیکان دوخط', 'Dash arrow', T('گام سایه', 'Shadow dash')],
+    ['ستاره', 'Star', T('مهارت سلاح', 'Weapon skill')],
+    ['دست دعا', 'Praying hands', T('تعامل', 'Interact')],
+    ['شمشیر عمودی', 'Upright sword', T('حالت جنگی', 'Stance')],
+  ].map(([f, e, what]) =>
+    `<div class="cgRow"><span>${what}</span><b>${fa() ? f : e}</b></div>`).join('');
+  const padRows = [
+    ['حرکت', 'Move', 'Left stick / D-pad'], ['پرش', 'Jump', 'A / ✕'],
+    ['غلت', 'Roll', 'B / ○'], ['حمله', 'Attack', 'X / □'],
+    ['درمان', 'Heal', 'Y / △'], ['دفاع', 'Block', 'LB / L1'],
+    ['تعامل', 'Interact', 'RB / R1'], ['گام سایه', 'Shadow dash', 'LT / L2'],
+    ['مهارت سلاح', 'Weapon skill', 'RT / R2'], ['حالت جنگی', 'Stance', 'R3'],
+    ['نقشه', 'Map', 'View / Share'], ['توقف', 'Pause', 'Menu / Options'],
+  ].map(([f, e, btn]) =>
+    `<div class="cgRow"><span>${fa() ? f : e}</span><b>${btn}</b></div>`).join('');
+  host.innerHTML =
+    `<h4>${T('صفحه‌کلید', 'Keyboard')}</h4><div class="cgGrid">${kbRows}</div>` +
+    `<h4>${T('لمسی', 'Touch')}</h4><div class="cgGrid">${touchRows}</div>` +
+    `<h4>${T('دسته بازی', 'Gamepad')}</h4><div class="cgGrid">${padRows}</div>`;
+}
 function itemName(id) { return ITEMS[id]?.name[L()] || id; }
 function costTxt(cost, items) {
   return Object.entries(cost || {}).map(([id, n]) =>
@@ -610,9 +691,17 @@ export function show(id) {
   $('continueBtn').disabled = !hasSave();
   updateTouch();
 }
-export function applyTouchVars() { const t = $('touch');
-  t.style.setProperty('--btnScale', G.S.btnSize / 100);
-  t.style.setProperty('--btnOp', G.S.btnOp / 100); }
+export function applyTouchVars() { const t = $('touch'); if (!t) return;
+  mergeExtraSettings();
+  const preset = G.S.touchPreset || 'classic';
+  // compact = same layout, 15% smaller cluster on top of the size slider;
+  // raised/lefty move positions in CSS (.preset-* in style.css).
+  const factor = preset === 'compact' ? 0.85 : 1;
+  t.style.setProperty('--btnScale', (G.S.btnSize / 100) * factor);
+  t.style.setProperty('--btnOp', G.S.btnOp / 100);
+  t.classList.toggle('preset-compact', preset === 'compact');
+  t.classList.toggle('preset-raised', preset === 'raised');
+  t.classList.toggle('preset-lefty', preset === 'lefty'); }
 export function updateTouch() { const coarse = matchMedia('(pointer:coarse)').matches;
   $('touch').classList.toggle('on',
     G.state === 'play' && (G.S.touch === 'on' || (G.S.touch === 'auto' && coarse))); }
@@ -801,11 +890,20 @@ const MAP_ANCHOR = { frostfall: [1, 54], cathedral: [15, 12],
   crimson: [34, 52], ashen: [52, 10], abyss: [68, 48] };
 const MAP_TINT = { frostfall: '#2e3d55', cathedral: '#3d3a2e',
   crimson: '#452428', ashen: '#45301e', abyss: '#33244a' };
-function mapRoomPos(regionId, i) {
+// v8.1 audit6: rooms drawn from REAL geometry (mapRooms rect/geometry/
+// links/icons), scaled into each region's anchor box on the world map.
+const MAP_BOX = [30, 34];
+function mapRoomPos(regionId, room) {
   const [ax, ay] = MAP_ANCHOR[regionId] || [0, 40];
-  const row = Math.floor(i / 4), col = row % 2 ? 3 - (i % 4) : i % 4;
-  return [ax + col * 7.6, ay + row * 18, 7.1, 16.5];
+  const r = room?.rect;
+  if (!r) return [ax, ay, MAP_BOX[0] / 4, MAP_BOX[1] / 2];
+  return [ax + r.nx * MAP_BOX[0], ay + r.ny * MAP_BOX[1],
+    Math.max(2.2, r.nw * MAP_BOX[0]), Math.max(3, r.nh * MAP_BOX[1])];
 }
+const MAP_ICO = { shrine: ['i-flame', '#ffe9a8'], boss: ['i-skull', '#ff8a7a'],
+  miniboss: ['i-skull', '#ffb27a'], npc: ['i-bag', '#e8c9a0'],
+  secret: ['i-map', '#c9a0ff'], mechanism: ['i-key', '#9fd8e8'],
+  shortcut: ['i-map', '#a8e8b0'], gate: ['i-halo', '#f0d48a'] };
 const MAP_PAINT = `<svg class="wd-mapPaint" viewBox="0 0 800 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
 <defs><linearGradient id="wdSky" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#3a1420"/><stop offset=".45" stop-color="#5c2418"/>
@@ -846,41 +944,51 @@ function renderMap() {
     const bossOf = { frostfall: 'frost-guardian', cathedral: 'hollow-bishop',
       crimson: 'crimson-witch', ashen: 'ashen-warden', abyss: 'abyss-sovereign' };
     const curRooms = data[G.region]?.rooms || [];
-    const curRoomIdx = Math.max(0, curRooms.findIndex(r =>
-      P.x >= r.x0 && P.x < r.x1));
+    const curCands = curRooms.filter(r => P.x >= r.x0 && P.x < r.x1 &&
+      P.y + 42 >= (r.y0 ?? -80) && P.y + 42 < (r.y1 ?? 480));
+    const curRoom = curCands.sort((a, b) =>
+      ((a.y1 ?? 480) - (a.y0 ?? -80)) - ((b.y1 ?? 480) - (b.y0 ?? -80)))[0];
     let playerMark = '';
     const roomsHtml = order.map(id => {
       const known = disc.includes(id);
       const region = data[id];
-      const rooms = region?.rooms?.length ? region.rooms
-        : [0, 1, 2, 3].map(i => ({ id: 'r' + i, kind: ['start', 'branch', 'shrine', 'boss'][i], x0: i * 1200, x1: (i + 1) * 1200 }));
-      return rooms.map((room, i) => {
-        const [x, y, w, h] = mapRoomPos(id, i);
+      const rooms = region?.rooms?.length ? mapRooms(pr, region)
+        : [0, 1, 2, 3].map(i => ({ id: 'r' + i, kind: 'start',
+            x0: i * 1200, x1: (i + 1) * 1200, geometry: [], icons: [],
+            links: [], rect: { nx: i / 4, ny: 0.3, nw: 0.25, nh: 0.4 } }));
+      const [ax, ay] = MAP_ANCHOR[id] || [0, 40];
+      if (!known) return `<button type="button" data-mapregion="${id}"
+        class="wd-room undisc" style="left:${ax}%;top:${ay + 6}%;width:${MAP_BOX[0]}%;height:${MAP_BOX[1] - 12}%"
+        aria-label="?"><span style="font-family:var(--serif);font-size:26px;color:#6a5a44">?</span></button>`;
+      const links = known ? rooms.flatMap(room => (room.links || []).map(l =>
+        `<line x1="${ax + l.from[0] * MAP_BOX[0]}" y1="${ay + l.from[1] * MAP_BOX[1]}" x2="${ax + l.at[0] * MAP_BOX[0]}" y2="${ay + l.at[1] * MAP_BOX[1]}" stroke="#c8a86a" stroke-width="0.35" stroke-dasharray="1.2 0.9" opacity="0.55"/>`)).join('') : '';
+      const cells = rooms.map(room => {
+        const [x, y, w, h] = mapRoomPos(id, room);
         const visited = (pr.roomsVisited || []).includes(`${id}:${room.id}`);
-        const cur = id === G.region && i === curRoomIdx;
+        const cur = id === G.region && curRoom && room.id === curRoom.id;
         if (cur) playerMark = `<div class="wd-playerMark" style="left:${x + w / 2}%;top:${y}%"></div>`;
-        const shrineHere = (region?.shrines || [])
-          .some(sx => { const x0 = typeof sx === 'number' ? sx : sx.x;
-            return x0 >= room.x0 && x0 < room.x1; });
-        const litHere = (pr.shrinesLit || []).some(s =>
-          s.startsWith(id + ':') && +s.split(':')[1] >= room.x0 &&
-          +s.split(':')[1] < room.x1);
-        const bossHere = room.kind === 'boss';
-        const bossDead = pr.bossesDead.includes(bossOf[id]);
-        const secretHere = (region?.secrets || []).some(s =>
-          s.x >= room.x0 && s.x < room.x1);
-        const npcHere = (region?.npcs || []).some(n =>
-          n.x >= room.x0 && n.x < room.x1);
-        const ico = !known ? ''
-          : bossHere ? `<svg class="wd-roomIco" style="color:${bossDead ? '#f0d48a' : '#ff8a7a'}"><use href="#i-skull"/></svg>`
-          : shrineHere ? `<svg class="wd-roomIco" style="color:${litHere ? '#ffe9a8' : '#8d8065'}"><use href="#i-flame"/></svg>`
-          : secretHere && !visited ? `<span class="wd-roomIco" style="display:flex;align-items:center;justify-content:center;font-family:var(--serif);color:#c9a0ff">?</span>`
-          : npcHere ? `<svg class="wd-roomIco" style="color:#e8c9a0"><use href="#i-bag"/></svg>` : '';
+        const segs = known && visited ? (room.geometry || []).slice(0, 48).map(g => {
+          const r = room.rect;
+          const lx = (g.at[0] - r.nx) / r.nw * 100, ly = (g.at[1] - r.ny) / r.nh * 100;
+          const sw = Math.max(2, g.size[0] / r.nw * 100), sh = Math.max(3, g.size[1] / r.nh * 100);
+          return `<span style="position:absolute;left:${lx}%;top:${ly}%;width:${sw}%;height:${sh}%;background:${g.solid ? '#d8c9a0' : '#8fa8c8'};opacity:.75;border-radius:1px"></span>`;
+        }).join('') : '';
+        const ico = !known ? '' : (room.icons || [])
+          .filter(i2 => i2.kind !== 'secret' || !i2.found)
+          .slice(0, 4).map((i2, k) => {
+            const [sym, col] = MAP_ICO[i2.kind] || MAP_ICO.secret;
+            const dim = (i2.kind === 'shrine' && !i2.lit) || i2.dead;
+            const r = room.rect;
+            const ix = Math.min(88, Math.max(8, (i2.at[0] - r.nx) / r.nw * 100));
+            const iy = Math.min(88, Math.max(10, (i2.at[1] - r.ny) / r.nh * 100));
+            return `<svg class="wd-roomIco" style="color:${col};opacity:${dim ? .45 : 1};left:${ix}%;top:${iy}%;width:13px;height:13px"><use href="#${sym}"/></svg>`;
+          }).join('');
         return `<button type="button" data-mapregion="${id}"
           class="wd-room ${known ? '' : 'undisc'} ${known && !visited ? 'unvisited' : ''} ${cur ? 'cur' : ''}"
-          style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"
-          aria-label="${known ? esc(REGION_NAMES[id][fa() ? 0 : 1]) : '?'}">${ico}</button>`;
+          style="left:${x}%;top:${y}%;width:${w}%;height:${h}%;background:${known && visited ? MAP_TINT[id] : ''}"
+          aria-label="${known ? esc(REGION_NAMES[id][fa() ? 0 : 1]) : '?'}">${segs}${ico}</button>`;
       }).join('');
+      return `<svg style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${links}</svg>${cells}`;
     }).join('');
     const sel = mapSel, selKnown = disc.includes(sel);
     const selRooms = data[sel]?.rooms || [];
@@ -957,6 +1065,85 @@ function renderMap() {
 }
 let bagSel = { weapon: null, relic: null, item: null };
 let bagView = 'relics';
+// v8.1 inventory sort/filter (audit6), remembered per tab for the session.
+const bagTools = { relics: { sort: 'owned', filter: 'all' },
+  items: { sort: 'name', filter: 'all' },
+  weapons: { sort: 'owned', filter: 'all' } };
+const RARITY_RANK = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
+const rarityName = r => ({ common: T('معمولی', 'Common'),
+  uncommon: T('نامعمول', 'Uncommon'), rare: T('کمیاب', 'Rare'),
+  epic: T('حماسی', 'Epic'), legendary: T('افسانه‌ای', 'Legendary') }[r] || r);
+const relicFx = r => formatEffects({ [r.effect.key]: r.effect.value }, L()).join('، ');
+
+// v8.1 bag toolbar + compare blocks (audit6 UI 91-102).
+function bagToolbarHtml() {
+  if (bagView === 'sets') return '';
+  const tool = bagTools[bagView];
+  const sortOpts = {
+    relics: [['owned', T('داشته‌ها اول', 'Owned first')],
+      ['name', T('نام', 'Name')], ['rarity', T('کمیابی', 'Rarity')],
+      ['cost', T('هزینه اسلات', 'Slot cost')]],
+    items: [['name', T('نام', 'Name')], ['count', T('تعداد', 'Count')],
+      ['value', T('ارزش روح', 'Soul value')], ['rarity', T('کمیابی', 'Rarity')]],
+    weapons: [['owned', T('داشته‌ها اول', 'Owned first')],
+      ['name', T('نام', 'Name')], ['damage', T('آسیب کمبو', 'Combo damage')]],
+  }[bagView];
+  const filterOpts = bagView === 'items'
+    ? [['all', T('همه', 'All')], ['consumable', T('مصرفی', 'Consumable')],
+       ['key', T('کلید', 'Key')], ['material', T('ماده', 'Material')],
+       ['bossSoul', T('روح باس', 'Boss soul')]]
+    : [['all', T('همه', 'All')], ['owned', T('دارم', 'Owned')],
+       ['missing', T('ندارم', 'Not owned')]];
+  const opts = (list, cur) => list.map(([v, label]) =>
+    `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`).join('');
+  return `<div class="wd-bagTools">
+    <label>${T('مرتب‌سازی', 'Sort')}
+      <select data-bagtool="sort" aria-label="${T('مرتب‌سازی', 'Sort')}">${opts(sortOpts, tool.sort)}</select></label>
+    <label>${T('نمایش', 'Show')}
+      <select data-bagtool="filter" aria-label="${T('نمایش', 'Show')}">${opts(filterOpts, tool.filter)}</select></label>
+  </div>`;
+}
+function cmpRow(label, mine, theirs, suffix = '') {
+  const d = mine - theirs;
+  const cls = d > 0 ? 'up' : d < 0 ? 'down' : 'same';
+  const arrow = d > 0 ? '▲' : d < 0 ? '▼' : '=';
+  return `<div class="wd-cmpRow"><span>${label}</span>
+    <span>${mine}${suffix} <span class="${cls}">${arrow}${d ? ' ' + Math.abs(d) : ''}</span></span></div>`;
+}
+function weaponCompareHtml(pr, wSel) {
+  const eq = WEAPONS[pr.weapon];
+  if (!eq || eq.id === wSel.id)
+    return `<div class="wd-compare"><h5>${T('سلاح تجهیز شده', 'Equipped weapon')}</h5></div>`;
+  const sum = (w, k) => w.combo.reduce((t, c) => t + c[k], 0);
+  const rng = w => Math.max(...w.combo.map(c => c.range));
+  return `<div class="wd-compare">
+    <h5>${T('مقایسه با', 'Compared with')} ${esc(eq.name[L()])} ◆</h5>
+    ${cmpRow(T('آسیب کمبو', 'Combo damage'), sum(wSel, 'damage'), sum(eq, 'damage'))}
+    ${cmpRow(T('ضربه سنگین', 'Heavy hit'), wSel.heavy.damage, eq.heavy.damage)}
+    ${cmpRow(T('برد', 'Range'), rng(wSel), rng(eq))}
+    ${cmpRow(T('استقامت کمبو', 'Combo stamina'), sum(wSel, 'stamina'), sum(eq, 'stamina'))}
+  </div>`;
+}
+function relicCompareHtml(pr, rSel, cap, used) {
+  const worn = pr.relics.map(id => RELICS[id]).filter(Boolean);
+  const eq = pr.relics.includes(rSel.id);
+  const free = cap - used;
+  const fits = eq || rSel.slotCost <= free;
+  const head = `<h5>${T('مقایسه با پوشیده‌ها', 'Compared with worn relics')}</h5>
+    <div class="wd-cmpRow"><span>${T('اثر این یادگار', 'This relic')}</span>
+      <span>${esc(relicFx(rSel))} · ◆${rSel.slotCost} · ${rarityName(rSel.rarity)}</span></div>
+    <div class="wd-cmpRow"><span>${T('اسلات آزاد', 'Free slots')}</span>
+      <span class="${fits ? 'up' : 'down'}">${free}/${cap} — ${eq
+        ? T('پوشیده شده', 'already worn')
+        : fits ? T('جا می‌شود', 'fits')
+        : T(`کم است؛ ${rSel.slotCost - free} اسلات دیگر لازم است`,
+            `short by ${rSel.slotCost - free}`)}</span></div>`;
+  const rows = worn.filter(r => r.id !== rSel.id).map(r =>
+    `<div class="wd-cmpRow"><span>◆ ${esc(r.name[L()])}</span>
+      <span>${esc(relicFx(r))} · ◆${r.slotCost}</span></div>`).join('');
+  return `<div class="wd-compare">${head}${rows ||
+    `<div class="wd-cmpRow"><span>${T('هیچ یادگاری پوشیده نشده', 'Nothing worn yet')}</span></div>`}</div>`;
+}
 function renderBag() {
   ensureTabs('bagPanel', 'bag');
   const pr = G.progress; if (!pr) return;
@@ -975,7 +1162,18 @@ function renderBag() {
   const wOwned = wSel.id === 'none' || pr.weaponsOwned.includes(wSel.id);
   const wState = weaponStateOf(pr, wSel.id);
   const { socks } = socketRowHtml(pr, wSel.id);
-  const weaponSlots = Object.values(WEAPONS).map(w => {
+  const wTool = bagTools.weapons;
+  const weaponList = Object.values(WEAPONS)
+    .filter(w => wTool.filter === 'all' ||
+      (wTool.filter === 'owned') === (w.id === 'none' || pr.weaponsOwned.includes(w.id)))
+    .sort((a, b) => wTool.sort === 'name'
+      ? a.name[L()].localeCompare(b.name[L()])
+      : wTool.sort === 'damage'
+        ? b.combo.reduce((t, c) => t + c.damage, 0) -
+          a.combo.reduce((t, c) => t + c.damage, 0)
+        : (pr.weaponsOwned.includes(b.id) ? 1 : 0) -
+          (pr.weaponsOwned.includes(a.id) ? 1 : 0));
+  const weaponSlots = weaponList.map(w => {
     const owned = w.id === 'none' || pr.weaponsOwned.includes(w.id);
     return `<button type="button" data-selweapon="${w.id}"
       class="wd-slot ${bagSel.weapon === w.id ? 'sel' : ''} ${owned ? '' : 'dim'}"
@@ -989,6 +1187,7 @@ function renderBag() {
       ${pr.weapon === wSel.id ? chip(fa() ? 'تجهیز شده' : 'Equipped', 'good') : ''}</h4>
     <p>${esc(wSel.desc[L()])}</p>
     <div style="margin-top:6px">${socks}</div>
+    ${weaponCompareHtml(pr, wSel)}
     <div class="wd-actions">${wOwned
       ? `<button type="button" class="wd-act gold" data-weapon="${wSel.id}" ${pr.weapon === wSel.id ? 'disabled' : ''}>${fa() ? 'تجهیز' : 'Equip'}</button>`
       : `<button type="button" class="wd-act gold" data-buyweapon="${wSel.id}">${fa() ? 'خرید' : 'Buy'} · ✦ 900</button>`}
@@ -1002,7 +1201,18 @@ function renderBag() {
       ? `<button type="button" data-selrelic="${rid}" class="wd-slot ${bagSel.relic === rid ? 'sel' : ''}" aria-label="${esc(RELICS[rid].name[L()])}">${iconForRelic(rid)}<span class="wd-eq">◆</span></button>`
       : `<div class="wd-slot empty" aria-hidden="true"></div>`);
   }
-  const relicGrid = relicList.map(r => {
+  const rTool = bagTools.relics;
+  const displayRelics = [...relicList]
+    .filter(r => rTool.filter === 'all' ||
+      (rTool.filter === 'owned') === pr.relicsOwned.includes(r.id))
+    .sort((a, b) => rTool.sort === 'name'
+      ? a.name[L()].localeCompare(b.name[L()])
+      : rTool.sort === 'rarity'
+        ? (RARITY_RANK[b.rarity] || 0) - (RARITY_RANK[a.rarity] || 0)
+        : rTool.sort === 'cost' ? a.slotCost - b.slotCost
+        : (pr.relicsOwned.includes(b.id) ? 1 : 0) -
+          (pr.relicsOwned.includes(a.id) ? 1 : 0));
+  const relicGrid = (displayRelics.length ? displayRelics : []).map(r => {
     const owned = pr.relicsOwned.includes(r.id), eq = pr.relics.includes(r.id);
     return `<button type="button" data-selrelic="${r.id}"
       class="wd-slot ${bagSel.relic === r.id ? 'sel' : ''} ${owned ? '' : 'dim'}"
@@ -1017,19 +1227,31 @@ function renderBag() {
       ${rEq ? chip(fa() ? 'پوشیده شده' : 'Worn', 'good') : ''}
       ${!rOwned ? chip(fa() ? 'پیدا نشده' : 'Not found yet', 'dim') : ''}</h4>
     <p>${esc(rSel.desc[L()])}</p>
+    ${relicCompareHtml(pr, rSel, cap, used)}
     <div class="wd-actions">${rOwned
       ? `<button type="button" class="wd-act gold" data-relic="${rSel.id}">${rEq ? (fa() ? 'بردار' : 'Unequip') : (fa() ? 'تجهیز' : 'Equip')}</button>` : ''}
     </div></div>`;
   // ---- items (quest items): icon grid + lore
   const sellMul = factionEffects(pr).sellPriceMul;
-  const padCount = Math.max(16, Math.ceil(itemEntries.length / 8) * 8);
-  const itemGrid = itemEntries.map(([id, n]) =>
+  const iTool = bagTools.items;
+  const displayItems = itemEntries
+    .filter(([id]) => iTool.filter === 'all' || ITEMS[id]?.kind === iTool.filter)
+    .sort((a, b) => iTool.sort === 'count' ? b[1] - a[1]
+      : iTool.sort === 'value'
+        ? (ITEMS[b[0]]?.soulValue || 0) - (ITEMS[a[0]]?.soulValue || 0)
+        : iTool.sort === 'rarity'
+          ? (RARITY_RANK[ITEMS[b[0]]?.rarity] || 0) -
+            (RARITY_RANK[ITEMS[a[0]]?.rarity] || 0)
+          : (ITEMS[a[0]]?.name[L()] || a[0])
+              .localeCompare(ITEMS[b[0]]?.name[L()] || b[0]));
+  const padCount = Math.max(16, Math.ceil(displayItems.length / 8) * 8);
+  const itemGrid = displayItems.map(([id, n]) =>
     `<button type="button" data-selitem="${id}"
       class="wd-slot ${bagSel.item === id ? 'sel' : ''}"
       aria-label="${esc(ITEMS[id]?.name[L()] || id)}">${iconForItem(id)}
       <span class="wd-count">×${n}</span></button>`).join('') +
     '<div class="wd-slot empty" aria-hidden="true"></div>'
-      .repeat(Math.max(0, padCount - itemEntries.length));
+      .repeat(Math.max(0, padCount - displayItems.length));
   let itemDetail = '';
   if (bagSel.item && ITEMS[bagSel.item]) {
     const id = bagSel.item, it = ITEMS[id], n = pr.items[id];
@@ -1039,7 +1261,10 @@ function renderBag() {
         `<button type="button" class="wd-act" data-soulchoice="${id}:${c.id}">${esc(c.name[L()])}</button>`).join('')
       : '';
     itemDetail = `<div class="wd-lore"><h4>${esc(it.name[L()])}
-        ${chip('×' + n)}${it.kind === 'bossSoul' ? chip('♛ ' + (fa() ? 'روح باس' : 'Boss soul')) : ''}</h4>
+        ${chip('×' + n)}${chip(rarityName(it.rarity))}
+        ${chip({ consumable: T('مصرفی', 'Consumable'), key: T('کلید', 'Key'),
+          material: T('ماده', 'Material'), bossSoul: '♛ ' + T('روح باس', 'Boss soul') }[it.kind] || it.kind)}
+        ${it.soulValue ? chip('✦ ' + it.soulValue) : ''}</h4>
       <p>${esc(it.desc[L()])}</p>
       <div class="wd-actions">
         ${it.effect ? `<button type="button" class="wd-act gold" data-use="${id}">${fa() ? 'مصرف' : 'Use'}</button>` : ''}
@@ -1075,7 +1300,10 @@ function renderBag() {
      <span>${fa() ? 'جان' : 'HP'} ${P.maxhp}</span>
      <span>${fa() ? 'استقامت' : 'ST'} ${P.maxSt}</span>
      <span>${fa() ? 'اسلات یادگار' : 'Relic slots'} ${used}/${cap}</span></div>
-     <nav class="wd-subtabs">${subTabs}</nav>${section}`;
+     <nav class="wd-subtabs">${subTabs}</nav>${bagToolbarHtml()}${section}`;
+  body.querySelectorAll('[data-bagtool]').forEach(sel =>
+    sel.onchange = () => {
+      bagTools[bagView][sel.dataset.bagtool] = sel.value; renderBag(); });
   body.querySelectorAll('[data-bagview]').forEach(b => b.onclick = () => {
     bagView = b.dataset.bagview; renderBag();
     const bb = $('bagBody'); if (bb) bb.scrollTop = 0; });
@@ -1189,13 +1417,42 @@ function renderSkills() {
   const avail = !owned && canUnlock(n.id, pr.skills, P.souls);
   const reqNames = (n.requires || []).map(id =>
     SKILL_BY_ID[id]?.name[L()] || id).join(' · ');
+  // v8.1 prerequisites spelled out (audit6): each requirement with its
+  // state, souls have/need/shortfall, and the whole remaining chain cost.
+  const chainCost = (id, seen = new Set()) => {
+    if (seen.has(id) || pr.skills.includes(id)) return 0;
+    seen.add(id);
+    const node = SKILL_BY_ID[id]; if (!node) return 0;
+    return node.cost + (node.requires || [])
+      .reduce((t, r) => t + chainCost(r, seen), 0);
+  };
+  const reqRows = (n.requires || []).map(id => {
+    const r = SKILL_BY_ID[id], has = pr.skills.includes(id);
+    return `<div class="wd-reqRow"><span>${has ? '✓' : '🔒'} ${esc(r?.name[L()] || id)}</span>
+      <span class="${has ? 'ok' : 'no'}">${has
+        ? T('آموخته شده', 'learned')
+        : `${T('رده', 'Tier')} ${r?.tier} · ✦ ${r?.cost}`}</span></div>`;
+  }).join('');
+  const soulsShort = Math.max(0, n.cost - P.souls);
+  const reqList = owned ? '' : `<div class="wd-reqList">
+    <h5>${T('پیش‌نیازها', 'Prerequisites')}</h5>
+    ${reqRows || `<div class="wd-reqRow"><span>${T('بدون پیش‌نیاز — از همین‌جا شروع می‌شود', 'None — this is where the path begins')}</span></div>`}
+    <div class="wd-reqRow"><span>${T('روح تو / هزینه', 'Your souls / cost')}</span>
+      <span class="${soulsShort ? 'no' : 'ok'}">✦ ${P.souls} / ${n.cost}${soulsShort
+        ? ` — ${T(`${soulsShort} روح کم داری`, `${soulsShort} short`)}` : ''}</span></div>
+    ${chainCost(n.id) > n.cost
+      ? `<div class="wd-reqRow"><span>${T('کل مسیر تا اینجا', 'Whole path to here')}</span>
+         <span>✦ ${chainCost(n.id)}</span></div>` : ''}
+  </div>`;
   const detail = `<div class="wd-abilityDetail">
     <h4>${esc(n.name[L()])}</h4>
     <div style="margin-top:8px">${chip(treeNames[n.tree])}
       ${chip((fa() ? 'رده ' : 'Tier ') + n.tier)}
+      ${chip(formatEffects({ [n.effect.key]: n.effect.value }, L()).join('، '))}
       ${owned ? chip('✓ ' + (fa() ? 'آموخته شده' : 'Learned'), 'good')
         : chip('✦ ' + n.cost + ' ' + (fa() ? 'روح' : 'souls'))}</div>
     <p>${esc(n.desc[L()])}</p>
+    ${reqList}
     <div class="wd-inputPrompt">${owned
       ? (fa() ? 'این توان در خون توست.' : 'This power is in your blood.')
       : avail
@@ -1537,8 +1794,21 @@ function renderSlots() {
     clearSave(+b.dataset.delslot); renderSlots(); show('slotsPanel'); });
 }
 export function bind() {
+  mergeExtraSettings();
   $('sMusic').value = G.S.music; $('sSfx').value = G.S.sfx;
   $('sMusicVal').textContent = G.S.music; $('sSfxVal').textContent = G.S.sfx;
+  for (const [id, key] of [['sMaster', 'master'], ['sAmb', 'ambience'],
+      ['sVoice', 'dialogue'], ['sUi', 'ui']]) {
+    const el = $(id); if (!el) continue;
+    el.value = G.S[key]; $(id + 'Val').textContent = G.S[key]; }
+  const muteEl = $('sMute');
+  if (muteEl) { muteEl.classList.toggle('on', !!G.S.muted);
+    muteEl.setAttribute('aria-checked', String(!!G.S.muted)); }
+  if ($('sHudScale')) { $('sHudScale').value = G.S.hudScale;
+    $('sHudScaleVal').textContent = G.S.hudScale; }
+  if ($('sHudMode')) $('sHudMode').value = G.S.hudMode;
+  if ($('sTouchPreset')) $('sTouchPreset').value = G.S.touchPreset;
+  applyHudPrefs();
   for (const [id, key] of [['sShake', 'shake'], ['sReduced', 'reduced'], ['sContrast', 'contrast']]) {
     const el = $(id); if (!el) continue;
     el.classList.toggle('on', !!G.S[key]); el.setAttribute('aria-checked', !!G.S[key]); }
@@ -1639,6 +1909,55 @@ export function initMenu() {
     $('sBtnOpVal').textContent = G.S.btnOp; applyTouchVars(); saveSettings(); };
   const sdEl=$('sDead'); if(sdEl) sdEl.oninput=e=>{G.S.deadzone=+e.target.value;$('sDeadVal').textContent=G.S.deadzone;saveSettings();};
   $('sLang').onchange = e => { G.lang = e.target.value; saveLang(); applyLang(); syncLangBits(); };
+  // v8.1 per-bus audio sliders + mute, wired to the real audio API
+  // (setBusVolume/getBusVolumes/setMuted in audio.js). Values persist in
+  // G.S via saveSettings and are merged back by mergeExtraSettings().
+  for (const [id, key] of [['sMaster', 'master'], ['sAmb', 'ambience'],
+      ['sVoice', 'dialogue'], ['sUi', 'ui']]) {
+    const el = $(id); if (!el) continue;
+    el.oninput = e => { G.S[key] = +e.target.value;
+      $(id + 'Val').textContent = G.S[key];
+      setBusVolume(key, G.S[key] / 100); saveSettings(); }; }
+  if ($('sMute')) $('sMute').onclick = () => {
+    G.S.muted = !G.S.muted; setMuted(G.S.muted); bind(); saveSettings();
+    if (!G.S.muted) { audio(); sfx.ui(); } };
+  // Audio test panel: one tap per bus, through that bus, with the live
+  // engine state underneath (context, decoded buffers, mute). First tap
+  // also starts the engine (autoplay rules) — buffers may need a second.
+  document.querySelectorAll('[data-audiotest]').forEach(b => {
+    b.onclick = () => {
+      audio(); // init + apply G.S volumes incl. extra buses
+      const bus = b.dataset.audiotest;
+      let played = null;
+      if (bus === 'dialogue') played = playDialogue('pilgrim');
+      else if (bus === 'ui') { sfx.ui(); played = true; }
+      else if (bus === 'sfx') played = playSfx('sfx/clang-1', { bus: 'sfx' });
+      else if (bus === 'ambience')
+        played = playSfx('sfx/shrine', { bus: 'ambience', jitter: false });
+      else if (bus === 'music')
+        played = playSfx('sfx/soul', { bus: 'music', jitter: false });
+      const st = audioState(), vol = getBusVolumes();
+      const stat = $('audioTestStat');
+      if (stat) stat.textContent =
+        `${T('بخش', 'Bus')}: ${bus} ${Math.round((vol[bus] ?? 0) * 100)}% · ` +
+        `${T('موتور', 'Engine')}: ${st.contextState || T('شروع نشده', 'not started')} · ` +
+        `${T('صداهای آماده', 'Sounds ready')}: ${st.buffers}` +
+        (st.loading ? ` · ${T('در حال بارگذاری', 'loading')} ${st.loading}` : '') +
+        (isMuted() ? ` · ${T('بی‌صداست', 'muted')}` : '') +
+        (!played && !isMuted()
+          ? ` · ${T('هنوز در حال آماده‌سازی است، دوباره بزنید', 'still preparing — tap again')}` : '');
+    }; });
+  if ($('sHudScale')) $('sHudScale').oninput = e => {
+    G.S.hudScale = +e.target.value;
+    $('sHudScaleVal').textContent = G.S.hudScale;
+    applyHudPrefs(); saveSettings(); };
+  if ($('sHudMode')) $('sHudMode').onchange = e => {
+    G.S.hudMode = e.target.value; applyHudPrefs(); saveSettings(); };
+  if ($('sTouchPreset')) $('sTouchPreset').onchange = e => {
+    G.S.touchPreset = e.target.value; applyTouchVars(); saveSettings();
+    toast(T('چیدمان لمسی: ', 'Touch layout: ') +
+      e.target.selectedOptions[0].textContent); };
+  renderControlsGuide();
   document.querySelectorAll('.mi,.goldBtn').forEach(b =>
     b.addEventListener('click', () => { audio(); sfx.ui(); }));
 }

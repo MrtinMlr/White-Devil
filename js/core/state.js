@@ -11,7 +11,9 @@ export const QUALITY = [ // audit2 #16: real quality profiles
 function loadSettings() {
   const d = { music: 65, sfx: 85, shake: true, parts: 2, touch: 'auto', qual: 1,
     btnSize: 100, btnOp: 92, reduced: false, contrast: false, textScale: 100,
-    difficulty: 1, remap: {}, deadzone: 22 }; // deadzone: gamepad % (audit4 a11y)
+    difficulty: 1, remap: {}, deadzone: 22, // deadzone: gamepad % (audit4 a11y)
+    master: 92, ambience: 70, dialogue: 90, ui: 80, muted: false,
+    hudScale: 100, hudMode: 'full', touchPreset: 'classic' }; // v8.1 audit6
   const s = store.getJSON('wd-set', {});
   if (s && typeof s === 'object') for (const k in d)
     if (typeof s[k] === typeof d[k]) d[k] = s[k];

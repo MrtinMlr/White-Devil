@@ -1,57 +1,102 @@
 import { G, P } from './core/state.js';
 
-/* ---------------- audio: real asset library (v8 slice A) ----------------
+/* ---------------- audio: real asset library (v8.1 slice A) ----------------
    All sound is pre-rendered .ogg files under assets/audio/ (see
    tools/render-audio.py + assets/audio/manifest.json). No runtime
    oscillator synthesis. Architecture:
-   - Buses: master -> glue comp -> limiter -> destination; music / sfx /
-     ambience / dialogue / ui each feed master with independent volume.
-   - Adaptive music: per region, explore + combat + boss stems share
-     tempo/key/length, start sample-synced, crossfade by intensity
-     (0 explore / 1 combat / 2 boss). Morality angel/devil stems
-     crossfade by moralityMix. Region change crossfades 2.5s.
-   - Ambience: 3 independent layers per region (wind / creatures / tone).
-   - Lazy loading: core SFX bank on init; region music+ambience fetched
-     and decoded on region enter, previous region kept playing until the
-     new one is ready, decoded buffers evicted after crossfade (a decoded
-     65s stereo stem is ~23MB, so only the live region stays resident).
+   - Buses: master -> glue comp -> limiter (threshold -8dB) -> -2.9dB
+     output trim -> destination; music / sfx / ambience / dialogue / ui
+     each feed master. High-priority SFX (parry, boss, death) route to a
+     priority bus while the regular sfx bus ducks, so they are never
+     buried under swing/hit spam.
+   - Phone-speaker gain staging (v8.1, Martin: "WAY too loud"): measured
+     assets are hot (parry was -2.4 LUFS / +2.1 dBTP, boss sting
+     -2.7 LUFS / +5.6 dBTP, explore music -17 LUFS). Assets are now
+     re-rendered with peak ceilings <= -6dB and per-category RMS targets,
+     AND the runtime staging below puts the default mix at roughly
+     explore music -27 LUFS, boss-stem mix ~-24 LUFS, parry peak ~-18dBFS.
+     Even with every slider at 100% the parry peak stays below -15dBFS.
+   - Adaptive music: per region explore stem + wind ambience load first;
+     combat/boss stems and the other ambience layers load lazily (combat
+     only when intensity rises) and start at the explore stem's loop
+     offset, so they stay sample-synced without holding ~99MB of decoded
+     PCM resident. Morality angel/devil stems load only the side the
+     current morality actually uses. Decoded PCM is budgeted (72MB soft
+     cap, LRU eviction of non-playing buffers); the previous region's
+     buffers are freed after the crossfade.
+   - Loading: max 4 concurrent fetch+decode jobs, priority-ordered queue,
+     progressive preload tiers (essentials -> rest of core -> dialogue/
+     enemy/boss), retry with exponential backoff (never permanently
+     dead), AbortController per job.
+   - SFX queue: a sound requested before it is decoded is queued by
+     priority with a short expiry (parry 1200ms, steps 300ms) and played
+     when decoding lands, instead of being silently dropped.
+   - Mute stops work: loops and voices stop, in-flight downloads abort,
+     queues/timers clear; unmute restarts region + morality cleanly from
+     retained buffers.
+   - Spatial: pan/distance plus occlusion computed from level geometry
+     (solid plats + walls in G.regionData) when the caller does not pass
+     an explicit occlusion value.
    - Failure-proof: no AudioContext / fetch / decode failure can break
-     the game; every path is guarded and falls back to silence.
-   - Pause/background: hidden tab suspends; resume only if it was
-     running, the user has not paused, and it is not muted. Pause menu
-     (G.state==='pause') ducks music+ambience instead of killing UI.
-   - Mute stops work: no fetching/decoding/scheduling while muted.
-   - Voice budget counts every BufferSource; oldest is stolen, every
-     node is disconnected onended.                          */
+     the game; every path is guarded and falls back to silence.       */
 const REGIONS = ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss'];
 const ROOT_TO_REGION = { 146.83: 'frostfall', 174.61: 'cathedral', 164.81: 'crimson',
   130.81: 'ashen', 116.54: 'abyss' }; // setRegionMusic only passes {root,mode,tempo}
 const REGION_SURFACE = { frostfall: 'snow', cathedral: 'stone', crimson: 'leaves',
   ashen: 'ash', abyss: 'stone' };
 const AMB_LAYERS = ['wind', 'creatures', 'tone'];
-const AMB_GAIN = { wind: 0.55, creatures: 0.42, tone: 0.45 };
+const AMB_GAIN = { wind: 0.8, creatures: 0.6, tone: 0.65 };
+const STEM_GAIN = { explore: 0.85, combat: 0.5, boss: 0.55 };
 const NPC_VOICE = { 'wounded-knight': 'knight', pilgrim: 'pilgrim',
   'nameless-pilgrim': 'pilgrim', 'thorn-witch': 'witch', herbalist: 'witch',
   smith: 'smith', deserter: 'knight', confessor: 'confessor',
   'bell-ringer': 'confessor', 'mirror-self': 'mirror' };
+// Game enemy type -> audio asset stem. The game calls the caster 'cult'
+// (level.js mkEnemy even normalises spec 'cultist' -> 'cult'); the asset
+// bank is named 'cultist'. This map is the single translation point.
+const ENEMY_AUDIO = { cult: 'cultist', cultist: 'cultist', husk: 'husk',
+  acolyte: 'acolyte', wraith: 'wraith', shade: 'shade', brute: 'brute',
+  thorn: 'thorn', ember: 'ember', shieldbearer: 'shieldbearer' };
+export const normalizeEnemyAudioType = type => ENEMY_AUDIO[type] || null;
+const BOSS_IDS = new Set(['frost-guardian', 'pale-bishop', 'ashen-warden',
+  'abyss-sovereign']);
 const ASSET_BASE = (() => { try { return new URL('../assets/audio/', import.meta.url).href; }
   catch (e) { return 'assets/audio/'; } })();
 
+// Gain staging constants, exported for tests / debug panel. Effective
+// gain for a bus = volumes[bus] * BUS_SCALE[bus] * volumes.master *
+// BUS_SCALE.master (times stem/voice gain). See header for targets.
+export const AUDIO_GAIN_STAGING = Object.freeze({
+  busScale: Object.freeze({ master: 0.75, music: 0.9, sfx: 0.5,
+    ambience: 0.75, dialogue: 0.6, ui: 0.5 }),
+  defaultVolumes: Object.freeze({ master: 0.85, music: 0.6, sfx: 0.75,
+    ambience: 0.7, dialogue: 0.8, ui: 0.65 }),
+  limiterThresholdDb: -8, outputTrim: 0.72, stemGain: { ...STEM_GAIN },
+  loadConcurrency: 4, pcmBudgetMB: 72, voiceCap: 32,
+});
+
 export const AudioSys = (() => {
-  let AC = null, master, buses = {}, started = false, failed = false;
+  let AC = null, master, buses = {}, sfxDuck = null, started = false, failed = false;
   let intensity = 0, moralityOverride = null, spatialCtx = null;
   let muted = false, userPaused = false, wasRunningBeforeHidden = false;
-  let tickTimer = null, moralityNodes = null;
-  const volumes = { master: 0.92, music: 0.65, sfx: 0.85, ambience: 0.7, dialogue: 0.9, ui: 0.8 };
-  // staged against rendered loudness: music stems ~-17 LUFS, sfx peaks ~-2dB
-  const BUS_SCALE = { master: 1, music: 1.0, sfx: 0.8, ambience: 0.9, dialogue: 0.9, ui: 0.75 };
-  const buffers = new Map(), loading = new Map(), dead = new Set(), voices = new Set();
-  const VOICE_CAP = 48;
-  let region = null, regionNodes = null, regionToken = 0;
+  let tickTimer = null, generation = 0; // bumped on mute: invalidates async work
+  const volumes = { ...AUDIO_GAIN_STAGING.defaultVolumes };
+  const BUS_SCALE = AUDIO_GAIN_STAGING.busScale;
+  const buffers = new Map(), bufferBytes = new Map(), lastUsed = new Map();
+  const inflight = new Map(), loadQueue = [], retryState = new Map();
+  const retryTimers = new Map(), preloadTimers = [];
+  const voices = new Set(), sfxQueue = [];
+  let loadActive = 0, pcmBytes = 0, useClock = 0, lastDuckAt = -1;
+  const VOICE_CAP = AUDIO_GAIN_STAGING.voiceCap;
+  const LOAD_CONCURRENCY = AUDIO_GAIN_STAGING.loadConcurrency;
+  const PCM_BUDGET = AUDIO_GAIN_STAGING.pcmBudgetMB * 1048576;
+  let region = null, regionNodes = null, regionToken = 0, regionRetryAt = 0;
+  let moralityNodes = {}, moralityLoading = new Set();
   let duckUntil = 0, ducked = false, pauseDucked = false;
   let lastCombat = -1, lastBoss = -1, lastMixKey = '';
   const clampN = (v, a, b) => v < a ? a : v > b ? b : v;
   const pick = arr => arr[Math.random() * arr.length | 0];
+  const nowMs = () => Date.now();
 
   function moralityMix(mor) {
     const m = clampN(Number.isFinite(+mor) ? +mor : 0, -100, 100);
@@ -59,8 +104,8 @@ export const AudioSys = (() => {
     const human = clampN(1 - Math.max(angel, devil) * 0.78, 0.18, 1);
     return { angel, devil, human, morality: m };
   }
-  // Spatial: pan by horizontal offset, volume by distance, optional
-  // occlusion 0..1 (walls) mapped to a lowpass in playSpatial.
+
+  /* ---------------- spatial + occlusion from geometry ---------------- */
   function spatialize(x, y, range = 760, occlusion = 0) {
     const dx = (+x || 0) - P.x, dy = ((+y || 0) - (P.y + 21)) * 0.6;
     const dist = Math.hypot(dx, dy);
@@ -69,49 +114,189 @@ export const AudioSys = (() => {
     return { pan: clampN(dx / 430, -0.85, 0.85), vol, dist, occlusion: occ,
              cutoff: 18000 * Math.pow(0.045, occ) * (1 - 0.35 * clampN(dist / range, 0, 1)) };
   }
-
-  /* ---------------- loading ---------------- */
-  function loadAsset(name) {
-    if (buffers.has(name)) return Promise.resolve(buffers.get(name));
-    if (dead.has(name) || !AC || muted) return Promise.resolve(null);
-    if (loading.has(name)) return loading.get(name);
-    const p = (async () => {
-      try {
-        const res = await fetch(ASSET_BASE + name + '.ogg');
-        if (!res.ok) throw new Error('http ' + res.status);
-        const raw = await res.arrayBuffer();
-        if (muted) return null;               // mute stops decoding work
-        const buf = await AC.decodeAudioData(raw);
-        buffers.set(name, buf);
-        return buf;
-      } catch (e) { dead.add(name); return null; }
-      finally { loading.delete(name); }
-    })();
-    loading.set(name, p);
-    return p;
+  // Segment vs AABB (slab method). Rects come from G.regionData: plats are
+  // {x,y,w,h,oneway?,solid?} or [x,y,w,h,solid]; walls are {x,y,w,h}.
+  function segHitsRect(x0, y0, x1, y1, rx, ry, rw, rh) {
+    let t0 = 0, t1 = 1;
+    for (const [p, d, lo, hi] of [[x0, x1 - x0, rx, rx + rw], [y0, y1 - y0, ry, ry + rh]]) {
+      if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) return false; }
+      else {
+        let ta = (lo - p) / d, tb = (hi - p) / d;
+        if (ta > tb) [ta, tb] = [tb, ta];
+        t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+        if (t0 > t1) return false;
+      }
+    }
+    return t1 > 0.02 && t0 < 0.98; // ignore contact at the endpoints
   }
-  const CORE_SFX = [];
-  for (const w of ['greatsword', 'longsword', 'daggers', 'unarmed'])
-    CORE_SFX.push(`sfx/swing-${w}-1`, `sfx/swing-${w}-2`, `sfx/swing-${w}-heavy`,
-                  `sfx/hit-${w}-1`, `sfx/hit-${w}-2`);
-  CORE_SFX.push('sfx/block-1', 'sfx/block-2', 'sfx/parry-1', 'sfx/parry-2',
-    'sfx/clang-1', 'sfx/clang-2', 'sfx/jump', 'sfx/land-1', 'sfx/land-2',
-    'sfx/roll-1', 'sfx/roll-2', 'sfx/dash', 'sfx/heal', 'sfx/hurt-1', 'sfx/hurt-2',
-    'sfx/die', 'sfx/spare', 'sfx/kill', 'sfx/telegraph', 'sfx/shoot', 'sfx/shrine',
-    'sfx/soul', 'sfx/pickup', 'sfx/gate', 'sfx/unlock', 'sfx/boss-phase',
-    'sfx/ui-move', 'sfx/ui-confirm', 'sfx/ui-back', 'sfx/ui-denied');
-  for (const s of ['snow', 'stone', 'wood', 'leaves', 'ash'])
-    for (let i = 1; i <= 3; i++) CORE_SFX.push(`sfx/step-${s}-${i}`);
-  for (const e of ['husk', 'cultist', 'acolyte', 'wraith', 'shade', 'brute',
-                   'thorn', 'ember', 'shieldbearer'])
-    CORE_SFX.push(`sfx/enemy-${e}-telegraph`, `sfx/enemy-${e}-attack`);
-  for (const b of ['frost-guardian', 'pale-bishop', 'ashen-warden', 'abyss-sovereign'])
-    CORE_SFX.push(`sfx/boss-${b}`);
+  function occlusionFromGeometry(x, y) {
+    const data = G.regionData;
+    if (!data) return 0;
+    const x0 = P.x, y0 = P.y + 21, x1 = +x || 0, y1 = (+y || 0) + 20;
+    if (Math.hypot(x1 - x0, y1 - y0) < 60) return 0; // same pocket of air
+    let hits = 0;
+    for (const p of data.plats || []) {
+      const r = Array.isArray(p)
+        ? { x: p[0], y: p[1], w: p[2], h: p[3], solid: p[4] }
+        : { x: p.x, y: p.y, w: p.w, h: p.h ?? 12,
+            solid: p.oneway ? 0 : (p.solid ?? (p.y >= 318 ? 1 : 0)) };
+      if (!r.solid || !(r.h > 24)) continue; // thin ledges don't muffle
+      if (segHitsRect(x0, y0, x1, y1, r.x, r.y, r.w, r.h)) hits++;
+    }
+    for (const w of data.walls || [])
+      if (segHitsRect(x0, y0, x1, y1, w.x, w.y, w.w, w.h)) hits++;
+    return hits ? clampN(0.55 + 0.22 * (hits - 1), 0, 0.92) : 0;
+  }
+
+  /* ---------------- PCM budget ---------------- */
+  const bufBytes = buf => (buf.length || 0) * (buf.numberOfChannels || 1) * 4;
+  function protectedBuffers() {
+    const keep = new Set();
+    if (regionNodes) {
+      keep.add(`music/${regionNodes.region}`);
+      for (const k of Object.keys(regionNodes.stems))
+        if (k !== 'explore') keep.add(`music/${regionNodes.region}-${k}`);
+      for (const l of Object.keys(regionNodes.amb))
+        keep.add(`ambience/${regionNodes.region}-${l}`);
+    }
+    for (const k of Object.keys(moralityNodes)) keep.add(`music/morality-${k}`);
+    return keep;
+  }
+  function evictBuffer(name) {
+    if (!buffers.has(name)) return;
+    pcmBytes -= bufferBytes.get(name) || 0;
+    buffers.delete(name); bufferBytes.delete(name); lastUsed.delete(name);
+  }
+  function enforcePcmBudget() {
+    if (pcmBytes <= PCM_BUDGET) return;
+    const keep = protectedBuffers();
+    const lru = [...buffers.keys()].filter(n => !keep.has(n))
+      .sort((a, b) => (lastUsed.get(a) || 0) - (lastUsed.get(b) || 0));
+    for (const name of lru) {
+      if (pcmBytes <= PCM_BUDGET) break;
+      evictBuffer(name);
+    }
+  }
+  function cacheBuffer(name, buf) {
+    if (buffers.has(name)) evictBuffer(name);
+    buffers.set(name, buf);
+    bufferBytes.set(name, bufBytes(buf));
+    pcmBytes += bufferBytes.get(name);
+    lastUsed.set(name, ++useClock);
+    enforcePcmBudget();
+  }
+
+  /* ---------------- loading: concurrency, priority, retry, abort ------ */
+  function loadAsset(name, priority = 30) {
+    if (buffers.has(name)) { lastUsed.set(name, ++useClock);
+      return Promise.resolve(buffers.get(name)); }
+    if (!AC || muted || failed) return Promise.resolve(null);
+    const existing = inflight.get(name);
+    if (existing) { existing.priority = Math.max(existing.priority, priority);
+      return existing.promise; }
+    const retry = retryState.get(name);
+    if (retry && retry.nextAt > nowMs()) { scheduleRetry(name, priority);
+      return Promise.resolve(null); }
+    let resolveJob;
+    const promise = new Promise(res => { resolveJob = res; });
+    const job = { name, priority, promise, resolve: resolveJob, controller: null };
+    inflight.set(name, job);
+    loadQueue.push(job);
+    loadQueue.sort((a, b) => b.priority - a.priority);
+    pumpLoads();
+    return promise;
+  }
+  function pumpLoads() {
+    while (!muted && loadActive < LOAD_CONCURRENCY && loadQueue.length) {
+      const job = loadQueue.shift();
+      loadActive++;
+      runLoad(job).finally(() => { loadActive--; pumpLoads(); });
+    }
+  }
+  async function runLoad(job) {
+    const { name } = job;
+    const gen = generation;
+    try {
+      job.controller = typeof AbortController !== 'undefined'
+        ? new AbortController() : null;
+      const res = await fetch(ASSET_BASE + name + '.ogg',
+        job.controller ? { signal: job.controller.signal } : undefined);
+      if (!res.ok) throw new Error('http ' + res.status);
+      const raw = await res.arrayBuffer();
+      if (muted || gen !== generation) { job.resolve(null); return; }
+      const buf = await AC.decodeAudioData(raw);
+      if (muted || gen !== generation) { job.resolve(null); return; }
+      retryState.delete(name);
+      cacheBuffer(name, buf);
+      job.resolve(buf);
+      flushSfxQueue(name);
+    } catch (e) {
+      const aborted = muted || gen !== generation ||
+        (e && (e.name === 'AbortError' || e.code === 20));
+      if (!aborted) {
+        // Exponential backoff, capped; never permanently dead. First retry
+        // is quick (350ms) for a transient blip, then 0.7/1.4/2.8/5.6s,
+        // then a 30s cooldown cycle forever.
+        const prev = retryState.get(name);
+        const count = (prev ? prev.count : 0) + 1;
+        const delay = count > 6 ? 30000
+          : Math.min(8000, 350 * 2 ** (count - 1)) + Math.random() * 150;
+        retryState.set(name, { count: count > 6 ? 0 : count,
+          nextAt: nowMs() + delay });
+        scheduleRetry(name, job.priority);
+      }
+      job.resolve(null);
+    } finally {
+      if (inflight.get(name) === job) inflight.delete(name);
+    }
+  }
+  function scheduleRetry(name, priority = 30) {
+    if (muted || retryTimers.has(name)) return;
+    const retry = retryState.get(name);
+    const wait = Math.max(50, (retry ? retry.nextAt : nowMs()) - nowMs());
+    retryTimers.set(name, setTimeout(() => {
+      retryTimers.delete(name);
+      if (!muted) loadAsset(name, priority);
+    }, wait));
+  }
+
+  /* ---------------- progressive preload tiers ---------------- */
+  const TIER1 = [], TIER2 = [], TIER3 = [];
+  for (const w of ['greatsword', 'longsword', 'daggers', 'unarmed']) {
+    TIER1.push(`sfx/swing-${w}-1`, `sfx/hit-${w}-1`, `sfx/swing-${w}-heavy`);
+    TIER2.push(`sfx/swing-${w}-2`, `sfx/hit-${w}-2`);
+  }
+  TIER1.push('sfx/block-1', 'sfx/parry-1', 'sfx/clang-1', 'sfx/jump',
+    'sfx/land-1', 'sfx/roll-1', 'sfx/hurt-1', 'sfx/ui-confirm', 'sfx/ui-move');
+  TIER2.push('sfx/block-2', 'sfx/parry-2', 'sfx/clang-2', 'sfx/land-2',
+    'sfx/roll-2', 'sfx/dash', 'sfx/heal', 'sfx/hurt-2', 'sfx/die', 'sfx/spare',
+    'sfx/kill', 'sfx/telegraph', 'sfx/shoot', 'sfx/shrine', 'sfx/soul',
+    'sfx/pickup', 'sfx/gate', 'sfx/unlock', 'sfx/boss-phase',
+    'sfx/ui-back', 'sfx/ui-denied');
+  for (const s of ['snow', 'stone', 'wood', 'leaves', 'ash']) {
+    TIER1.push(`sfx/step-${s}-1`);
+    TIER3.push(`sfx/step-${s}-2`, `sfx/step-${s}-3`);
+  }
+  for (const e of Object.values(ENEMY_AUDIO))
+    if (!TIER3.includes(`sfx/enemy-${e}-telegraph`))
+      TIER3.push(`sfx/enemy-${e}-telegraph`, `sfx/enemy-${e}-attack`);
+  for (const b of BOSS_IDS) TIER3.push(`sfx/boss-${b}`);
   for (const v of ['knight', 'pilgrim', 'witch', 'smith', 'confessor', 'mirror'])
-    for (let i = 1; i <= 3; i++) CORE_SFX.push(`dialogue/voice-${v}-${i}`);
+    for (let i = 1; i <= 3; i++) TIER3.push(`dialogue/voice-${v}-${i}`);
   for (const r of ['greet', 'laugh', 'gasp', 'accept', 'refuse', 'hurt'])
-    CORE_SFX.push(`dialogue/react-${r}`);
-  function preloadCore() { if (!muted) for (const n of CORE_SFX) loadAsset(n); }
+    TIER3.push(`dialogue/react-${r}`);
+  function preloadCore() {
+    if (muted || !AC) return;
+    for (const n of TIER1) loadAsset(n, 55);
+    // Later tiers trickle in behind gameplay traffic (concurrency cap
+    // still applies); anything needed sooner jumps the queue on demand.
+    preloadTimers.push(setTimeout(() => {
+      if (!muted) for (const n of TIER2) loadAsset(n, 25);
+    }, 1400));
+    preloadTimers.push(setTimeout(() => {
+      if (!muted) for (const n of TIER3) loadAsset(n, 12);
+    }, 3800));
+  }
 
   /* ---------------- graph ---------------- */
   function initAudio(vol = {}) {
@@ -126,25 +311,31 @@ export const AudioSys = (() => {
       AC = new Ctx({ latencyHint: 'interactive' });
     } catch (e) { failed = true; AC = null; return; }
     try {
+      const trim = AC.createGain();
+      trim.gain.value = AUDIO_GAIN_STAGING.outputTrim;
+      trim.connect(AC.destination);
       const limiter = AC.createDynamicsCompressor();
-      limiter.threshold.value = -1.5; limiter.knee.value = 0; limiter.ratio.value = 20;
-      limiter.attack.value = 0.001; limiter.release.value = 0.12;
-      limiter.connect(AC.destination);
+      limiter.threshold.value = AUDIO_GAIN_STAGING.limiterThresholdDb;
+      limiter.knee.value = 4; limiter.ratio.value = 20;
+      limiter.attack.value = 0.002; limiter.release.value = 0.18;
+      limiter.connect(trim);
       const comp = AC.createDynamicsCompressor();
-      comp.threshold.value = -18; comp.knee.value = 18; comp.ratio.value = 4;
+      comp.threshold.value = -26; comp.knee.value = 18; comp.ratio.value = 2.5;
       comp.attack.value = 0.004; comp.release.value = 0.28; comp.connect(limiter);
       master = AC.createGain(); master.connect(comp);
-      for (const b of ['music', 'sfx', 'ambience', 'dialogue', 'ui']) {
+      for (const b of ['music', 'ambience', 'dialogue', 'ui', 'priority']) {
         buses[b] = AC.createGain(); buses[b].connect(master);
       }
+      // Regular sfx pass through a duck node; priority voices bypass it.
+      sfxDuck = AC.createGain(); sfxDuck.gain.value = 1; sfxDuck.connect(master);
+      buses.sfx = AC.createGain(); buses.sfx.connect(sfxDuck);
       buses.angel = AC.createGain(); buses.angel.gain.value = 0; buses.angel.connect(buses.music);
       buses.devil = AC.createGain(); buses.devil.gain.value = 0; buses.devil.connect(buses.music);
       applyVolumes(0);
       if (vol.music !== undefined || vol.sfx !== undefined)
-        setVolumes(vol.music ?? 0.65, vol.sfx ?? 0.85);
+        setVolumes(vol.music ?? volumes.music, vol.sfx ?? volumes.sfx);
       document.addEventListener('visibilitychange', onVisibility);
       preloadCore();
-      loadAsset('music/morality-angel'); loadAsset('music/morality-devil');
     } catch (e) { failed = true; try { AC.close(); } catch (_) {} AC = null; }
   }
   function applyVolumes(tau = 0.08) {
@@ -155,6 +346,7 @@ export const AudioSys = (() => {
     set(master, muted ? 0 : volumes.master * BUS_SCALE.master);
     for (const b of ['music', 'sfx', 'ambience', 'dialogue', 'ui'])
       set(buses[b], volumes[b] * BUS_SCALE[b]);
+    set(buses.priority, volumes.sfx * BUS_SCALE.sfx); // same level, no duck
     if (ducked || pauseDucked) applyDuck();
   }
   function setVolumes(m, s) {  // legacy signature: setVolumes(music, sfx) 0..1
@@ -167,11 +359,59 @@ export const AudioSys = (() => {
     volumes[name] = clampN(+v, 0, 1); applyVolumes(); return true;
   }
   const getBusVolumes = () => ({ ...volumes, muted });
+  function effectiveGains() {
+    const m = volumes.master * BUS_SCALE.master;
+    const out = { master: m };
+    for (const b of ['music', 'sfx', 'ambience', 'dialogue', 'ui'])
+      out[b] = m * volumes[b] * BUS_SCALE[b];
+    out.exploreStem = out.music * STEM_GAIN.explore;
+    out.combatStem = out.music * STEM_GAIN.combat;
+    out.bossStem = out.music * STEM_GAIN.boss;
+    return out;
+  }
+
+  /* ---------------- mute / pause / visibility ---------------- */
+  function stopLoopNodes(nodes) {
+    if (!nodes) return;
+    const all = [...Object.values(nodes.stems || {}),
+      ...Object.values(nodes.amb || {}), ...Object.values(nodes.extra || {})];
+    for (const n of all) {
+      try { n.src.stop(); } catch (e) {}
+      try { n.src.disconnect(); n.g.disconnect(); } catch (e) {}
+    }
+  }
   function setMuted(on) {
-    muted = !!on;
-    if (muted) { stopTick(); applyVolumes(0.03); }
-    else { applyVolumes(); preloadCore();
-      if (started) { startTick(); ensureRegion(); } maybeResume(); }
+    const next = !!on;
+    if (next === muted && AC) return muted;
+    muted = next;
+    if (muted) {
+      generation++; regionToken++;
+      stopTick();
+      // Stop loops + voices now (not just gain 0): no CPU, no tails.
+      stopLoopNodes(regionNodes); regionNodes = null;
+      stopLoopNodes({ extra: moralityNodes }); moralityNodes = {};
+      moralityLoading.clear();
+      for (const rec of [...voices]) { try { rec.src.stop(); } catch (e) {} }
+      voices.clear();
+      sfxQueue.length = 0;
+      // Abort downloads; queued jobs resolve null and never start.
+      for (const job of loadQueue.splice(0)) {
+        if (inflight.get(job.name) === job) inflight.delete(job.name);
+        job.resolve(null);
+      }
+      for (const job of inflight.values())
+        try { job.controller?.abort(); } catch (e) {}
+      for (const t of preloadTimers.splice(0)) clearTimeout(t);
+      for (const t of retryTimers.values()) clearTimeout(t);
+      retryTimers.clear();
+      applyVolumes(0.02);
+    } else {
+      applyVolumes();
+      preloadCore();
+      for (const name of retryState.keys()) scheduleRetry(name);
+      if (started) { startTick(); ensureRegion(); applyMoralityMix(); }
+      maybeResume();
+    }
     return muted;
   }
   const isMuted = () => muted;
@@ -193,26 +433,89 @@ export const AudioSys = (() => {
       if (wasRunningBeforeHidden) AC.suspend().catch(() => {});
     } else if (wasRunningBeforeHidden && started) {
       wasRunningBeforeHidden = false;
-      maybeResume();               // no-op while userPaused/muted: the old bug
+      maybeResume();               // no-op while userPaused/muted
       if (!muted && !userPaused) startTick();
     }
   }
 
-  /* ---------------- one-shot playback ---------------- */
+  /* ---------------- one-shot playback + queue + priority ------------- */
+  function priorityFor(name, opts = {}) {
+    if (Number.isFinite(opts.priority)) return opts.priority;
+    if (/parry/.test(name)) return 95;
+    if (/boss-|boss-phase|\/die$/.test(name)) return 92;
+    if (/hurt|kill/.test(name)) return 85;
+    if (/block|clang|heal|shrine|gate/.test(name)) return 75;
+    if (/^dialogue\//.test(name)) return 70;
+    if (/hit-|enemy-.*-attack/.test(name)) return 60;
+    if (/swing|telegraph|shoot|dash|roll/.test(name)) return 50;
+    if (/ui-/.test(name)) return 45;
+    if (/step-/.test(name)) return 12;
+    return 40;
+  }
+  const queueTtlMs = prio => prio >= 85 ? 1200 : prio >= 60 ? 900
+    : prio >= 40 ? 600 : 300; // long enough to survive one load retry
+  function enqueueSfx(name, opts, priority) {
+    // Dedupe repeats of low/mid priority (footsteps, swings): refresh the
+    // pending one instead of stacking stale copies.
+    if (priority < 70) {
+      const dup = sfxQueue.find(q => q.name === name);
+      if (dup) { dup.opts = opts; dup.expires = nowMs() + queueTtlMs(priority);
+        return; }
+    }
+    if (sfxQueue.length >= 32) {
+      let worst = 0;
+      for (let i = 1; i < sfxQueue.length; i++)
+        if (sfxQueue[i].priority < sfxQueue[worst].priority) worst = i;
+      if (sfxQueue[worst].priority >= priority) return; // drop incoming
+      sfxQueue.splice(worst, 1);
+    }
+    sfxQueue.push({ name, opts, priority,
+      expires: nowMs() + queueTtlMs(priority) });
+  }
+  function flushSfxQueue(name) {
+    const ready = sfxQueue.filter(q => q.name === name)
+      .sort((a, b) => b.priority - a.priority);
+    for (const q of ready) {
+      sfxQueue.splice(sfxQueue.indexOf(q), 1);
+      if (nowMs() <= q.expires && !muted)
+        playBuffer(q.name, { ...q.opts, _queued: true, priority: q.priority });
+    }
+  }
+  function duckSfxBus() { // parry/boss/death: push regular sfx down briefly
+    if (!AC || !sfxDuck) return;
+    const t = AC.currentTime;
+    lastDuckAt = t;
+    sfxDuck.gain.cancelScheduledValues(t);
+    sfxDuck.gain.setTargetAtTime(0.3, t, 0.012);
+    sfxDuck.gain.setTargetAtTime(1, t + 0.22, 0.09);
+  }
   function playBuffer(name, opts = {}) {
     if (!AC || muted || failed) return null;
+    const priority = priorityFor(name, opts);
     const buf = buffers.get(name);
-    if (!buf) { loadAsset(name); return null; }  // lazy: silent until decoded
-    if (voices.size >= VOICE_CAP) {              // steal oldest voice
-      const oldest = voices.values().next().value;
-      if (oldest) { try { oldest.src.stop(); } catch (e) {} }
+    if (!buf) {
+      if (!opts._queued && opts.queue !== false) enqueueSfx(name, opts, priority);
+      loadAsset(name, 60 + priority / 2); // jumps preload traffic
+      return null;
+    }
+    lastUsed.set(name, ++useClock);
+    if (voices.size >= VOICE_CAP) {
+      // Steal the lowest-priority, then oldest voice; a low-priority
+      // newcomer never evicts a parry.
+      let victim = null;
+      for (const rec of voices)
+        if (!victim || rec.priority < victim.priority ||
+            (rec.priority === victim.priority && rec.at < victim.at)) victim = rec;
+      if (victim && priority < victim.priority) return null;
+      if (victim) { try { victim.src.stop(); } catch (e) {} voices.delete(victim); }
     }
     const src = AC.createBufferSource(); src.buffer = buf;
     src.playbackRate.value = opts.rate || (opts.jitter === false ? 1 : 0.96 + Math.random() * 0.08);
     const g = AC.createGain(); g.gain.value = opts.gain ?? 1;
     let head = src; const nodes = [src, g];
     const sp = opts.spatial || spatialCtx;
-    if (sp && (opts.bus || 'sfx') === 'sfx') {
+    const busName = opts.bus || 'sfx';
+    if (sp && busName === 'sfx') {
       g.gain.value *= sp.vol;
       if (sp.cutoff < 17000) {
         const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = sp.cutoff;
@@ -225,13 +528,16 @@ export const AudioSys = (() => {
       const p = AC.createStereoPanner(); p.pan.value = panVal;
       head.connect(p); head = p; nodes.push(p);
     }
-    head.connect(buses[opts.bus || 'sfx'] || buses.sfx);
-    const rec = { src, name, at: AC.currentTime };
+    const dest = (busName === 'sfx' && priority >= 85)
+      ? buses.priority : (buses[busName] || buses.sfx);
+    head.connect(dest);
+    const rec = { src, name, at: AC.currentTime, priority };
     voices.add(rec);
     src.onended = () => { voices.delete(rec);
       for (const n of nodes) try { n.disconnect(); } catch (e) {} };
     try { src.start(opts.when || 0); } catch (e) { voices.delete(rec); return null; }
-    if ((opts.bus || 'sfx') === 'dialogue') duckFor(buf.duration / src.playbackRate.value);
+    if (priority >= 85 && busName === 'sfx') duckSfxBus();
+    if (busName === 'dialogue') duckFor(buf.duration / src.playbackRate.value);
     return rec;
   }
   const playSfx = (name, opts) => playBuffer(name, opts);
@@ -251,11 +557,12 @@ export const AudioSys = (() => {
     }
   }
 
-  /* ---------------- region music + ambience ---------------- */
-  function loopSource(buf, dest, gainVal, when) {
+  /* ---------------- region music + ambience (lazy stems) -------------- */
+  function loopSource(buf, dest, gainVal, when, offset = 0) {
     const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
     const g = AC.createGain(); g.gain.value = gainVal;
-    src.connect(g); g.connect(dest); src.start(when);
+    src.connect(g); g.connect(dest);
+    src.start(when, buf.duration ? offset % buf.duration : 0);
     return { src, g };
   }
   function fadeOutNodes(nodes, seconds) {
@@ -273,65 +580,93 @@ export const AudioSys = (() => {
     if (!AC || muted || !started) return;
     const want = REGIONS.includes(G.region) ? G.region : (region || 'frostfall');
     if (regionNodes && regionNodes.region === want) return;
+    if (nowMs() < regionRetryAt) return; // load failed recently; backoff
     const token = ++regionToken;
-    const names = [`music/${want}`, `music/${want}-combat`, `music/${want}-boss`,
-      ...AMB_LAYERS.map(l => `ambience/${want}-${l}`)];
-    const bufs = await Promise.all(names.map(loadAsset));
-    if (token !== regionToken || muted || !AC) return;   // superseded / muted mid-load
-    if (!bufs[0]) return;                                  // explore failed: keep old region
+    // Only explore + wind up front (~33MB PCM); the rest is lazy.
+    const [explore, wind] = await Promise.all([
+      loadAsset(`music/${want}`, 95), loadAsset(`ambience/${want}-wind`, 70)]);
+    if (token !== regionToken || muted || !AC) return;
+    if (!explore) { regionRetryAt = nowMs() + 2500; return; } // keep old region
     const t = AC.currentTime + 0.05;
-    const nodes = { region: want, stems: {}, amb: {} };
-    nodes.stems.explore = loopSource(bufs[0], buses.music, 0, t);   // stems sample-synced
-    if (bufs[1]) nodes.stems.combat = loopSource(bufs[1], buses.music, 0, t);
-    if (bufs[2]) nodes.stems.boss = loopSource(bufs[2], buses.music, 0, t);
-    nodes.stems.explore.g.gain.setTargetAtTime(0.9, t, 0.9);
-    lastCombat = -1; lastBoss = -1;
-    AMB_LAYERS.forEach((layer, i) => {
-      if (bufs[3 + i]) { nodes.amb[layer] = loopSource(bufs[3 + i], buses.ambience, 0, t);
-        nodes.amb[layer].g.gain.setTargetAtTime(AMB_GAIN[layer], t, 1.1); }
-    });
+    const nodes = { region: want, stems: {}, amb: {}, startedAt: t, token };
+    nodes.stems.explore = loopSource(explore, buses.music, 0, t);
+    nodes.stems.explore.g.gain.setTargetAtTime(STEM_GAIN.explore, t, 0.9);
+    if (wind) { nodes.amb.wind = loopSource(wind, buses.ambience, 0, t);
+      nodes.amb.wind.g.gain.setTargetAtTime(AMB_GAIN.wind, t, 1.1); }
     const old = regionNodes;
     regionNodes = nodes; region = want;
-    applyIntensity(); lastMixKey = ''; applyMoralityMix();
+    lastCombat = -1; lastBoss = -1; lastMixKey = '';
+    applyIntensity(); applyMoralityMix();
     if (old) { fadeOutNodes(old, 2.5);
-      setTimeout(() => {  // evict decoded buffers of the region we left
+      setTimeout(() => {  // free decoded PCM of the region we left
+        if (regionNodes && regionNodes.region === old.region) return;
         for (const n of [`music/${old.region}`, `music/${old.region}-combat`,
           `music/${old.region}-boss`, ...AMB_LAYERS.map(l => `ambience/${old.region}-${l}`)])
-          if (!regionNodes || regionNodes.region !== old.region) buffers.delete(n);
-      }, 3200); }
-    startMoralityStems();
+          evictBuffer(n);
+      }, 2900); }
+    // Remaining ambience layers trickle in at low priority.
+    for (const layer of ['creatures', 'tone'])
+      loadAsset(`ambience/${want}-${layer}`, 35).then(buf => {
+        if (!buf || muted || !regionNodes || regionNodes.token !== token ||
+            regionNodes.amb[layer]) return;
+        const at = AC.currentTime + 0.05;
+        regionNodes.amb[layer] = loopSource(buf, buses.ambience, 0, at,
+          at - regionNodes.startedAt);
+        regionNodes.amb[layer].g.gain.setTargetAtTime(AMB_GAIN[layer], at, 1.4);
+      });
   }
-  async function startMoralityStems() {
-    if (!AC || moralityNodes || muted) return;
-    const [angel, devil] = await Promise.all(
-      [loadAsset('music/morality-angel'), loadAsset('music/morality-devil')]);
-    if (!AC || moralityNodes) return;
-    moralityNodes = {};
+  async function ensureIntensityStem(kind) { // 'combat' | 'boss', lazy
+    const nodes = regionNodes;
+    if (!AC || muted || !nodes || nodes.stems[kind] || nodes['loading_' + kind]) return;
+    nodes['loading_' + kind] = true;
+    const buf = await loadAsset(`music/${nodes.region}-${kind}`, 80);
+    nodes['loading_' + kind] = false;
+    if (!buf || muted || regionNodes !== nodes || nodes.stems[kind]) return;
     const t = AC.currentTime + 0.05;
-    if (angel) moralityNodes.angel = loopSource(angel, buses.angel, 1, t);
-    if (devil) moralityNodes.devil = loopSource(devil, buses.devil, 1, t);
-    lastMixKey = ''; applyMoralityMix();
+    // Start at the explore stem's loop offset: stems stay sample-synced
+    // even though this one decoded minutes later.
+    nodes.stems[kind] = loopSource(buf, buses.music, 0, t, t - nodes.startedAt);
+    lastCombat = -1; lastBoss = -1; applyIntensity();
   }
   function applyIntensity() {
     if (!AC || !regionNodes) return;
+    if (intensity >= 1) ensureIntensityStem('combat');
+    if (intensity >= 2) ensureIntensityStem('boss');
     const t = AC.currentTime;
-    const c = intensity >= 1 ? 0.85 : 0, b = intensity >= 2 ? 0.95 : 0;
-    if (c !== lastCombat) { lastCombat = c;
-      regionNodes.stems.combat?.g.gain.setTargetAtTime(c, t, 1.2); }
-    if (b !== lastBoss) { lastBoss = b;
-      regionNodes.stems.boss?.g.gain.setTargetAtTime(b, t, 1.6); }
+    const c = intensity >= 1 ? STEM_GAIN.combat : 0;
+    const b = intensity >= 2 ? STEM_GAIN.boss : 0;
+    if (c !== lastCombat && regionNodes.stems.combat) { lastCombat = c;
+      regionNodes.stems.combat.g.gain.setTargetAtTime(c, t, 1.2); }
+    if (b !== lastBoss && regionNodes.stems.boss) { lastBoss = b;
+      regionNodes.stems.boss.g.gain.setTargetAtTime(b, t, 1.6); }
   }
   function setMusicIntensity(v) { intensity = clampN(+v || 0, 0, 2); applyIntensity(); }
+
+  /* Morality stems: only the side in use loads; concurrent calls share
+     one load (race guard), mute invalidates via generation. */
+  async function ensureMoralityStem(kind) {
+    if (!AC || muted || moralityNodes[kind] || moralityLoading.has(kind)) return;
+    moralityLoading.add(kind);
+    const gen = generation;
+    const buf = await loadAsset(`music/morality-${kind}`, 45);
+    moralityLoading.delete(kind);
+    if (!buf || muted || gen !== generation || moralityNodes[kind]) return;
+    moralityNodes[kind] = loopSource(buf, buses[kind], 1, AC.currentTime + 0.05);
+    lastMixKey = ''; applyMoralityMix();
+  }
   function applyMoralityMix() {
-    if (!AC) return moralityMix(0);
     const mix = moralityMix(moralityOverride ?? G.progress?.mor ?? P.mor);
+    if (!AC || muted) return mix;
+    if (mix.angel > 0.03) ensureMoralityStem('angel');
+    if (mix.devil > 0.03) ensureMoralityStem('devil');
     const key = mix.angel.toFixed(2) + '|' + mix.devil.toFixed(2);
     if (key !== lastMixKey) { lastMixKey = key;
       const t = AC.currentTime;
-      buses.angel.gain.setTargetAtTime(mix.angel * 0.55, t, 1.8);
-      buses.devil.gain.setTargetAtTime(mix.devil * 0.55, t, 1.8);
+      buses.angel.gain.setTargetAtTime(mix.angel * 0.45, t, 1.8);
+      buses.devil.gain.setTargetAtTime(mix.devil * 0.45, t, 1.8);
       if (regionNodes?.stems.explore)
-        regionNodes.stems.explore.g.gain.setTargetAtTime(0.9 * mix.human, t, 1.8);
+        regionNodes.stems.explore.g.gain.setTargetAtTime(
+          STEM_GAIN.explore * mix.human, t, 1.8);
     }
     return mix;
   }
@@ -346,13 +681,13 @@ export const AudioSys = (() => {
     const byRoot = m && ROOT_TO_REGION[Math.round(m.root * 100) / 100];
     if (byRoot && byRoot !== region) { region = byRoot; ensureRegion(); }
   }
-  const preloadRegion = r => { if (REGIONS.includes(r)) {
-    loadAsset(`music/${r}`); for (const l of AMB_LAYERS) loadAsset(`ambience/${r}-${l}`); } };
+  const preloadRegion = r => { if (REGIONS.includes(r) && !muted) {
+    loadAsset(`music/${r}`, 60); loadAsset(`ambience/${r}-wind`, 40); } };
 
   function startMusic() {
     if (!AC || started) { if (AC) maybeResume(); return; }
     started = true;
-    ensureRegion(); startMoralityStems(); applyMoralityMix(); startTick();
+    ensureRegion(); applyMoralityMix(); startTick();
   }
   /* Managed scheduler: one interval, owned here, cleared on mute/pause/hide.
      Polls region (G.region), morality, pause-duck and dialogue-duck release. */
@@ -364,6 +699,9 @@ export const AudioSys = (() => {
     const shouldPauseDuck = G.state === 'pause';
     if (shouldPauseDuck !== pauseDucked) { pauseDucked = shouldPauseDuck; applyDuck(); }
     if (ducked && AC.currentTime > duckUntil) { ducked = false; applyDuck(); }
+    const t = nowMs(); // prune expired queued SFX
+    for (let i = sfxQueue.length - 1; i >= 0; i--)
+      if (sfxQueue[i].expires < t) sfxQueue.splice(i, 1);
   }
   function startTick() { if (!tickTimer && !muted && !userPaused) tickTimer = setInterval(tick, 400); }
   function stopTick() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
@@ -372,6 +710,15 @@ export const AudioSys = (() => {
   const WEAPON_SET = new Set(['greatsword', 'longsword', 'daggers', 'unarmed']);
   const weapon = () => { const w = G.progress?.weapon || 'longsword';
     return w === 'none' ? 'unarmed' : (WEAPON_SET.has(w) ? w : 'longsword'); };
+  const SURFACES = ['snow', 'stone', 'wood', 'leaves', 'ash'];
+  function normalizeSurface(surface) {
+    if (SURFACES.includes(surface)) return surface;
+    if (surface === 'forest' || surface === 'crimson') return 'leaves';
+    if (surface === 'cathedral' || surface === 'abyss') return 'stone';
+    if (surface === 'frostfall') return 'snow';
+    if (surface === 'ashen') return 'ash';
+    return REGION_SURFACE[G.region] || 'snow';
+  }
   const sfx = {
     swing(w) { playBuffer(`sfx/swing-${WEAPON_SET.has(w) ? w : weapon()}-${pick([1, 2])}`); },
     swing2(w) { playBuffer(`sfx/swing-${WEAPON_SET.has(w) ? w : weapon()}-heavy`); },
@@ -380,23 +727,40 @@ export const AudioSys = (() => {
     block() { playBuffer(`sfx/block-${pick([1, 2])}`); },
     parry() { playBuffer(`sfx/parry-${pick([1, 2])}`); },
     hurt() { playBuffer(`sfx/hurt-${pick([1, 2])}`); },
-    jump() { playBuffer('sfx/jump', { gain: 0.8 }); },
-    land() { playBuffer(`sfx/land-${pick([1, 2])}`); },
+    jump() { playBuffer('sfx/jump', { gain: 0.7 }); },
+    land(surface) {
+      const s = normalizeSurface(surface);
+      const gain = { snow: 0.65, ash: 0.7, leaves: 0.75, wood: 0.9, stone: 1 }[s];
+      playBuffer(`sfx/land-${pick([1, 2])}`, { gain });
+    },
     step(surface) {
-      const s = ['snow', 'stone', 'wood', 'leaves', 'ash'].includes(surface) ? surface
-        : surface === 'forest' || surface === 'crimson' ? 'leaves'
-        : surface === 'cathedral' || surface === 'abyss' ? 'stone'
-        : REGION_SURFACE[G.region] || 'snow';
-      playBuffer(`sfx/step-${s}-${pick([1, 2, 3])}`, { gain: 0.75 });
+      playBuffer(`sfx/step-${normalizeSurface(surface)}-${pick([1, 2, 3])}`,
+        { gain: 0.9 });
     },
     roll() { playBuffer(`sfx/roll-${pick([1, 2])}`); },
     dash() { playBuffer('sfx/dash'); },
-    telegraph(type) { playBuffer(type ? `sfx/enemy-${type}-telegraph` : 'sfx/telegraph'); },
-    shoot(type) { playBuffer(type ? `sfx/enemy-${type}-attack` : 'sfx/shoot'); },
-    enemyTelegraph(type, x, y) { return playSpatial(`enemy-${type}-telegraph`, x, y); },
-    enemyAttack(type, x, y) { return playSpatial(`enemy-${type}-attack`, x, y); },
-    boss(id) { playBuffer(id && buffers.has(`sfx/boss-${id}`) ? `sfx/boss-${id}` : 'sfx/boss-phase',
-                          { gain: 1.05, jitter: false }); },
+    telegraph(type) {
+      const t = normalizeEnemyAudioType(type);
+      playBuffer(t ? `sfx/enemy-${t}-telegraph` : 'sfx/telegraph');
+    },
+    shoot(type) {
+      const t = normalizeEnemyAudioType(type);
+      playBuffer(t ? `sfx/enemy-${t}-attack` : 'sfx/shoot');
+    },
+    enemyTelegraph(type, x, y) {
+      const t = normalizeEnemyAudioType(type);
+      return t ? playSpatial(`enemy-${t}-telegraph`, x, y)
+        : playSpatial('telegraph', x, y);
+    },
+    enemyAttack(type, x, y) {
+      const t = normalizeEnemyAudioType(type);
+      return t ? playSpatial(`enemy-${t}-attack`, x, y)
+        : playSpatial('shoot', x, y);
+    },
+    boss(id) { // real boss id -> identity sting (queued if not decoded yet)
+      playBuffer(BOSS_IDS.has(id) ? `sfx/boss-${id}` : 'sfx/boss-phase',
+        { gain: 0.95, jitter: false });
+    },
     shrine() { playBuffer('sfx/shrine', { jitter: false }); },
     heal() { playBuffer('sfx/heal', { jitter: false }); },
     spare() { playBuffer('sfx/spare', { jitter: false }); },
@@ -435,9 +799,12 @@ export const AudioSys = (() => {
       { bus: 'dialogue', jitter: false });
   }
   // playSpatial('swing'|'enemy-husk-attack'|..., x, y, {range, occlusion, args})
+  // Occlusion defaults to level geometry when not passed explicitly.
   function playSpatial(name, x, y, opts = {}) {
     if (!AC || muted) return null;
-    const sp = spatialize(x, y, opts.range || 760, opts.occlusion || 0);
+    const occ = opts.occlusion !== undefined
+      ? opts.occlusion : occlusionFromGeometry(x, y);
+    const sp = spatialize(x, y, opts.range || 760, occ);
     if (sp.vol <= 0) return sp;
     if (sfx[name]) { spatialCtx = sp;
       try { sfx[name](...(opts.args || [])); } finally { spatialCtx = null; } }
@@ -445,19 +812,26 @@ export const AudioSys = (() => {
     return sp;
   }
   const audioState = () => ({ started, muted, userPaused, failed, region, intensity,
-    voices: voices.size, buffers: buffers.size, loading: loading.size,
-    dead: [...dead], contextState: AC ? AC.state : null, volumes: getBusVolumes() });
+    voices: voices.size, buffers: buffers.size,
+    loading: loadActive, loadQueued: loadQueue.length, sfxQueued: sfxQueue.length,
+    pcmMB: +(pcmBytes / 1048576).toFixed(1),
+    pcmBudgetMB: AUDIO_GAIN_STAGING.pcmBudgetMB,
+    retries: Object.fromEntries([...retryState].map(([k, v]) => [k, v.count])),
+    limiterThresholdDb: AUDIO_GAIN_STAGING.limiterThresholdDb,
+    effectiveGains: effectiveGains(), lastDuckAt,
+    contextState: AC ? AC.state : null, volumes: getBusVolumes() });
 
   return { initAudio, startMusic, sfx, setVolumes, setMusicIntensity, setRegionMusic,
-    setMoralityMusic, playSpatial, moralityMix, spatialize, setBusVolume, getBusVolumes,
+    setMoralityMusic, playSpatial, moralityMix, spatialize, occlusionFromGeometry,
+    normalizeSurface, setBusVolume, getBusVolumes, effectiveGains,
     setMuted, isMuted, setPaused, playSfx, playDialogue, duckDialogue, preloadRegion,
     audioState, get AC() { return AC; } };
 })();
 
 export const { initAudio, startMusic, sfx, setVolumes, setMusicIntensity, setRegionMusic,
-  setMoralityMusic, playSpatial, moralityMix, spatialize, setBusVolume, getBusVolumes,
-  setMuted, isMuted, setPaused, playSfx, playDialogue, duckDialogue, preloadRegion,
-  audioState } = AudioSys;
+  setMoralityMusic, playSpatial, moralityMix, spatialize, occlusionFromGeometry,
+  setBusVolume, getBusVolumes, setMuted, isMuted, setPaused, playSfx, playDialogue,
+  duckDialogue, preloadRegion, audioState } = AudioSys;
 export const sfxAt = playSpatial; // alias for enemy/boss call sites
 // Audio events: game emits names, audio maps them. Optional payload:
 // audioEvent('enemy.telegraph', {type:'husk', x, y}) etc.
@@ -475,8 +849,9 @@ export const audioEvent = (name, payload = {}) => {
   if (k && sfx[k]) sfx[k](payload.id || payload.boss);
 };
 export function audio() {
-  // Existing settings keys: G.S.music / G.S.sfx (0..100). Optional future
-  // keys ambience/dialogue/ui/master/muted are honoured if present.
+  // Existing settings keys: G.S.music / G.S.sfx (0..100, defaults 65/85).
+  // Gain staging above is calibrated so those defaults are phone-safe.
+  // Optional future keys ambience/dialogue/ui/master/muted honoured too.
   const S = G.S || {};
   const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
   initAudio({ music: (S.music ?? 65) / 100, sfx: (S.sfx ?? 85) / 100 });

@@ -2,7 +2,7 @@
 <html lang="en" dir="ltr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0d14">
-<title>شیطان سپید | White Devil v8</title>
+<title>شیطان سپید | White Devil v8.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>◆</text></svg>">
@@ -101,16 +101,35 @@
   <button class="mi" id="langBtn">English</button>
  </nav>
  <div class="keys" data-i="keys">حرکت ←→ / A D • پرش Space • حمله J • غلت K • دفاع L • درمان Q • تعامل E • گام سایه V • توقف Esc • تمام‌صفحه F</div>
- <div class="foot"><span class="verBadge">v8 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
+ <div class="foot"><span class="verBadge">v8.1 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
 </div>
 <div class="panel hidden" id="settings"><div class="card">
  <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
  <h2 data-i="settings">تنظیمات</h2>
  <h3 class="setSec"><svg aria-hidden="true"><use href="#i-music"/></svg><span data-en="Audio" data-fa="صدا">Audio</span></h3>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-sfx"/></svg></span><span data-en="Master" data-fa="صدای اصلی">Master</span><input type="range" id="sMaster" min="0" max="100"><output id="sMasterVal"></output></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-music"/></svg></span><span data-i="music">موسیقی</span><input type="range" id="sMusic" min="0" max="100"><output id="sMusicVal"></output></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-sfx"/></svg></span><span data-i="sfx">صدای بازی</span><input type="range" id="sSfx" min="0" max="100"><output id="sSfxVal"></output></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-flame"/></svg></span><span data-en="Ambience" data-fa="فضای محیط">Ambience</span><input type="range" id="sAmb" min="0" max="100"><output id="sAmbVal"></output></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-book"/></svg></span><span data-en="Voices" data-fa="صدای شخصیت‌ها">Voices</span><input type="range" id="sVoice" min="0" max="100"><output id="sVoiceVal"></output></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-gear"/></svg></span><span data-en="Interface" data-fa="صدای منو">Interface</span><input type="range" id="sUi" min="0" max="100"><output id="sUiVal"></output></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-sfx"/></svg></span><span data-en="Mute all" data-fa="بی‌صدا">Mute all</span><button class="switch" id="sMute" role="switch" aria-checked="false"><i></i></button></div>
+ <div class="audioTest" id="audioTest">
+  <span class="audioTestT" data-en="Sound test — tap a bus" data-fa="آزمایش صدا — یک بخش را بزنید">Sound test — tap a bus</span>
+  <div class="audioTestBtns">
+   <button type="button" data-audiotest="music" data-en="Music" data-fa="موسیقی">Music</button>
+   <button type="button" data-audiotest="sfx" data-en="Effects" data-fa="جلوه‌ها">Effects</button>
+   <button type="button" data-audiotest="ambience" data-en="Ambience" data-fa="محیط">Ambience</button>
+   <button type="button" data-audiotest="dialogue" data-en="Voice" data-fa="صدا">Voice</button>
+   <button type="button" data-audiotest="ui" data-en="Menu" data-fa="منو">Menu</button>
+  </div>
+  <span class="audioTestStat" id="audioTestStat"></span>
+ </div>
  <h3 class="setSec"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-en="Display" data-fa="نمایش">Display</span></h3>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-dash"/></svg></span><span data-i="shake">لرزش صفحه</span><button class="switch" id="sShake" role="switch" aria-checked="true"><i></i></button></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-en="HUD size" data-fa="اندازهٔ HUD">HUD size</span><input type="range" id="sHudScale" min="70" max="130"><output id="sHudScaleVal"></output></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-en="HUD" data-fa="نمایش HUD">HUD</span><select id="sHudMode">
+   <option value="full" data-en="Full" data-fa="کامل">Full</option><option value="minimal" data-en="Minimal" data-fa="مینیمال">Minimal</option><option value="hidden" data-en="Hidden" data-fa="پنهان">Hidden</option></select></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-flame"/></svg></span><span data-i="parts">برف، مه و ذرات</span><select id="sParts">
    <option value="0" data-i="low">کم</option><option value="1" data-i="mid">متوسط</option><option value="2" data-i="high">زیاد</option></select></div>
  <h3 class="setSec"><svg aria-hidden="true"><use href="#i-hand"/></svg><span data-en="Controls" data-fa="کنترل">Controls</span></h3>
@@ -118,6 +137,9 @@
    <option value="auto" data-i="auto">خودکار</option><option value="on" data-i="always">همیشه</option><option value="off" data-i="off">خاموش</option></select></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-expand"/></svg></span><span data-i="btnSize">اندازه دکمه‌های لمسی</span><input type="range" id="sBtnSize" min="70" max="130"><output id="sBtnSizeVal"></output></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-i="btnOp">شفافیت دکمه‌های لمسی</span><input type="range" id="sBtnOp" min="40" max="100"><output id="sBtnOpVal"></output></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-hand"/></svg></span><span data-en="Touch layout" data-fa="چیدمان لمسی">Touch layout</span><select id="sTouchPreset">
+   <option value="classic" data-en="Classic" data-fa="کلاسیک">Classic</option><option value="compact" data-en="Compact" data-fa="جمع‌وجور">Compact</option><option value="raised" data-en="Raised" data-fa="بالاتر">Raised</option><option value="lefty" data-en="Left-handed" data-fa="چپ‌دست">Left-handed</option></select></div>
+ <div class="controlsGuide" id="controlsGuide"></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-i="qual">کیفیت نور و جلوه‌ها</span><select id="sQual2"><option value="0" data-i="light">سبک</option><option value="1" data-i="mid">متوسط</option><option value="2" data-i="high">بالا</option></select></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-roll"/></svg></span><span data-i="reduced">کاهش حرکت</span><button class="switch" id="sReduced" role="switch"><i></i></button></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-halo"/></svg></span><span data-i="contrast">کنتراست بالا</span><button class="switch" id="sContrast" role="switch"><i></i></button></div>
@@ -216,12 +238,20 @@
  <div class="tbtn mini" id="bAct" data-k="interact" aria-label="Pray / Interact"><svg><use href="#i-pray"/></svg></div>
  <div class="tbtn mini" id="bStance" data-k="stance" aria-label="Longsword Stance"><svg><use href="#i-stance"/></svg></div>
 </div>
-<div id="rotate">
- <div class="phone"></div>
- <h2 data-i="rotateT">گوشی را افقی کنید</h2>
+<!-- v8.1 portrait gate (Martin): landscape only on touch. No skip —
+     the game stays frozen behind this page until the device is sideways. -->
+<div id="rotate" role="dialog" aria-modal="true" aria-labelledby="rotateTitle">
+ <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
+ <div class="rotateGame">WHITE <span class="blood">DEVIL</span></div>
+ <div class="phoneWrap" aria-hidden="true">
+  <div class="phone"><span class="phoneMark">◆</span></div>
+  <svg class="rotateArc" viewBox="0 0 120 120"><path d="M96 30a44 44 0 1 0 14 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M112 50l-1 16-14-8z" fill="currentColor"/></svg>
+ </div>
+ <h2 id="rotateTitle" data-i="rotateT">گوشی را افقی کنید</h2>
  <p data-i="rotateP">شیطان سپید برای بازی افقی ساخته شده است. دکمه زیر بازی را تمام‌صفحه و افقی می‌کند.</p>
- <button class="goldBtn" id="rotateBtn" data-i="rotateBtn">تمام‌صفحه و افقی کن</button>
- <button class="linkBtn" id="rotateSkip" data-i="rotateSkip">همین‌طور ادامه می‌دهم</button>
+ <button class="goldBtn rotateBtn" id="rotateBtn" data-i="rotateBtn">تمام‌صفحه و افقی کن</button>
+ <p class="rotateHint" id="rotateHint" data-en="The game is paused — it resumes by itself once you are sideways." data-fa="بازی متوقف است — به‌محض افقی شدن خودش ادامه پیدا می‌کند.">The game is paused — it resumes by itself once you are sideways.</p>
+ <svg class="flourish flip" aria-hidden="true"><use href="#i-flourish"/></svg>
 </div>
 </div></div>
 <button id="fsRestore" type="button"><svg aria-hidden="true"><use href="#i-expand"/></svg><span>Back to fullscreen landscape</span></button>

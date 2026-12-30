@@ -101,3 +101,40 @@ hopeful) · thorn witch (high, nasal, amused menace) · smith (gravel-deep,
 few words) · confessor (soft, veiled, slow) · mirror-self (hero's voice,
 detuned double, calm). Keep lines short, dry recording, then add the
 manager's dialogue-bus ducking (already wired via `playDialogue`).
+
+---
+
+## 11. Loudness spec for any replacement master (v8.1, phone-first)
+
+Martin's phone test: v8 audio was way too loud and synthetic. The bank
+was re-rendered with peak ceilings and the runtime gain staging in
+`js/audio.js` (`AUDIO_GAIN_STAGING`) is calibrated against the numbers
+below. Any Suno/recorded replacement MUST land in the same window or it
+will blast / vanish relative to the rest of the mix — do not master hot.
+
+Measured v8 (before) → v8.1 (after), ffmpeg loudnorm integrated / true peak:
+
+| asset | before | after |
+|---|---|---|
+| `sfx/parry-1` | -2.4 LUFS / +2.1 dBTP | -17.1 LUFS / -6.9 dBTP |
+| `sfx/boss-frost-guardian` | -2.7 LUFS / +5.6 dBTP | -20.5 LUFS / -5.8 dBTP |
+| `sfx/hit-longsword-1` | -10.4 LUFS / +0.0 dBTP | -22.2 LUFS / -8.1 dBTP |
+| `sfx/swing-longsword-1` | -11.3 LUFS / -1.6 dBTP | -21.7 LUFS / -7.6 dBTP |
+| `sfx/ui-confirm` | -5.5 LUFS / +1.0 dBTP | -24.1 LUFS / -12.6 dBTP |
+| `dialogue/voice-knight-1` | -3.7 LUFS / +3.5 dBTP | -23.1 LUFS / -8.2 dBTP |
+| `music/frostfall` (explore) | -17.2 LUFS / -14.7 dBTP | unchanged (runtime -10dB) |
+
+Targets for replacements (measure with
+`ffmpeg -i file.ogg -af loudnorm=print_format=json -f null -`):
+
+- Explore music: **-19 ±1 LUFS**, true peak <= -6 dBTP. Combat/boss
+  stems **-20 ±1 LUFS** (they layer on top of explore; hotter stems
+  double up). Morality stems -21 LUFS. Ambience layers -26..-31 LUFS.
+- SFX: peak <= -6 dBFS always. RMS by category: boss sting -18,
+  parry -19, block/clang -20, hit/enemy-attack -21, swing/telegraph
+  -23, jump/soul/pickup -24, UI -25, footstep -29 (all dB RMS).
+- Dialogue blips/lines: -21 dB RMS, peak <= -8 dBFS.
+- Encode Opus `-application audio` (never `voip`: it boosts peaks and
+  band-limits), music 80k, stems 72k, sfx 64k, dialogue 48k.
+- Default runtime mix then lands ~-27 LUFS explore / ~-24 LUFS boss
+  with parry peaks ~-18 dBFS; limiter threshold -8dB + output trim.

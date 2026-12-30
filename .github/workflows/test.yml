@@ -12,3 +12,7 @@ jobs:
       - run: node tests/audio.test.mjs
       - run: node tests/levels.test.mjs
       - run: for f in $(find js -name '*.js'); do node --check "$f"; done
+      - run: for f in tests/*.mjs; do node --check "$f"; done
+      # Browser E2E: zero-dep CDP driver; ubuntu runners ship Chrome.
+      # --require makes a missing browser fail instead of skipping.
+      - run: node tests/e2e.mjs --require

@@ -299,6 +299,26 @@ await ta('audit3#24 fast travel lit shrines only + #23 rooms', async () => {
   assert.equal(room.id, 'pass-mouth');
   assert.ok(pr.roomsVisited.includes('frostfall:pass-mouth'));
 });
+await ta('audit6 room graph + map geometry + overlap rule', async () => {
+  const level = await import('../js/world/level.js');
+  for (const id of regions.REGION_ORDER) {
+    const r = await regions.loadRegion(id);
+    const g = level.roomGraph(r);
+    assert.deepEqual(g.issues, [], `${id} graph issues`);
+    assert.equal(g.reachable.size, r.rooms.length, `${id} rooms connected`);
+    const rooms = level.mapRooms(null, r);
+    const shrineIcons = rooms.flatMap(rm =>
+      rm.icons.filter(i => i.kind === 'shrine'));
+    assert.equal(shrineIcons.length, r.shrines.length,
+      `${id} shrine icon in exactly one room`);
+    assert.ok(rooms.every(rm => rm.geometry.length >= 1 &&
+      rm.links.length >= 1), `${id} map geometry + links`);
+  }
+  const frost = await regions.loadRegion('frostfall');
+  assert.equal(level.roomAt(frost, 3000, 396).id, 'house-basement');
+  assert.equal(level.roomAt(frost, 3000, 276).id, 'pilgrim-house');
+  assert.ok(level.roomPath(frost, 'pass-mouth', 'guardian-gate'));
+});
 await ta('audit3#4/#5/#6 boss libs, weak point, finisher, armor break', async () => {
   globalThis.matchMedia = globalThis.matchMedia || (() => ({ matches: false }));
   const boss = await import('../js/entities/boss.js');

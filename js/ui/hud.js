@@ -37,9 +37,14 @@ function cache() { if (C) return C;
     C.focusWrap.after(chip); C.chip = chip;
   } else C.chip = $('stanceChip');
   // v8 objective chip (audit5 UX): current quest objective under the bars.
+  // v8.1 (audit6): full text wraps, never ellipsis-cut; tap expands it.
   if (C.chip && !$('objectiveChip')) {
     const oc = document.createElement('div'); oc.id = 'objectiveChip';
     oc.style.display = 'none';
+    oc.setAttribute('role', 'button');
+    oc.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      oc.classList.toggle('expanded'); });
     C.chip.after(oc); C.objective = oc;
   } else C.objective = $('objectiveChip');
   if (C.prompt) { C.prompt.setAttribute('role', 'button'); // audit4 a11y
@@ -53,12 +58,32 @@ function cache() { if (C) return C;
   return C; }
 const setScale = (el, k, frac) => { const v = clamp(frac, 0, 1).toFixed(3);
   if (el && last[k] !== v) { last[k] = v; el.style.transform = `scaleX(${v})`; } };
+// v8.1 HUD scale/hide (audit6): settings hudScale 70..130 + hudMode
+// full/minimal/hidden. The short-landscape CSS shrink (0.84/0.86 under
+// max-height:430px) is folded in so the slider multiplies it instead of
+// fighting it. Called from menu bind() and re-checked in updateHUD when
+// the setting or height bucket changes (rotation).
+export function applyHudPrefs() {
+  const scale = clamp((G.S?.hudScale ?? 100) / 100, 0.7, 1.3);
+  const mode = ['full', 'minimal', 'hidden'].includes(G.S?.hudMode)
+    ? G.S.hudMode : 'full';
+  const short = innerHeight <= 430;
+  const hud = $('hud'), hudR = $('hudR');
+  if (hud) hud.style.transform = `scale(${(scale * (short ? 0.84 : 1)).toFixed(3)})`;
+  if (hudR) hudR.style.transform = `scale(${(scale * (short ? 0.86 : 1)).toFixed(3)})`;
+  document.body.classList.toggle('hud-minimal', mode === 'minimal');
+  document.body.classList.toggle('hud-hidden', mode === 'hidden');
+  last.hudPrefs = `${scale}|${mode}|${short}`;
+}
 export function updateBossBar(e) { const c = cache(); if (!c.bossBar || !e) return;
   setScale(c.bossBar, 'boss', e.hp / e.maxhp); }
 export function setBossName(txt) { const c = cache();
   if (c.bossName && last.bossName !== txt) { last.bossName = txt;
     c.bossName.textContent = txt; } }
 export function updateHUD() { const c = cache();
+  const hudKey = `${clamp((G.S?.hudScale ?? 100) / 100, 0.7, 1.3)}|` +
+    `${G.S?.hudMode || 'full'}|${innerHeight <= 430}`;
+  if (last.hudPrefs !== hudKey) applyHudPrefs();
   setScale(c.hp, 'hp', P.hp / P.maxhp);
   setScale(c.ghost, 'ghost', P.hp / P.maxhp);
   const hpTxt = `${Math.max(0, Math.ceil(P.hp))} / ${P.maxhp}`;
@@ -128,6 +153,8 @@ export function updateHUD() { const c = cache();
       (q.need > 1 ? ` (${q.count}/${q.need})` : '') : '';
     if (last.objective !== txt) { last.objective = txt;
       c.objective.innerHTML = txt;
+      c.objective.title = q ? `${q.title} — ${q.objective}` : '';
+      c.objective.setAttribute('aria-label', c.objective.title);
       c.objective.style.display = txt ? '' : 'none'; }
   }
   const score = G.rank?.score || 0, rk = rankFor(score);

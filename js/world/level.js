@@ -426,13 +426,30 @@ export function mkEnemies() { resetEnemies(); }
 // v8: rooms are spatial 2D bounds {x0,x1,y0,y1} (y = player-top band);
 // stacked rooms (roof / hall / basement) share x and split by y. Rooms
 // without y bounds match any height (legacy data + map coverage rule).
-export const roomAt = (data, x, y = null) => {
-  const list = data?.rooms || rooms;
-  const inX = list.filter(r => x >= r.x0 && x < r.x1);
-  if (y === null) return inX[0] || null;
-  return inX.find(r => r.y0 !== undefined && y >= r.y0 && y < r.y1) ||
-    inX.find(r => r.y0 === undefined) || inX[0] || null;
-};
+// v8.1 overlap rule (audit6): among rooms containing the point, the
+// SMALLEST area wins, so a bounded basement/ravine band beats a
+// full-height room over the same x regardless of authoring order. If y
+// is outside every band (jump apex above a roof band), the nearest band
+// wins — never an arbitrary first-in-list room on the wrong floor.
+const bandArea = r => (r.x1 - r.x0) *
+  ((r.y1 ?? 480) - (r.y0 ?? -80));
+export function pickRoom(list, x, y = null) {
+  const inX = (list || []).filter(r => x >= r.x0 && x < r.x1);
+  if (!inX.length) return null;
+  if (y === null) // x-only is ambiguous when stacked: prefer the room a
+    // standing hero (feet on GY) would be in, else the smallest.
+    return pickRoom(list, x, GY - 42);
+  const containing = inX.filter(r =>
+    y >= (r.y0 ?? -Infinity) && y < (r.y1 ?? Infinity));
+  if (containing.length)
+    return containing.sort((a, b) => bandArea(a) - bandArea(b))[0];
+  const dist = r => y < (r.y0 ?? -Infinity) ? (r.y0 - y)
+    : y - ((r.y1 ?? Infinity) - 1);
+  return inX.sort((a, b) => dist(a) - dist(b) ||
+    bandArea(a) - bandArea(b))[0];
+}
+export const roomAt = (data, x, y = null) =>
+  pickRoom(data?.rooms || rooms, x, y);
 export function markRoomVisited(progress, regionId, x, data = G.regionData,
     y = null) {
   const room = roomAt(data, x, y);
@@ -442,15 +459,136 @@ export function markRoomVisited(progress, regionId, x, data = G.regionData,
   if (!progress.roomsVisited.includes(id)) progress.roomsVisited.push(id);
   return room;
 }
+// --------------------------------- room graph (audit6: connections used)
+// Authored `connections` are now a real graph: validated (dangling /
+// asymmetric / self-loop / disconnected-from-spawn), pathfound for the
+// map + objective hint, and consumed by mapRooms (door links drawn
+// between real room centres) and the level tests (playthrough route
+// must follow connections). Edges are treated as undirected for travel
+// but asymmetry is reported, since authored data should say it both ways.
+export function roomGraph(data) {
+  const list = data?.rooms || [];
+  const byId = new Map(list.map(r => [r.id, r]));
+  const adj = new Map(list.map(r => [r.id, new Set()]));
+  const issues = [];
+  for (const r of list) for (const c of r.connections || []) {
+    if (c === r.id) { issues.push(`${r.id}: self-connection`); continue; }
+    if (!byId.has(c)) { issues.push(`${r.id}: dangling connection ${c}`); continue; }
+    adj.get(r.id).add(c); adj.get(c).add(r.id);
+    if (!(byId.get(c).connections || []).includes(r.id))
+      issues.push(`${r.id} -> ${c} is not reciprocated`);
+  }
+  const spawnRoom = data?.spawn
+    ? roomAt(data, data.spawn.x, (data.spawn.y ?? GY - 42)) : null;
+  const seen = new Set(), q = spawnRoom ? [spawnRoom.id] : [];
+  while (q.length) { const id = q.shift();
+    if (seen.has(id)) continue; seen.add(id);
+    for (const n of adj.get(id) || []) q.push(n); }
+  for (const r of list) if (spawnRoom && !seen.has(r.id))
+    issues.push(`${r.id}: disconnected from spawn room ${spawnRoom.id}`);
+  return { byId, adj, issues, spawnRoomId: spawnRoom?.id || null,
+    reachable: seen };
+}
+export function roomPath(data, fromId, toId) {
+  const { adj, byId } = roomGraph(data);
+  if (!byId.has(fromId) || !byId.has(toId)) return null;
+  const prev = new Map([[fromId, null]]), q = [fromId];
+  while (q.length) { const id = q.shift();
+    if (id === toId) break;
+    for (const n of adj.get(id) || [])
+      if (!prev.has(n)) { prev.set(n, id); q.push(n); } }
+  if (!prev.has(toId)) return null;
+  const path = []; let cur = toId;
+  while (cur) { path.unshift(cur); cur = prev.get(cur); }
+  return path;
+}
+// Floor a shrine/NPC stands on: authored data gives only x, so infer the
+// plat top under that x nearest GY (the main floor line). This is what
+// assigns the icon to ONE room — the hall, not the basement under it.
+export function floorYAt(data, x) {
+  let best = GY, bestD = Infinity;
+  for (const p of data?.plats || []) {
+    if (x < p.x || x > p.x + p.w) continue;
+    const d = Math.abs(p.y - GY);
+    if (d < bestD) { bestD = d; best = p.y; }
+  }
+  return best;
+}
+// Map data from REAL geometry (audit6): each room carries its bounds,
+// normalized rect (nx/ny/nw/nh in 0..1 over region width x [-80,480]),
+// the actual platform/wall/mover segments clipped to the room, door
+// links to connected room centres, and icons assigned by room (x AND
+// floor y) — a shrine in the hall no longer also marks the basement.
+// Menu slice: draw `geometry` segments + `links` instead of fake cells.
 export function mapRooms(progress, data = G.regionData) {
   if (!data) return [];
   const visited = new Set(progress?.roomsVisited || []);
-  return (data.rooms || []).map(r => ({ ...r,
-    visited: visited.has(`${data.id}:${r.id}`),
-    shrines: (data.shrines || []).map(s => typeof s === 'number' ? s : s.x)
-      .filter(x => x >= r.x0 && x < r.x1),
-    npcs: (data.npcs || []).filter(n => n.x >= r.x0 && n.x < r.x1)
-      .map(n => n.id) }));
+  const lit = new Set(progress?.shrinesLit || []);
+  const graph = roomGraph(data);
+  const W = data.width || 5600, yTop = -80, ySpan = 560;
+  const norm = (x, y) => [+(x / W).toFixed(4), +((y - yTop) / ySpan).toFixed(4)];
+  const icons = [];
+  const pushIcon = (kind, id, x, feetY, extra = {}) => {
+    const room = roomAt(data, x, feetY - 42);
+    if (room) icons.push({ kind, id, x, y: feetY, roomId: room.id,
+      at: norm(x, feetY), ...extra });
+  };
+  for (const s of data.shrines || []) {
+    const x = typeof s === 'number' ? s : s.x;
+    const id = typeof s === 'number' ? `${data.id}:${x}` : (s.id || `${data.id}:${x}`);
+    pushIcon('shrine', id, x, floorYAt(data, x), { lit: lit.has(id) });
+  }
+  for (const n of data.npcs || [])
+    pushIcon('npc', n.id, n.x, n.y !== undefined ? n.y + 42 : floorYAt(data, n.x));
+  for (const s of data.secrets || [])
+    pushIcon('secret', s.id, s.x + (s.w || 60) / 2, s.y + (s.h || 80),
+      { found: !!progress?.secrets?.includes(s.id) });
+  if (data.boss) pushIcon('boss', data.gate?.boss || 'boss', data.boss.x, GY,
+    { dead: !!progress?.bossesDead?.includes(data.gate?.boss) });
+  if (data.miniboss) pushIcon('miniboss', data.miniboss.id,
+    data.miniboss.x, (data.miniboss.y ?? GY - 50) + 50);
+  for (const m of data.mechanisms || [])
+    pushIcon('mechanism', m.id, m.x, m.y);
+  for (const sc of data.shortcuts || []) {
+    pushIcon('shortcut', sc.id + ':near', sc.nearX, sc.nearY ?? GY);
+    pushIcon('shortcut', sc.id + ':far', sc.farX, sc.farY ?? GY);
+  }
+  if (data.gate) pushIcon('gate', data.gate.id, data.gate.x, GY);
+  const seg = (x, y, w, h, solid, tag) => ({ x, y, w, h, solid, tag,
+    at: norm(x, y), size: [+(w / W).toFixed(4), +(h / ySpan).toFixed(4)] });
+  return (data.rooms || []).map(r => {
+    const y0 = r.y0 ?? yTop, y1 = r.y1 ?? 480;
+    const clip = (x, y, w, h, solid, tag) => {
+      const cx = Math.max(x, r.x0), cw = Math.min(x + w, r.x1) - cx;
+      // segment belongs to the room whose band its TOP sits in
+      if (cw <= 0 || y < y0 - 2 || y >= y1) return null;
+      return seg(cx, y, cw, Math.min(h, y1 - y), solid, tag);
+    };
+    const geometry = [
+      ...(data.plats || []).map(p => clip(p.x, p.y, p.w, p.h ?? 12, !p.oneway, 'plat')),
+      ...(data.walls || []).map(w => clip(w.x, w.y, w.w, w.h, true, 'wall')),
+      ...(data.movers || []).map(m => clip(m.x, m.y, m.w, 12, false, 'mover:' + (m.kind || 'pingpong'))),
+    ].filter(Boolean);
+    const roomIcons = icons.filter(i => i.roomId === r.id);
+    const centre = [(r.x0 + r.x1) / 2, (y0 + y1) / 2];
+    return { ...r,
+      visited: visited.has(`${data.id}:${r.id}`),
+      reachable: graph.reachable.has(r.id),
+      centre, at: norm(centre[0], centre[1]),
+      rect: { x: r.x0, y: y0, w: r.x1 - r.x0, h: y1 - y0,
+        nx: +(r.x0 / W).toFixed(4), ny: +((y0 - yTop) / ySpan).toFixed(4),
+        nw: +((r.x1 - r.x0) / W).toFixed(4), nh: +((y1 - y0) / ySpan).toFixed(4) },
+      geometry,
+      links: [...(graph.adj.get(r.id) || [])].map(id => {
+        const o = graph.byId.get(id);
+        const oc = [(o.x0 + o.x1) / 2, ((o.y0 ?? yTop) + (o.y1 ?? 480)) / 2];
+        return { to: id, from: norm(centre[0], centre[1]), at: norm(oc[0], oc[1]) };
+      }),
+      icons: roomIcons,
+      // backward-compatible fields, now room-correct (not X-only)
+      shrines: roomIcons.filter(i => i.kind === 'shrine').map(i => i.x),
+      npcs: roomIcons.filter(i => i.kind === 'npc').map(i => i.id) };
+  });
 }
 // ------------------------------------------- fast travel (audit3 #24)
 // Only LIT shrines are destinations. No lit shrine in a region = no travel
@@ -476,12 +614,10 @@ export function fastTravelDestinations(progress) {
 }
 
 // ------------------------------------------------ zones (v7.1 sub-areas)
-export const zoneAt = (x, y = null) => {
-  const inX = zones.filter(z => x >= z.x0 && x < z.x1);
-  if (y === null) return inX[0] || null;
-  return inX.find(z => z.y0 !== undefined && y >= z.y0 && y < z.y1) ||
-    inX.find(z => z.y0 === undefined) || inX[0] || null;
-};
+// Same overlap rule as rooms: smallest containing band wins (ravine /
+// basement / crypt over the full-height zone sharing their x), nearest
+// band when y is outside all of them. Order in data no longer decides.
+export const zoneAt = (x, y = null) => pickRoom(zones, x, y);
 function enterZone(z) {
   G._zoneId = z.id;
   const ex = extrasState(), key = `${G.region}:${z.id}`;
@@ -490,6 +626,16 @@ function enterZone(z) {
     sub: z.epithet?.[G.lang] || '', accent: G.regionData?.palette?.accent,
     t: 0, dur: 3.4 };
   markRoomVisited(G.progress, G.region, P.x, G.regionData, P.y);
+  // Connections in use: route from the hero's room to the gate room over
+  // the authored graph (map/objective hint read G.roomRoute; null when
+  // already there or the graph has no path).
+  const data = G.regionData;
+  if (data?.gate) {
+    const here = roomAt(data, P.x, P.y);
+    const goal = roomAt(data, data.gate.x, GY - 42);
+    G.roomRoute = here && goal && here.id !== goal.id
+      ? roomPath(data, here.id, goal.id) : null;
+  }
 }
 
 // ------------------------------------------------ rewards / loot
@@ -699,17 +845,41 @@ function spawnWave(enc, specs) {
   playSpatial('telegraph', P.x, P.y);
   G.combatT = Math.max(G.combatT || 0, 3);
 }
+// Lock-in fairness (audit6): warn BEFORE the seal — approaching a lock
+// encounter (either side, same height band) shows the warning once per
+// approach, and when the barriers drop the hero is clamped INSIDE the
+// lock span so a trigger edge can never seal a wall through his body.
+function lockWarning(enc, x0, x1, y0, y1) {
+  const near = P.x > x0 - 190 && P.x < x1 + 190 &&
+    (y0 === undefined || (P.y > y0 - 60 && P.y < (y1 ?? 9999) + 60));
+  if (!near) { enc._warned = false; return; }
+  const inside = P.x > x0 && P.x < x1;
+  if (!inside && !enc._warned && !P.dead) {
+    enc._warned = true;
+    showNotice(fa() ? '⚠ راه پشت سرت بسته می‌شود' : '⚠ THE WAY BEHIND WILL SEAL',
+      enc.name?.[G.lang] || (fa() ? 'تا پاک شدن دشمن‌ها' : 'Until the arena is cleared'),
+      '#e0483a', 2.6);
+    playSpatial('telegraph', P.x, P.y);
+  }
+}
+const clampInsideLock = (x0, x1) => {
+  P.x = clamp(P.x, x0 + 30, x1 - 12);
+};
 function tickEncounters() {
   for (const enc of encounters) {
     if (enc.state === 'idle') {
+      if (enc.lock) lockWarning(enc, enc.lock[0], enc.lock[1] + 18,
+        enc.y0, enc.y1);
       const inX = P.x > enc.x0 && P.x < enc.x1;
       const inY = enc.y0 === undefined ||
         (P.y > enc.y0 && P.y < (enc.y1 ?? 9999));
       if (inX && inY && !P.dead) {
         enc.state = 'active'; enc.wave = 0;
-        if (enc.lock)
+        if (enc.lock) {
+          clampInsideLock(enc.lock[0], enc.lock[1]);
           enc._barriers = lockBarriers(enc.lock[0], enc.lock[1],
             enc.lockY ?? GY);
+        }
         if (enc.name) showNotice(enc.name[G.lang] || '',
           enc.sub?.[G.lang] || '',
           G.regionData?.palette?.accent || '#e8c877', 3.2);
@@ -717,12 +887,21 @@ function tickEncounters() {
         spawnWave(enc, enc.waves[0]);
       }
     } else if (enc.state === 'active') {
-      if (enc.alive.every(e => e.dead || e.hp <= 0)) {
+      // Reinforcement sign (audit6): 0.9s of warning + spawn markers at
+      // the authored entry points before the next wave actually arrives.
+      if (enc._nextWaveT > 0) {
+        enc._nextWaveT -= 1 / 60;
+        if (enc._nextWaveT <= 0) spawnWave(enc, enc.waves[enc.wave]);
+      } else if (enc.alive.every(e => e.dead || e.hp <= 0)) {
         enc.wave++;
         if (enc.wave < enc.waves.length) {
-          spawnWave(enc, enc.waves[enc.wave]);
-          showNotice(fa() ? 'نیروی کمکی آمد!' : 'REINFORCEMENTS!',
-            enc.name?.[G.lang] || '', '#e0483a', 2.4);
+          enc._nextWaveT = 0.9;
+          for (const spec of enc.waves[enc.wave])
+            burst(spec.x, (spec.y ?? GY - 40) + 20, 18, '#e0483a',
+              120, 0.9, -80, 2);
+          showNotice(fa() ? 'نیروی کمکی در راه است!' : 'REINFORCEMENTS INCOMING!',
+            enc.name?.[G.lang] || '', '#e0483a', 2.2);
+          playSpatial('telegraph', P.x, P.y);
         } else {
           enc.state = 'done';
           dropBarriers(enc._barriers);
@@ -747,10 +926,12 @@ function tickMiniboss() {
   const e = mb.alive;
   if (mb.state === 'idle') {
     const [a0, a1] = mb.arena || [mb.x - 320, mb.x + 320];
+    lockWarning(mb, a0, a1 + 18, mb.y0, mb.y1);
     if (P.x > a0 + 30 && P.x < a1 - 30 &&
         (mb.y0 === undefined || (P.y > mb.y0 && P.y < (mb.y1 ?? 9999))) &&
         !P.dead) {
       mb.state = 'active';
+      clampInsideLock(a0, a1);
       mb._barriers = lockBarriers(a0, a1, mb.lockY ?? GY);
       showNotice(mb.name?.[G.lang] || '',
         mb.sub?.[G.lang] || (fa() ? 'مینی‌باس' : 'MINI-BOSS'),

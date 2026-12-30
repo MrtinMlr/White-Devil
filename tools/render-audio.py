@@ -8,6 +8,11 @@ stems. Synthesis is done OFFLINE here (layered instruments, generated-IR
 convolution reverb, mastering limiter); the game only plays back files.
 
 Usage:  python3 tools/render-audio.py [--only music|ambience|sfx|dialogue]
+Loudness targets (v8.1, phone speakers): explore music ~-19 RMS dB,
+combat/boss stems lower (they layer), ambience -26..-31 RMS, SFX peaks
+<= -6 dBFS with per-category RMS (parry -19, hit -21, swing -23,
+footstep -29, UI -25, boss sting -18), dialogue -21 RMS / -8 peak.
+Runtime staging in js/audio.js brings the default mix to ~-27 LUFS.
 Requires: numpy, scipy, ffmpeg with libopus. Deterministic (seeded per asset).
 Output: assets/audio/**.ogg + assets/audio/manifest.json
 """
@@ -124,11 +129,17 @@ def reverb(x, rng, decay=1.8, wet=0.35, damp=3800, predelay=0.02):
     out[:len(x)] += x
     return out
 
-def master(x, peak_db=-1.2, rms_db=None):
-    x = np.tanh(x * 1.15) / np.tanh(1.15)  # gentle glue saturation/limiter
+def master(x, peak_db=-3.5, rms_db=None):
+    """Loudness master: RMS-normalise to target, soft-clip only samples
+    above 0.7 (no whole-signal tanh squash — that was a big part of the
+    synthetic/harsh feel), then enforce the peak ceiling."""
     if rms_db is not None:
         rms = np.sqrt(np.mean(x ** 2)) + 1e-12
-        x *= 10 ** (rms_db / 20) / rms
+        x = x * (10 ** (rms_db / 20) / rms)
+    ax = np.abs(x)
+    hot = ax > 0.7
+    if np.any(hot):
+        x = np.where(hot, np.sign(x) * (0.7 + 0.3 * np.tanh((ax - 0.7) / 0.3)), x)
     peak = np.max(np.abs(x)) + 1e-12
     ceil = 10 ** (peak_db / 20)
     if peak > ceil: x *= ceil / peak
@@ -150,14 +161,17 @@ def encode(name, x, bitrate="64k", category="sfx", loop=False, note=""):
     raw = np.clip(x, -1, 1).astype(np.float32).tobytes()
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR),
            "-ac", str(ch), "-i", "-", "-c:a", "libopus", "-b:a", bitrate,
-           "-application", "audio" if ch == 2 else "voip", path]
+           "-application", "audio", path]
     p = subprocess.run(cmd, input=raw, capture_output=True)
     if p.returncode != 0:
         raise RuntimeError(f"ffmpeg failed for {name}: {p.stderr.decode()[:400]}")
     dur = len(x) / SR
+    peak_db = 20 * math.log10(float(np.max(np.abs(x))) + 1e-12)
+    rms_db = 20 * math.log10(float(np.sqrt(np.mean(np.asarray(x) ** 2))) + 1e-12)
     MANIFEST[name] = {"file": name + ".ogg", "category": category,
                       "duration": round(dur, 3), "channels": ch, "loop": loop,
-                      "bytes": os.path.getsize(path), "note": note}
+                      "bytes": os.path.getsize(path), "note": note,
+                      "peakDb": round(peak_db, 2), "rmsDb": round(rms_db, 2)}
     print(f"  {name}.ogg  {dur:6.2f}s  {os.path.getsize(path)//1024:5d}KB  {note}")
     return path
 
@@ -399,7 +413,7 @@ def render_explore(name, spec):
             add(x, strings_note(f * 2, dur, rng, bright=1.1), at, 0.16 * vel)
     decay, wet, damp = spec["verb"]
     x = reverb(x, rng, decay=decay, wet=wet, damp=damp)
-    return master(loop_fold(x, L), rms_db=-19)
+    return master(loop_fold(x, L), rms_db=-20)
 
 def render_combat(name, spec, boss=False):
     """Synced intensity stem: same tempo/key/length as explore, layered on top.
@@ -448,7 +462,7 @@ def render_combat(name, spec, boss=False):
                     0.4 if semi % 2 else -0.4)
     decay, wet, damp = spec["verb"]
     x = reverb(x, rng, decay=decay * 0.8, wet=wet * 0.8, damp=damp)
-    return master(loop_fold(x, L), rms_db=-17 if boss else -18)
+    return master(loop_fold(x, L), rms_db=-19 if boss else -20)
 
 def render_morality(kind):
     """Shared morality stems crossfaded by moralityMix: angel = bright major
@@ -657,19 +671,23 @@ def build_ambience():
             encode(f"ambience/{region}-{layer}", make(rng), "48k", "ambience", True, note)
 
 # ---------------------------------------------------------------- SFX
-def finish_sfx(x, rng, wet=0.22, decay=1.1, peak=-2.0):
+def finish_sfx(x, rng, wet=0.22, decay=1.1, peak=-7.0, rms=-21.0):
+    """SFX finish: reverb tail, gentle de-harsh lowpass (phone speakers
+    exaggerate 6-12kHz ring partials), RMS target + peak ceiling."""
     x = np.asarray(x, dtype=np.float64)
     if wet > 0:
         dry_len = len(x)
         x = reverb(x, rng, decay=decay, wet=wet, damp=4200).mean(axis=1)
         x = x[:dry_len + n_of(min(0.8, decay * 0.75))]  # keep a musical tail, not the whole IR
-    return fade_edges(master(np.asarray(x, dtype=np.float64), peak_db=peak), 0.003)
+    x = filt(x, "lowpass", 9200)
+    return fade_edges(master(x, peak_db=peak, rms_db=rms), 0.003)
 
 def whoosh(rng, dur, f0, f1, q=1.5, body=500):
     y = sweep_filt(noise(dur, rng), "bandpass", f0, f1, q)
-    y *= env(dur, atk=dur * 0.32, rel=dur * 0.55, curve=1.4)
     low = sweep_filt(noise(dur, rng, "pink"), "bandpass", body, body * (f1 / f0) ** 0.5, 0.9)
-    return y + low * 0.35 * env(dur, atk=dur * 0.3, rel=dur * 0.6)
+    detune = sweep_filt(noise(dur, rng), "bandpass", f0 * 0.71, f1 * 0.83, q * 0.8)
+    return (y + detune * 0.45) * env(dur, atk=dur * 0.32, rel=dur * 0.55, curve=1.4) \
+        + low * 0.35 * env(dur, atk=dur * 0.3, rel=dur * 0.6)
 
 def ring(rng, base, dur, dec=10):
     t = taxis(dur); y = np.zeros_like(t)
@@ -705,7 +723,7 @@ def weapon_swing(w, rng, heavy=False):
         add(x, ring(rng, s["ring"], 0.55, dec=13), dur * 0.35, 0.16 if not heavy else 0.22)
     if heavy and w == "greatsword":
         add(x, war_drum(0.5, rng, 58, 0.5), dur * 0.55, 0.35)
-    return finish_sfx(x, rng, wet=0.16)
+    return finish_sfx(x, rng, wet=0.16, peak=-8.0, rms=-23.0)
 
 def weapon_hit(w, rng):
     s = WEAPONS[w]; x = buf(0.75, stereo=False)
@@ -716,16 +734,16 @@ def weapon_hit(w, rng):
         add(x, ring(rng, s["ring"] * 0.9, 0.5, dec=16), 0.01, 0.20)
     if w == "unarmed":
         add(x, war_drum(0.35, rng, 84, 0.8), 0, 0.5)
-    return finish_sfx(x, rng, wet=0.18)
+    return finish_sfx(x, rng, wet=0.18, peak=-7.0, rms=-21.0)
 
-def clang_sfx(rng, base, dur=0.7, sparkle=False):
+def clang_sfx(rng, base, dur=0.7, sparkle=False, rms=-20.0):
     x = buf(dur + 0.4, stereo=False)
     add(x, ring(rng, base, dur, dec=8), 0, 0.85)
     add(x, filt(noise(0.05, rng), "highpass", 3600) * np.exp(-taxis(0.05) * 80), 0, 0.7)
     add(x, flesh(rng, 0.14, 0.35), 0, 0.4)  # force behind the metal
     if sparkle:
         add(x, bell(base * 1.9, 0.8, rng, bright=1.5), 0.02, 0.35)
-    return finish_sfx(x, rng, wet=0.3, decay=1.4)
+    return finish_sfx(x, rng, wet=0.3, decay=1.4, peak=-6.5, rms=rms)
 
 def growl(rng, base, dur, vowel="oh", rough=26):
     """Creature voice: formant tone + AM roughness + breath."""
@@ -848,7 +866,7 @@ def boss_identity(boss, rng):
         add(x, np.sin(2 * np.pi * np.cumsum(f) / SR) * env(2.6, atk=0.08, rel=1.2), 0, 0.95)
         add(x, choir_note(midi_hz(58), 2.2, rng, vowel="oo", voices=4).mean(axis=1)[::-1].copy(), 0.3, 0.75)
         add(x, whisper(rng, 1.8)[::-1].copy(), 0.5, 0.5)
-    return finish_sfx(x, rng, wet=0.42, decay=2.2, peak=-1.6)
+    return finish_sfx(x, rng, wet=0.42, decay=2.2, peak=-6.0, rms=-18.0)
 
 SURFACES = ["snow", "stone", "wood", "leaves", "ash"]
 def footstep(surface, rng):
@@ -877,29 +895,29 @@ def footstep(surface, rng):
     else:  # ash: soft muffled puff + grit
         add(x, filt(noise(0.22, rng, "pink"), "lowpass", 620) * env(0.22, atk=0.03, rel=0.15), 0, 0.9)
         add(x, filt(noise(0.14, rng), "bandpass", 2600, 1.0) * env(0.14, atk=0.02, rel=0.1), 0.02, 0.25)
-    return finish_sfx(x, rng, wet=0.10, decay=0.7, peak=-4.0)
+    return finish_sfx(x, rng, wet=0.10, decay=0.7, peak=-13.0, rms=-29.0)
 
 def build_sfx():
     for w in WEAPONS:
         for i in (1, 2):
-            encode(f"sfx/swing-{w}-{i}", weapon_swing(w, rng_for(f"swing-{w}-{i}")), "48k", "sfx",
+            encode(f"sfx/swing-{w}-{i}", weapon_swing(w, rng_for(f"swing-{w}-{i}")), "64k", "sfx",
                    note=f"{w} swing variation {i}")
-            encode(f"sfx/hit-{w}-{i}", weapon_hit(w, rng_for(f"hit-{w}-{i}")), "48k", "sfx",
+            encode(f"sfx/hit-{w}-{i}", weapon_hit(w, rng_for(f"hit-{w}-{i}")), "64k", "sfx",
                    note=f"{w} flesh hit variation {i}")
         encode(f"sfx/swing-{w}-heavy", weapon_swing(w, rng_for(f"swing-{w}-heavy"), heavy=True),
-               "48k", "sfx", note=f"{w} heavy swing")
+               "64k", "sfx", note=f"{w} heavy swing")
     for i in (1, 2):
-        encode(f"sfx/block-{i}", clang_sfx(rng_for(f"block-{i}"), 880), "48k", "sfx", note="shield block")
-        encode(f"sfx/parry-{i}", clang_sfx(rng_for(f"parry-{i}"), 1560, sparkle=True), "48k", "sfx",
+        encode(f"sfx/block-{i}", clang_sfx(rng_for(f"block-{i}"), 880), "64k", "sfx", note="shield block")
+        encode(f"sfx/parry-{i}", clang_sfx(rng_for(f"parry-{i}"), 1560, sparkle=True, rms=-19.0), "64k", "sfx",
                note="parry: bright clang + sparkle")
-        encode(f"sfx/clang-{i}", clang_sfx(rng_for(f"clang-{i}"), 1240), "48k", "sfx", note="blade on armor")
+        encode(f"sfx/clang-{i}", clang_sfx(rng_for(f"clang-{i}"), 1240), "64k", "sfx", note="blade on armor")
     for name, (tele, atk, note) in ENEMIES.items():
         encode(f"sfx/enemy-{name}-telegraph",
                finish_sfx(np.pad(tele(rng_for(f"tele-{name}")), (0, n_of(0.4))), rng_for(f"tele-{name}r"),
-                          wet=0.3), "48k", "sfx", note=f"{name} telegraph — {note}")
+                          wet=0.3, peak=-8.0, rms=-23.0), "64k", "sfx", note=f"{name} telegraph — {note}")
         encode(f"sfx/enemy-{name}-attack",
                finish_sfx(np.pad(atk(rng_for(f"atk-{name}")), (0, n_of(0.4))), rng_for(f"atk-{name}r"),
-                          wet=0.24), "48k", "sfx", note=f"{name} attack — {note}")
+                          wet=0.24, peak=-7.0, rms=-21.0), "64k", "sfx", note=f"{name} attack — {note}")
     for boss, note in BOSSES.items():
         encode(f"sfx/boss-{boss}", boss_identity(boss, rng_for("boss-" + boss)), "56k", "sfx",
                note=f"boss identity: {note}")
@@ -908,14 +926,15 @@ def build_sfx():
     for surface in SURFACES:
         for i in (1, 2, 3):
             encode(f"sfx/step-{surface}-{i}", footstep(surface, rng_for(f"step-{surface}-{i}")),
-                   "40k", "sfx", note=f"footstep on {surface} v{i}")
+                   "48k", "sfx", note=f"footstep on {surface} v{i}")
     _build_player_world_ui()
 
 def _build_player_world_ui():
-    def put(name, x, note, wet=0.22, decay=1.1, br="48k"):
-        encode("sfx/" + name, finish_sfx(x, rng_for(name + "r"), wet=wet, decay=decay), br, "sfx", note=note)
+    def put(name, x, note, wet=0.22, decay=1.1, br="64k", rms=-21.0, peak=-7.0):
+        encode("sfx/" + name, finish_sfx(x, rng_for(name + "r"), wet=wet, decay=decay,
+               rms=rms, peak=peak), br, "sfx", note=note)
     r = rng_for("player")
-    put("jump", np.pad(whoosh(r, 0.26, 420, 1150, q=1.2, body=300), (0, n_of(0.2))), "jump cloth whoosh", wet=0.1)
+    put("jump", np.pad(whoosh(r, 0.26, 420, 1150, q=1.2, body=300), (0, n_of(0.2))), "jump cloth whoosh", wet=0.1, rms=-24.0, peak=-9.0)
     for i in (1, 2):
         x = buf(0.6, stereo=False)
         add(x, footstep("snow", rng_for(f"land{i}")) * 1.4, 0, 0.9)
@@ -971,12 +990,12 @@ def _build_player_world_ui():
     f = 880 * (1318 / 880) ** (t / 0.7)
     add(x, np.sin(2 * np.pi * np.cumsum(f) / SR) * env(0.7, atk=0.06, rel=0.4), 0, 0.5)
     add(x, bell(1760, 0.7, r, bright=1.6), 0.18, 0.22)
-    put("soul", x, "souls gained wisp", wet=0.45, decay=1.4)
+    put("soul", x, "souls gained wisp", wet=0.45, decay=1.4, rms=-23.0, peak=-9.0)
     x = buf(0.9, stereo=False)  # pickup: cloth + item chime
     add(x, whoosh(r, 0.25, 700, 1500, q=1.0, body=400), 0, 0.5)
     add(x, bell(1174.7, 0.8, r), 0.1, 0.4)
     add(x, bell(1568, 0.7, r), 0.22, 0.3)
-    put("pickup", x, "item pickup", wet=0.35)
+    put("pickup", x, "item pickup", wet=0.35, rms=-23.0, peak=-9.0)
     x = buf(3.0, stereo=False)  # gate: stone grind + chain + boom
     add(x, filt(noise(2.2, r, "brown"), "lowpass", 260) * env(2.2, atk=0.4, rel=0.8), 0, 0.95)
     for i in range(9):
@@ -990,17 +1009,17 @@ def _build_player_world_ui():
     add(x, bell(1318.5, 1.0, r), 0.34, 0.4)
     put("unlock", x, "secret / unlock chime", wet=0.45, decay=1.6)
     # UI (dry, short, on the ui bus)
-    put("ui-move", bell(880, 0.22, r, bright=0.7) * 0.7, "UI cursor move", wet=0.06, decay=0.5)
+    put("ui-move", bell(880, 0.22, r, bright=0.7) * 0.7, "UI cursor move", wet=0.06, decay=0.5, rms=-25.0, peak=-10.0)
     x = buf(0.6, stereo=False)
     add(x, bell(587.33, 0.5, r), 0, 0.55); add(x, bell(1174.7, 0.45, r), 0.05, 0.35)
-    put("ui-confirm", x, "UI confirm", wet=0.12, decay=0.8)
+    put("ui-confirm", x, "UI confirm", wet=0.12, decay=0.8, rms=-25.0, peak=-10.0)
     x = buf(0.5, stereo=False)
     add(x, bell(440, 0.42, r, bright=0.8), 0, 0.5); add(x, bell(329.63, 0.42, r, bright=0.8), 0.07, 0.4)
-    put("ui-back", x, "UI back/cancel", wet=0.1, decay=0.8)
+    put("ui-back", x, "UI back/cancel", wet=0.1, decay=0.8, rms=-25.0, peak=-10.0)
     x = buf(0.5, stereo=False)  # denied: dull low buzz
     add(x, harmonic_tone(130.81, 0.34, [1, 0.5, 0.3, 0.15]) * env(0.34, atk=0.01, rel=0.12), 0, 0.6)
     add(x, harmonic_tone(138.59, 0.34, [1, 0.4, 0.2]) * env(0.34, atk=0.01, rel=0.12), 0, 0.45)
-    put("ui-denied", x, "UI denied/error", wet=0.08, decay=0.6)
+    put("ui-denied", x, "UI denied/error", wet=0.08, decay=0.6, rms=-25.0, peak=-10.0)
 
 # ---------------------------------------------------------------- dialogue
 VOICES = {  # NPC vocal identity: base pitch, formant shift, vowel, roughness
@@ -1041,8 +1060,8 @@ def build_dialogue():
                 x2 = vocal_blip(rng, v["base"] * 1.011, v["shift"], v["vowel"], v["rough"],
                                 syllables=len(contour), contour=contour)
                 add(x, x2, 0.045, 0.45)
-            encode(f"dialogue/voice-{name}-{i}", finish_sfx(x, rng, wet=0.20, decay=0.9),
-                   "40k", "dialogue", note=f"NPC blip: {v['note']} v{i}")
+            encode(f"dialogue/voice-{name}-{i}", finish_sfx(x, rng, wet=0.20, decay=0.9, peak=-8.0, rms=-21.0),
+                   "48k", "dialogue", note=f"NPC blip: {v['note']} v{i}")
     reactions = {  # generic pitched reactions (manager re-pitches per NPC type)
       "greet": (0, 3, 2), "laugh": (4, 2, 4, 2, 0), "gasp": (7,),
       "accept": (0, 4), "refuse": (0, -2, -4), "hurt": (5, -3)}
@@ -1052,8 +1071,8 @@ def build_dialogue():
         if name == "gasp":
             add(x, filt(noise(0.3, rng, "pink"), "bandpass", 1900, 0.8)
                 * env(0.3, atk=0.05, rel=0.18), 0, 0.7)
-        encode(f"dialogue/react-{name}", finish_sfx(x, rng, wet=0.2, decay=0.9),
-               "40k", "dialogue", note=f"NPC reaction: {name}")
+        encode(f"dialogue/react-{name}", finish_sfx(x, rng, wet=0.2, decay=0.9, peak=-8.0, rms=-21.0),
+               "48k", "dialogue", note=f"NPC reaction: {name}")
 
 # ---------------------------------------------------------------- main
 def main():

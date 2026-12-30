@@ -1,24 +1,33 @@
 import { W, H, $ } from './utils.js';
-// Canvas fitting, portrait rotate prompt, fullscreen + landscape (v8).
+import { G } from './state.js';
+import { setPaused as setAudioPaused } from '../audio.js';
+// Canvas fitting, portrait gate, fullscreen + landscape (v8.1).
 //
-// Martin's bugs (audit5): (1) leaving/returning lost fullscreen+landscape,
-// (2) the settings fullscreen button turned the phone PORTRAIT,
-// (3) settings overflowed portrait and landscape (CSS side, style.css v8).
+// Martin's order (audit6): the game must NOT run in portrait on mobile.
+// Landscape only. In portrait a full-screen rotate page is shown with one
+// button that goes fullscreen and locks landscape; gameplay stays frozen
+// until the device is landscape again, then it resumes by itself.
 //
-// Root causes fixed here:
-//  * toggleFS() used to request fullscreen WITHOUT locking orientation, so
-//    on Android Chrome the fullscreen element adopted the device's current
-//    (portrait) orientation. Now: requestFullscreen FIRST, then
-//    screen.orientation.lock('landscape') — the only order the platform
-//    accepts (lock requires fullscreen on most browsers). We never lock
-//    portrait, anywhere.
-//  * Nothing remembered that the player wanted fullscreen, and nothing
-//    listened for the return. Browsers revoke fullscreen when the tab/app
-//    is backgrounded and refuse to re-enter without a user gesture, so on
-//    return (visibilitychange visible / pageshow / focus) we try an
-//    automatic re-enter and, when the platform refuses, show a clear
-//    one-tap "return to fullscreen" pill instead of silently staying
-//    windowed/portrait. The rotate prompt also re-arms on return.
+// Detection: coarse primary pointer (touch) AND portrait aspect. A narrow
+// desktop window (fine pointer) is never blocked, however tall it is; a
+// touch laptop whose primary pointer is the trackpad is fine too. Aspect
+// (not screen.orientation) decides, so split-screen portrait windows on a
+// landscape phone are gated as well — the game area is what matters.
+//
+// Freeze mechanics (loop.js only simulates in 'menu'/'play'):
+//  * 'play'  -> G.ui.pause() (real pause panel behind the overlay); on
+//               return to landscape we auto-resume ONLY if we paused it.
+//               A pause the player chose themselves stays paused.
+//  * 'menu'  -> state becomes 'portrait' (ambient snow only, no update);
+//               restored to 'menu' on landscape. If loading finished
+//               behind the gate, the menu is shown on return.
+//  * other states (pause/choice/dialogue/story/over/end) already do not
+//    simulate; the overlay simply covers them.
+//  * audio context is suspended for the whole gate (setPaused), held
+//    inputs are cleared, and a 400ms watchdog re-freezes anything that
+//    starts behind the overlay (async startGame finishing, story OK,
+//    keyboard resume) so portrait can never run gameplay.
+// There is deliberately no "continue anyway" skip any more.
 export function fit() {
   const vw = window.visualViewport?.width || innerWidth;
   const vh = window.visualViewport?.height || innerHeight;
@@ -28,26 +37,98 @@ export function fit() {
   const st = $('stage');
   st.style.width = cv.style.width; st.style.height = cv.style.height;
 }
-let rotateDismissed = false;   // user tapped "continue like this"
 let wantFullscreen = false;    // player asked for fullscreen at least once
 let lostWhileAway = false;     // fullscreen dropped while tab was hidden
+let blocked = false;           // portrait gate currently up
+let autoPausedPlay = false;    // we paused 'play' for the gate -> auto-resume
+let frozeMenu = false;         // we moved 'menu' -> 'portrait' for the gate
 const isFS = () => !!(document.fullscreenElement ||
   document.webkitFullscreenElement);
 const isPortrait = () => innerHeight > innerWidth;
 const coarse = () => matchMedia('(pointer:coarse)').matches;
+export const isPortraitBlocked = () => blocked;
+const gateWanted = () => coarse() && isPortrait();
 
+function clearHeldInputs() {
+  G.keys = {}; G.touchK = {}; G.pressed = {};
+  G.stickX = 0; G.stickY = 0; G.stickJump = false;
+  document.querySelectorAll('.tbtn.held')
+    .forEach(b => b.classList.remove('held'));
+}
+// Freeze whatever is running. Safe to call repeatedly while blocked.
+function freezeForGate() {
+  if (G.state === 'play') {
+    autoPausedPlay = true;
+    clearHeldInputs();
+    G.ui.pause?.();            // -> state 'pause', pause panel (covered)
+    if (G.state === 'play') G.state = 'pause'; // stub UI safety net
+  } else if (G.state === 'menu') {
+    frozeMenu = true;
+    G.state = 'portrait';      // loop: ambient only, no menu update
+  }
+}
+function enterGate() {
+  blocked = true;
+  document.body.classList.add('portrait-blocked');
+  $('rotate')?.classList.add('on');
+  fsPill(false);               // the gate itself is the prompt now
+  clearHeldInputs();
+  freezeForGate();
+  try { setAudioPaused(true); } catch (e) {}
+}
+function exitGate() {
+  blocked = false;
+  document.body.classList.remove('portrait-blocked');
+  $('rotate')?.classList.remove('on');
+  try { setAudioPaused(false); } catch (e) {}
+  if (frozeMenu && G.state === 'portrait') {
+    G.state = 'menu';
+    // Loading may have finished behind the gate without showing the menu
+    // (main.js only shows it from state 'menu'); surface it now. Any other
+    // open panel (settings etc.) is left exactly as the player left it.
+    const loading = $('loading');
+    if (loading && !loading.classList.contains('hidden'))
+      G.ui.show?.('menu');
+  }
+  frozeMenu = false;
+  if (autoPausedPlay && G.state === 'pause') G.ui.resume?.();
+  autoPausedPlay = false;
+  // Fullscreen restore prompt: they had fullscreen (or asked for it) and
+  // the rotation/backgrounding dropped it — one tap brings it back.
+  if (wantFullscreen && !isFS() && coarse()) fsPill(true);
+  fit();
+}
 export function checkRotate() {
-  // Never cover a menu/panel/settings with the rotate prompt: those screens
-  // are fully usable in portrait (v8 responsive cards). The prompt is for
-  // actual gameplay only — no panel open and HUD visible.
-  const panelOpen = [...document.querySelectorAll('.panel')]
-    .some(p => !p.classList.contains('hidden'));
-  $('rotate').classList.toggle('on',
-    isPortrait() && !rotateDismissed && coarse() && !panelOpen);
+  const want = gateWanted();
+  if (want && !blocked) enterGate();
+  else if (!want && blocked) exitGate();
+  else if (want && blocked) freezeForGate(); // watchdog re-freeze
+  syncRotateLang();
+  return blocked;
+}
+function syncRotateLang() {
+  const fa = document.documentElement.lang === 'fa';
+  document.querySelectorAll('#rotate [data-en]').forEach(el => {
+    const txt = fa ? el.dataset.fa : el.dataset.en;
+    if (txt && el.textContent !== txt) el.textContent = txt;
+  });
+}
+function rotateHint(key) {
+  const el = $('rotateHint'); if (!el) return;
+  const msgs = {
+    manual: ['This browser cannot lock rotation — turn the device sideways and the game will resume.',
+      'این مرورگر نمی‌تواند چرخش را قفل کند — گوشی را بچرخانید تا بازی ادامه پیدا کند.'],
+    failed: ['Fullscreen was refused. Turn the device sideways to play.',
+      'تمام‌صفحه پذیرفته نشد. برای بازی گوشی را افقی کنید.'],
+  };
+  const m = msgs[key]; if (!m) return;
+  el.dataset.en = m[0]; el.dataset.fa = m[1];
+  el.textContent = document.documentElement.lang === 'fa' ? m[1] : m[0];
+  el.classList.add('on');
 }
 function fsPill(show) {
   const el = $('fsRestore'); if (!el) return;
-  el.classList.toggle('on', !!show);
+  el.classList.toggle('on', !!show && !blocked);
   const fa = document.documentElement.lang === 'fa';
   const label = el.querySelector('span');
   if (label) label.textContent = fa
@@ -61,7 +142,7 @@ function syncFsButton() {
 }
 // Fullscreen THEN landscape lock — never the reverse, never portrait.
 // Fallbacks: plain requestFullscreen (Safari/no-options), webkit prefix,
-// and if the lock is refused the rotate prompt explains the manual turn.
+// and if the lock is refused the rotate page explains the manual turn.
 export async function enterFullscreenLandscape() {
   wantFullscreen = true;
   const el = document.documentElement;
@@ -74,12 +155,15 @@ export async function enterFullscreenLandscape() {
         el.webkitRequestFullscreen();
       }
     }
-  } catch (e) { /* refused (no gesture): caller shows the pill */ }
+  } catch (e) { /* refused (no gesture): caller shows the pill/hint */ }
+  let locked = false;
   if (isFS()) {
-    try { await screen.orientation.lock('landscape'); } catch (e) {}
+    try { await screen.orientation.lock('landscape'); locked = true; }
+    catch (e) { /* iOS / refused: manual turn, gate stays up meanwhile */ }
   }
   setTimeout(() => { fit(); checkRotate(); syncFsButton(); }, 120);
   setTimeout(() => { fit(); checkRotate(); }, 420);
+  if (blocked && !locked) rotateHint(isFS() ? 'manual' : 'failed');
   return isFS();
 }
 export async function exitFullscreen() {
@@ -97,11 +181,11 @@ export function toggleFS() {
 }
 // Return-from-background handling: the platform drops fullscreen and the
 // orientation lock while away. Try to restore both; a gesture-less
-// re-enter is usually refused, so surface the one-tap pill (and re-arm
-// the rotate prompt if we came back portrait in gameplay).
+// re-enter is usually refused, so surface the one-tap pill. If we came
+// back portrait on touch, the gate is already up (checkRotate first).
 async function restoreOnReturn() {
   fit(); checkRotate(); syncFsButton();
-  if (!wantFullscreen) return;
+  if (blocked || !wantFullscreen) return;
   if (isFS()) {
     if (isPortrait() && coarse()) {
       try { await screen.orientation.lock('landscape'); } catch (e) {}
@@ -112,7 +196,6 @@ async function restoreOnReturn() {
   if (lostWhileAway || coarse()) {
     const ok = await enterFullscreenLandscape();
     fsPill(!ok);
-    if (!ok) rotateDismissed = false; // prompt may guide the manual turn
     checkRotate();
   }
   lostWhileAway = false;
@@ -123,7 +206,7 @@ export function initViewport() {
   addEventListener('orientationchange',
     () => setTimeout(() => { fit(); checkRotate(); }, 120));
   if (window.visualViewport) {
-    visualViewport.addEventListener('resize', fit);
+    visualViewport.addEventListener('resize', () => { fit(); checkRotate(); });
     visualViewport.addEventListener('scroll', fit);
   }
   const onFsChange = () => {
@@ -140,19 +223,18 @@ export function initViewport() {
   addEventListener('pagehide', () => { if (isFS()) lostWhileAway = true; });
   addEventListener('pageshow', restoreOnReturn);
   addEventListener('focus', () => { fit(); checkRotate(); });
-  $('rotateBtn').onclick = () => {
-    rotateDismissed = false; // keep guarding until truly landscape
-    $('rotate').classList.remove('on');
-    enterFullscreenLandscape().then(ok => { if (!ok) checkRotate(); });
-  };
-  $('rotateSkip').onclick = () => {
-    rotateDismissed = true; $('rotate').classList.remove('on'); fit();
-  };
+  // Watchdog: async flows can flip state behind the gate (startGame
+  // finishing, story OK, keyboard resume). 400ms is plenty and cheap.
+  setInterval(() => { if (blocked) checkRotate(); }, 400);
+  const rb = $('rotateBtn');
+  if (rb) rb.onclick = () => { enterFullscreenLandscape(); };
   const pill = $('fsRestore');
   if (pill) pill.onclick = async () => {
     const ok = await enterFullscreenLandscape();
     fsPill(!ok); checkRotate();
   };
-  $('fsBtn').onclick = toggleFS;
+  const fsb = $('fsBtn');
+  if (fsb) fsb.onclick = toggleFS;
   syncFsButton();
+  checkRotate();               // gate from the very first frame if portrait
 }

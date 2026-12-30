@@ -42,6 +42,16 @@ export const BOSS_LIBS = {
     slam: { tele: .8, dmg: 34, guardBreak: true }, arenaShift: { tele: 1.0, dmg: 0 } },
 };
 const FALLBACK_LIB = BOSS_LIBS['frost-guardian'];
+// Hitbox sector (audit6): boss melee connects inside a facing sector
+// (range + half-angle from facing), not a tall rectangle — jumping over
+// the slash arc or standing behind the boss is safe.
+export function bossInSector(e, range, halfDeg = 58) {
+  const dx = P.x - e.x, dy = (P.y + 21) - (e.y + 29);
+  const dist = Math.hypot(dx, dy);
+  if (dist > range + 16) return false;
+  if (dist < 30) return true;
+  return Math.atan2(Math.abs(dy), dx * e.dir) * 180 / Math.PI <= halfDeg;
+}
 export const bossLib = e => BOSS_LIBS[e?.id] || FALLBACK_LIB;
 const POOLS = {
   'frost-guardian': { 1: ['slash', 'slash', 'shieldBash', 'charge'],
@@ -305,8 +315,7 @@ export function updateBoss(e, dt) {
       e.vx = e.dir * (e.phase === 3 ? 340 : 290);
     else if (e.atkName === 'shieldBash') e.vx = e.dir * 380;
     const reach = e.atkName === 'charge' ? 58 : e.atkName === 'shieldBash' ? 52 : 72;
-    if (!e.hitDone && atk.dmg > 0 && (P.x - e.x) * e.dir > -10 &&
-        (P.x - e.x) * e.dir < reach && dy < 88 &&
+    if (!e.hitDone && atk.dmg > 0 && bossInSector(e, reach) &&
         !['volley', 'wave', 'flameWave', 'gravity', 'spellCircle',
           'emberRain', 'voidRift', 'arenaShift'].includes(e.atkName)) {
       e.hitDone = true;
