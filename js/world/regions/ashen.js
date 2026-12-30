@@ -61,10 +61,20 @@ export default {
     { x: 4458, y: 274, w: 92, dx: 62, dy: -56, period: 3.8 },
   ],
   secrets: [
-    { x: 1490, y: 140, w: 150, h: 62, reward: 'relic:ember-core' },
+    { x: 1490, y: 140, w: 150, h: 62, reward: 'relic:ember_core' },
     { x: 4190, y: 138, w: 150, h: 62, reward: 'souls:400' },
   ],
-  gate: { x: 5340, kind: 'boss', boss: 'ashen-warden' },
+  // Exploration rooms (audit3 #23): map/journal/fast-travel units.
+  rooms: [
+    { id: 'forge-yard', name: { fa: 'حیاط کوره', en: 'Forge Yard' }, x0: 0, x1: 1400, kind: 'start', connections: ['lava-cuts'] },
+    { id: 'lava-cuts', name: { fa: 'برش‌های گدازه', en: 'Lava Cuts' }, x0: 1400, x1: 2900, kind: 'hall', connections: ['forge-yard', 'deserter-post'] },
+    { id: 'deserter-post', name: { fa: 'پست فراری', en: 'Deserter Post' }, x0: 2900, x1: 4300, kind: 'branch', connections: ['lava-cuts', 'inner-keep'] },
+    { id: 'inner-keep', name: { fa: 'دژ درونی', en: 'Inner Keep' }, x0: 4300, x1: 5600, kind: 'boss', connections: ['deserter-post'] },
+  ],
+  gate: { id: 'ashen-keep-gate', x: 5340, kind: 'boss', boss: 'ashen-warden' },
+  sealedGates: [
+    { id: 'ashen-forge-seal', x: 2450, kind: 'seal', reward: 'item:pale_iron' },
+  ],
   exit: { x: 5490, to: 'abyss' },
   landmarks: [
     { kind: 'forge-chimney', x: 1300 }, { kind: 'war-banner', x: 3200 },

@@ -57,6 +57,7 @@ export const WEAPONS = {
     // Attribute scaling: attack-power fraction gained per point above 10.
     scaling: { strength: 0.014, dexterity: 0.002, faith: 0.004, abyss: 0.006 },
     element: { type: 'abyssal', share: 0.25 }, // share of damage dealt as element
+    visual: { kind: 'greatsword', len: 56, width: 5.2, guard: 9, blade: '#c8d2de', edge: '#39424e', shine: '#ffffff', grip: '#241a30', gem: '#a678ff', trail: '#c4a6ff', offhand: null },
     combo: [
       atk(0.140, 0.110, 0.300, 24, 3, 22, 96, 120, LIGHT_CANCEL),
       atk(0.140, 0.110, 0.320, 27, 3, 22, 96, 140, LIGHT_CANCEL),
@@ -75,6 +76,7 @@ export const WEAPONS = {
     },
     scaling: { strength: 0.006, dexterity: 0.006, faith: 0.008, abyss: 0.002 },
     element: { type: 'holy', share: 0.20 },
+    visual: { kind: 'longsword', len: 43, width: 3.4, guard: 6, blade: '#aebfd2', edge: '#39424e', shine: '#f4f9ff', grip: '#3a2a1c', gem: '#e8c877', trail: '#cfe4ff', offhand: null },
     combo: [
       atk(0.060, 0.090, 0.140, 15, 1, 13, 78, 150, LIGHT_CANCEL),
       atk(0.060, 0.090, 0.150, 17, 1, 13, 78, 172, LIGHT_CANCEL),
@@ -93,6 +95,7 @@ export const WEAPONS = {
     },
     scaling: { strength: 0.002, dexterity: 0.014, faith: 0.002, abyss: 0.006 },
     element: { type: 'abyssal', share: 0.15 },
+    visual: { kind: 'daggers', len: 27, width: 2.4, guard: 3.5, blade: '#d8c9c9', edge: '#4a2028', shine: '#fff0f0', grip: '#2c1418', gem: '#c81e1e', trail: '#ff8090', offhand: { len: 25, width: 2.2, angleOffset: -0.55 } },
     combo: [
       atk(0.035, 0.060, 0.080, 8, 1, 8, 56, 170, LIGHT_CANCEL, { bleed: 12 }),
       atk(0.035, 0.060, 0.080, 8, 1, 8, 56, 185, LIGHT_CANCEL, { bleed: 12 }),
@@ -159,6 +162,26 @@ export const RELICS = {
     'طلسم گام سبک', 'Quickstep Charm',
     'غلتیدن سبک‌تر می‌شود؛ هزینهٔ استقامت غلت −۱۵٪.',
     'Rolling feels lighter; roll stamina cost \u221215%.'),
+  frost_heart: relic('frost_heart', 2, 'rare', 'any', 'frostBuildup', 14,
+    'قلب یخبندان', 'Frost Heart',
+    'قلبی که در برفِ گذرگاه یخ زده؛ هر ضربه +۱۴ انباشت سرمازدگی.',
+    'A heart frozen in the pass snow; +14 frost buildup per hit.'),
+  golden_rosary: relic('golden_rosary', 2, 'rare', 'holy', 'flaskHeal', 14,
+    'تسبیح طلایی', 'Golden Rosary',
+    'دانه‌هایش هنوز گرم‌اند؛ درمان هر جرعه +۱۴.',
+    'Its beads are still warm; flask healing +14.'),
+  blood_rose: relic('blood_rose', 2, 'epic', 'abyssal', 'bleedBuildup', 14,
+    'رز خون', 'Blood Rose',
+    'رز سرخِ جنگل که از خون تغذیه می‌کند؛ هر ضربه +۱۴ انباشت خون‌ریزی.',
+    'A crimson-forest rose fed on blood; +14 bleed buildup per hit.'),
+  ember_core: relic('ember_core', 2, 'epic', 'any', 'burnBuildup', 14,
+    'هستهٔ اخگر', 'Ember Core',
+    'هستهٔ کورهٔ دژ خاکستر؛ هر ضربه +۱۴ انباشت سوختگی.',
+    'The core of the Ashen forge; +14 burn buildup per hit.'),
+  void_heart: relic('void_heart', 3, 'legendary', 'abyssal', 'corruptionBuildup', 16,
+    'قلب مغاک', 'Void Heart',
+    'در تاریکی مغاک می‌تپد؛ هر ضربه +۱۶ انباشت فساد.',
+    'It beats in the dark of the Abyss; +16 corruption buildup per hit.'),
   executioners_mark: relic('executioners_mark', 2, 'epic', 'abyssal', 'counterMul', 0.25,
     'نشان جلاد', "Executioner's Mark",
     'ضربهٔ پس از دفع یا گریز بی‌نقص، ۲۵٪ مرگبارتر است.',
@@ -303,6 +326,36 @@ export const ITEMS = {
     'روح نگهبان دروازه', 'Soul of the Gate Guardian',
     'روح نگهبانی که قرن‌ها جلوی دروازه ایستاد؛ مصرفش ۱۵۰۰ روح می‌دهد، یا نگهش دار.',
     'Soul of the guardian who stood at the gate for centuries; consume for 1500 souls, or keep it.'),
+  ember_sigil: item('ember_sigil', 'key', 'rare', 1, null, 0,
+    'نشان اخگر', 'Ember Sigil',
+    'نشان بهرام؛ ارتقای سلاح نزد او ارزان‌تر می‌شود.',
+    "Bahram's sigil; his weapon upgrades cost less."),
+  grave_salt: item('grave_salt', 'consumable', 'uncommon', 5,
+    { key: 'cleanseStatus', value: 1 }, 30,
+    'نمک گور', 'Grave Salt',
+    'همهٔ انباشت وضعیت‌ها را پاک می‌کند.', 'Clears all status buildup.'),
+  pilgrim_lantern: item('pilgrim_lantern', 'key', 'rare', 1, null, 0,
+    'چراغ زائر', 'Pilgrim Lantern',
+    'مهِ گذرگاه کمتر راه را می‌پوشاند.', 'The pass fog hides less of the road.'),
+  oathblade: item('oathblade', 'key', 'epic', 1, null, 0,
+    'تیغهٔ سوگند', 'Oathblade',
+    'شمشیر کاوه، وفادارتر از صاحبش.', "Kaveh's sword, more faithful than its master."),
+  cloth_doll: item('cloth_doll', 'key', 'rare', 1, null, 0,
+    'عروسک پارچه‌ای', 'Cloth Doll',
+    'در تاریکی، کمتر تنها می‌مانی.', 'In the dark, you are less alone.'),
+  bishops_seal: item('bishops_seal', 'key', 'epic', 1, null, 0,
+    'مهر اسقف', "Bishop's Seal",
+    'درهای زیارتگاه به رویت باز می‌ماند.', 'The shrine doors stay open to you.'),
+  ashen_warden_soul: item('ashen_warden_soul', 'bossSoul', 'legendary', 1,
+    { key: 'gainSouls', value: 3500 }, 3500,
+    'روح نگهبان خاکستر', 'Soul of the Ashen Warden',
+    'روح نگهبان کوره؛ مصرفش ۳۵۰۰ روح می‌دهد، یا نگهش دار.',
+    'Soul of the forge warden; consume for 3500 souls, or keep it.'),
+  abyss_sovereign_soul: item('abyss_sovereign_soul', 'bossSoul', 'legendary', 1,
+    { key: 'gainSouls', value: 6000 }, 6000,
+    'روح فرمانروای مغاک', 'Soul of the Abyss Sovereign',
+    'روح فرمانروای مغاک؛ مصرفش ۶۰۰۰ روح می‌دهد، یا نگهش دار.',
+    'Soul of the Abyss Sovereign; consume for 6000 souls, or keep it.'),
   nameless_saint_soul: item('nameless_saint_soul', 'bossSoul', 'legendary', 1,
     { key: 'gainSouls', value: 2500 }, 2500,
     'روح قدیس بی‌نام', 'Soul of the Nameless Saint',
@@ -334,8 +387,28 @@ export const ENEMY_LOOT = {
     { item: 'stamina_tonic', chance: 0.25, min: 1, max: 1 },
     { item: 'ember_heart', chance: 0.12, min: 1, max: 1 },
   ] },
+  cultist: { souls: { min: 90, max: 90 }, drops: [
+    { item: 'soul_shard', chance: 0.30, min: 1, max: 1 },
+    { item: 'cleansing_salt', chance: 0.20, min: 1, max: 1 } ] },
+  acolyte: { souls: { min: 110, max: 110 }, drops: [
+    { item: 'cleansing_salt', chance: 0.35, min: 1, max: 1 },
+    { item: 'soul_shard', chance: 0.25, min: 1, max: 1 },
+    { item: 'frost_crystal', chance: 0.08, min: 1, max: 1 } ] },
+  thorn: { souls: { min: 120, max: 120 }, drops: [
+    { item: 'grave_ash', chance: 0.40, min: 1, max: 2 },
+    { item: 'throwing_knife', chance: 0.20, min: 1, max: 2 },
+    { item: 'pale_iron', chance: 0.12, min: 1, max: 1 } ] },
+  ember: { souls: { min: 150, max: 150 }, drops: [
+    { item: 'ember_heart', chance: 0.22, min: 1, max: 1 },
+    { item: 'firebomb', chance: 0.25, min: 1, max: 1 },
+    { item: 'pale_iron', chance: 0.30, min: 1, max: 1 } ] },
+  shade: { souls: { min: 140, max: 140 }, drops: [
+    { item: 'soul_shard', chance: 0.35, min: 1, max: 2 },
+    { item: 'grave_ash', chance: 0.30, min: 1, max: 2 },
+    { item: 'frost_crystal', chance: 0.10, min: 1, max: 1 } ] },
+  dummy: { souls: { min: 0, max: 0 }, drops: [] },
   boss: { souls: { min: 600, max: 600 }, drops: [
-    { item: 'gate_guardian_soul', chance: 1, min: 1, max: 1 },
+    // boss soul item itself is granted via registry BOSS_SOUL_ITEM (v7)
     { item: 'gate_key', chance: 1, min: 1, max: 1 },
     { item: 'pale_iron', chance: 1, min: 3, max: 3 },
   ] },
@@ -406,6 +479,12 @@ export const ENEMY_RESISTANCES = {
   wraith: { physical: 0.55, holy: 1.40, abyssal: 0.80, fire: 1.10, frost: 0.70, curse: 1.15 },
   brute:  { physical: 0.80, holy: 1.00, abyssal: 1.00, fire: 0.90, frost: 1.20, curse: 0.90 },
   boss:   { physical: 0.90, holy: 1.10, abyssal: 1.10, fire: 0.85, frost: 0.85, curse: 0.50 },
+  cultist:{ physical: 1.00, holy: 0.70, abyssal: 1.20, fire: 1.00, frost: 1.00, curse: 0.60 },
+  acolyte:{ physical: 0.95, holy: 0.45, abyssal: 1.30, fire: 0.90, frost: 1.05, curse: 0.70 },
+  thorn:  { physical: 0.90, holy: 1.05, abyssal: 0.95, fire: 1.35, frost: 0.80, curse: 1.00 },
+  ember:  { physical: 0.85, holy: 1.10, abyssal: 0.95, fire: 0.35, frost: 1.35, curse: 0.90 },
+  shade:  { physical: 0.60, holy: 1.35, abyssal: 0.55, fire: 1.05, frost: 0.85, curse: 0.80 },
+  dummy:  { physical: 1.00, holy: 1.00, abyssal: 1.00, fire: 1.00, frost: 1.00, curse: 1.00 },
 };
 
 // ------------------------------------------------------------ pure helpers
@@ -476,7 +555,7 @@ export function canEquipRelic(equipped, relicId, maxSlots = DEFAULT_RELIC_SLOTS)
 // Form bonuses mirror player.js: devil +18% damage; angel flask heal
 // 58 instead of 42 (+16) and +10% holy; human +5% souls, +4 stamina regen.
 export function computeStats(base = {}, weapon = 'longsword', relics = [],
-  skills = [], attrs = {}, morality = 0) {
+  skills = [], attrs = {}, morality = 0, opts = {}) {
   base = base && typeof base === 'object' ? base : {};
   attrs = attrs && typeof attrs === 'object' ? attrs : {};
   const unknown = [];
@@ -510,18 +589,23 @@ export function computeStats(base = {}, weapon = 'longsword', relics = [],
   const damageMul = 1 + F('damageMul') + (formFx.damageMul || 0);
   const typeMul = (t) => 1 + F(t + 'DamageMul') + (formFx[t + 'DamageMul'] || 0);
 
+  const upLevel = clamp(Math.round(num(opts.upgradeLevel, 0)), 0, MAX_WEAPON_LEVEL);
+  const infusion = INFUSIONS[opts.infusion] || null;
+  const elemType = infusion ? infusion.damageType : (wpn.element ? wpn.element.type : null);
+  const elemShare = infusion ? infusion.share : (wpn.element ? wpn.element.share : 0);
   const scaleAttack = (a) => {
-    const physical = a.damage * (1 - (wpn.element ? wpn.element.share : 0));
-    const elemental = wpn.element ? a.damage * wpn.element.share : 0;
+    const physical = a.damage * (1 - elemShare);
+    const elemental = a.damage * elemShare;
     const buildup = { ...(a.statusBuildup || {}) };
+    if (infusion && infusion.status) buildup[infusion.status] = (buildup[infusion.status] || 0) + infusion.buildup;
     for (const s of Object.keys(STATUS_DEFS))
       if (F(s + 'Buildup')) buildup[s] = (buildup[s] || 0) + F(s + 'Buildup');
     return {
       ...a, cancel: { ...a.cancel, into: [...a.cancel.into] },
-      damage: Math.round(physical * attackPower * damageMul * typeMul('physical')),
+      damage: Math.round(physical * attackPower * damageMul * typeMul('physical') * weaponLevelMul(upLevel)),
       elementalDamage: Math.round(elemental * attackPower * damageMul *
-        (wpn.element ? typeMul(wpn.element.type) : 1)),
-      elementalType: wpn.element ? wpn.element.type : null,
+        (elemType ? typeMul(elemType) : 1) * weaponLevelMul(upLevel)),
+      elementalType: elemType,
       stamina: Math.max(1, Math.round(a.stamina)),
       statusBuildup: Object.keys(buildup).length ? buildup : null,
     };
@@ -529,6 +613,8 @@ export function computeStats(base = {}, weapon = 'longsword', relics = [],
 
   return {
     form, weaponId: wpn.id, attrs: A, effects: fx, unknown,
+    upgradeLevel: upLevel, infusion: infusion ? infusion.id : null,
+    weaponVisual: weaponVisual(wpn.id, { level: upLevel, infusion: infusion ? infusion.id : null }),
     maxHp: Math.max(1, Math.round(num(base.maxHp ?? base.hp, 100)
       + (A.vitality - 10) * 7 + F('maxHp'))),
     maxStamina: Math.max(1, Math.round(num(base.maxStamina ?? base.st, 100)
@@ -563,4 +649,282 @@ export function computeStats(base = {}, weapon = 'longsword', relics = [],
       plunge: scaleAttack(wpn.plunge),
     },
   };
+}
+
+// ============================================ audit3 systems (v7 slice B)
+// ---------------------------------------------------------------- weapons
+export const MAX_WEAPON_LEVEL = 10;
+export const weaponLevelMul = level =>
+  1 + 0.08 * clamp(Math.round(num(level, 0)), 0, MAX_WEAPON_LEVEL);
+export const INFUSIONS = {
+  frost: { id: 'frost', material: 'frost_crystal', materialCount: 1, souls: 400,
+    damageType: 'frost', share: 0.35, status: 'frost', buildup: 18, tint: '#9fd4ff',
+    name: { fa: 'آغشته به سرما', en: 'Frost-infused' } },
+  ember: { id: 'ember', material: 'ember_heart', materialCount: 1, souls: 400,
+    damageType: 'fire', share: 0.35, status: 'burn', buildup: 18, tint: '#ff8a3a',
+    name: { fa: 'آغشته به آتش', en: 'Ember-infused' } },
+  holy: { id: 'holy', material: 'cleansing_salt', materialCount: 2, souls: 400,
+    damageType: 'holy', share: 0.35, status: null, buildup: 0, tint: '#f0d48a',
+    name: { fa: 'آغشته به نور', en: 'Holy-infused' } },
+  abyssal: { id: 'abyssal', material: 'grave_ash', materialCount: 3, souls: 400,
+    damageType: 'abyssal', share: 0.35, status: 'corruption', buildup: 16, tint: '#b48ae0',
+    name: { fa: 'آغشته به مغاک', en: 'Abyss-infused' } },
+};
+// Distinct hero-render data per weapon (audit3 #20). sprites.js consumes it;
+// level adds a brighter shine, infusion tints blade/trail.
+export function weaponVisual(weaponId, opts = {}) {
+  const w = WEAPONS[weaponId] || WEAPONS.longsword;
+  const v = { ...w.visual, weaponId: w.id,
+    level: clamp(Math.round(num(opts.level, 0)), 0, MAX_WEAPON_LEVEL),
+    infusion: INFUSIONS[opts.infusion] ? opts.infusion : null };
+  if (v.infusion) { v.tint = INFUSIONS[v.infusion].tint; v.trail = v.tint; }
+  if (v.level >= 5) v.shine = '#ffffff';
+  if (v.level >= 10) v.gem = '#ffe9a8';
+  return v;
+}
+export const weaponStateOf = (progress, weaponId) => {
+  const s = progress?.weaponUpgrades?.[weaponId] || {};
+  return { level: clamp(Math.round(num(s.level, 0)), 0, MAX_WEAPON_LEVEL),
+    infusion: INFUSIONS[s.infusion] ? s.infusion : null };
+};
+// Blacksmith (audit3 #19): upgrade / infusion / craft. Pure progress
+// mutation; souls live on progress.souls OR the caller passes opts.souls and
+// applies result.soulsDelta to P.souls. opts.priceMul = faction/trust mul.
+export const upgradeCost = level => { // level = current level
+  const l = clamp(Math.round(num(level, 0)), 0, MAX_WEAPON_LEVEL);
+  return l >= MAX_WEAPON_LEVEL ? null
+    : { souls: 150 + l * 120, material: 'pale_iron', materialCount: 1 + Math.floor(l / 3) };
+};
+function spendCheck(progress, cost, opts) {
+  const souls = num(opts.souls ?? progress?.souls, 0);
+  const price = Math.round(cost.souls * num(opts.priceMul, 1));
+  if (souls < price) return { ok: false, reason: 'not-enough-souls', price };
+  if (cost.material && (progress?.items?.[cost.material] || 0) < cost.materialCount)
+    return { ok: false, reason: 'not-enough-material', price,
+      material: cost.material, need: cost.materialCount };
+  return { ok: true, price };
+}
+function spend(progress, cost, price, opts) {
+  if (cost.material) progress.items[cost.material] -= cost.materialCount;
+  if (opts.souls === undefined && Number.isFinite(progress.souls))
+    progress.souls -= price;
+  return -price;
+}
+export function upgradeWeapon(progress, weaponId, opts = {}) {
+  if (!progress || !WEAPONS[weaponId]) return { ok: false, reason: 'unknown-weapon' };
+  if (!progress.weaponsOwned?.includes(weaponId)) return { ok: false, reason: 'not-owned' };
+  const cur = weaponStateOf(progress, weaponId);
+  const cost = upgradeCost(cur.level);
+  if (!cost) return { ok: false, reason: 'max-level', level: cur.level };
+  const chk = spendCheck(progress, cost, opts);
+  if (!chk.ok) return { ...chk, cost, level: cur.level };
+  progress.weaponUpgrades = progress.weaponUpgrades || {};
+  progress.weaponUpgrades[weaponId] = { level: cur.level + 1, infusion: cur.infusion };
+  return { ok: true, level: cur.level + 1, cost, price: chk.price,
+    soulsDelta: spend(progress, cost, chk.price, opts) };
+}
+export function infuseWeapon(progress, weaponId, infusionId, opts = {}) {
+  const inf = INFUSIONS[infusionId];
+  if (!progress || !WEAPONS[weaponId] || !inf) return { ok: false, reason: 'unknown' };
+  if (!progress.weaponsOwned?.includes(weaponId)) return { ok: false, reason: 'not-owned' };
+  const cur = weaponStateOf(progress, weaponId);
+  if (cur.infusion === infusionId) return { ok: false, reason: 'already-infused' };
+  const cost = { souls: inf.souls, material: inf.material, materialCount: inf.materialCount };
+  const chk = spendCheck(progress, cost, opts);
+  if (!chk.ok) return { ...chk, cost };
+  progress.weaponUpgrades = progress.weaponUpgrades || {};
+  progress.weaponUpgrades[weaponId] = { level: cur.level, infusion: infusionId };
+  return { ok: true, infusion: infusionId, cost, price: chk.price,
+    soulsDelta: spend(progress, cost, chk.price, opts) };
+}
+export const CRAFT_RECIPES = {
+  firebomb: { id: 'firebomb', out: 'firebomb', outCount: 1, souls: 30,
+    materials: { ember_heart: 1, grave_ash: 1 } },
+  frost_bomb: { id: 'frost_bomb', out: 'frost_bomb', outCount: 1, souls: 30,
+    materials: { frost_crystal: 1, grave_ash: 1 } },
+  cleansing_salt: { id: 'cleansing_salt', out: 'cleansing_salt', outCount: 1, souls: 20,
+    materials: { grave_ash: 2 } },
+  stamina_tonic: { id: 'stamina_tonic', out: 'stamina_tonic', outCount: 1, souls: 20,
+    materials: { grave_ash: 1 } },
+  soul_shard: { id: 'soul_shard', out: 'soul_shard', outCount: 1, souls: 0,
+    materials: { grave_ash: 3 } },
+};
+export function craftItem(progress, recipeId, opts = {}) {
+  const r = CRAFT_RECIPES[recipeId];
+  if (!progress || !r || !ITEMS[r.out]) return { ok: false, reason: 'unknown-recipe' };
+  for (const [m, n] of Object.entries(r.materials))
+    if ((progress.items?.[m] || 0) < n)
+      return { ok: false, reason: 'not-enough-material', material: m, need: n };
+  const chk = spendCheck(progress, { souls: r.souls }, opts);
+  if (!chk.ok) return chk;
+  for (const [m, n] of Object.entries(r.materials)) progress.items[m] -= n;
+  progress.items[r.out] = Math.min(ITEMS[r.out].stack,
+    (progress.items[r.out] || 0) + r.outCount);
+  return { ok: true, item: r.out, count: r.outCount, price: chk.price,
+    soulsDelta: spend(progress, { souls: r.souls }, chk.price, opts) };
+}
+// Sell (audit3 #18): keys never sell; boss souls sell at soulValue by
+// choice; everything else half its soulValue (min 5). opts.priceMul from
+// faction/trust. Mutates progress.items; caller adds soulsDelta to P.souls
+// (or progress.souls is updated when opts.souls is not passed).
+export function sellPrice(itemId, opts = {}) {
+  const it = ITEMS[itemId];
+  if (!it || it.kind === 'key') return 0;
+  const base = it.kind === 'bossSoul' ? it.soulValue
+    : Math.max(5, Math.floor((it.soulValue || 20) / 2));
+  return Math.max(1, Math.round(base * num(opts.priceMul, 1)));
+}
+export function sellItem(progress, itemId, qty = 1, opts = {}) {
+  const price = sellPrice(itemId, opts);
+  if (!progress || !price) return { ok: false, reason: 'not-sellable' };
+  const have = progress.items?.[itemId] || 0;
+  const n = clamp(Math.round(num(qty, 1)), 1, Math.max(1, have));
+  if (!have) return { ok: false, reason: 'not-owned' };
+  progress.items[itemId] = have - n;
+  const gain = price * n;
+  if (opts.souls === undefined && Number.isFinite(progress.souls))
+    progress.souls += gain;
+  return { ok: true, item: itemId, count: n, price, soulsDelta: gain };
+}
+export const sellableItems = progress => Object.entries(progress?.items || {})
+  .filter(([id, n]) => n > 0 && sellPrice(id) > 0)
+  .map(([id, n]) => ({ id, count: n, price: sellPrice(id) }));
+
+// ------------------------------------------------------------- projectiles
+// One projectile shape for player AND enemies (audit3 #2): ownerTeam decides
+// who it can hit; damage/damageType/status travel with it; mask lists the
+// teams it may collide with. Legacy {kind,friendly,dmg} is normalised.
+export const TEAM = { PLAYER: 'player', ENEMY: 'enemy' };
+let projSeq = 0;
+export function makeProjectile(o = {}) {
+  const ownerTeam = o.ownerTeam || (o.friendly || o.kind === 'player'
+    ? TEAM.PLAYER : TEAM.ENEMY);
+  return {
+    id: ++projSeq, x: num(o.x, 0), y: num(o.y, 0),
+    vx: num(o.vx, 0), vy: num(o.vy, 0), t: num(o.t, 0),
+    life: num(o.life, 4), r: num(o.r, 6),
+    kind: o.kind || (ownerTeam === TEAM.PLAYER ? 'player' : 'curse'),
+    ownerTeam, friendly: ownerTeam === TEAM.PLAYER,
+    mask: o.mask || [ownerTeam === TEAM.PLAYER ? TEAM.ENEMY : TEAM.PLAYER],
+    damage: num(o.damage ?? o.dmg, ownerTeam === TEAM.PLAYER ? 18 : 12),
+    dmg: num(o.damage ?? o.dmg, ownerTeam === TEAM.PLAYER ? 18 : 12),
+    damageType: o.damageType || (o.kind === 'holy' ? 'holy' : 'physical'),
+    status: o.status || null, buildup: num(o.buildup, 0),
+    poise: num(o.poise, 1), ground: !!o.ground,
+    gravity: num(o.gravity, o.ground ? 0 : 90),
+    pierce: !!o.pierce, hitSet: o.hitSet || new Set(),
+    color: o.color || null, source: o.source || null,
+  };
+}
+export const makePlayerProjectile = (itemId, x, y, dir, opts = {}) => {
+  const fx = ITEMS[itemId]?.effect || {};
+  return makeProjectile({ x, y, vx: dir * num(opts.speed, 420), vy: num(opts.vy, -40),
+    kind: 'player', ownerTeam: TEAM.PLAYER, source: itemId,
+    damage: fx.value ?? opts.damage ?? 18,
+    damageType: fx.damageType || 'physical',
+    status: fx.statusBuildup ? Object.keys(fx.statusBuildup)[0] : null,
+    buildup: fx.statusBuildup ? Object.values(fx.statusBuildup)[0] : 0, ...opts });
+};
+export const makeEnemyProjectile = (o = {}) =>
+  makeProjectile({ ownerTeam: TEAM.ENEMY, ...o });
+export const normalizeProjectile = p =>
+  (p && p.ownerTeam && p.mask) ? p : Object.assign(p || {}, makeProjectile(p || {}));
+export const projectileCanHit = (p, team) =>
+  !!p && (p.mask || []).includes(team) && p.ownerTeam !== team;
+// Entity body: x = centre, y = top (physics.js convention).
+export function projectileHitTest(p, e, pad = 0) {
+  if (!p || !e || e.dead) return false;
+  const hw = (e.type === 'boss' ? 30 : e.type === 'brute' || e.type === 'thorn' ||
+    e.type === 'ember' ? 17 : 11) + (p.r || 6) + pad;
+  const hh = e.type === 'boss' ? 58 : e.type === 'brute' || e.type === 'thorn' ||
+    e.type === 'ember' ? 50 : (e.type === 'wraith' || e.type === 'shade') ? 34 : 42;
+  return Math.abs(p.x - e.x) < hw && p.y > e.y - pad && p.y < e.y + hh + pad;
+}
+// Returns first valid target hit (and records it for pierce), else null.
+export function resolveProjectileHit(p, targets) {
+  normalizeProjectile(p);
+  for (const e of targets || []) {
+    if (!e || e.dead || p.hitSet.has(e)) continue;
+    if (!projectileCanHit(p, e.type === 'player' ? TEAM.PLAYER : TEAM.ENEMY)) continue;
+    if (projectileHitTest(p, e)) { p.hitSet.add(e); return e; }
+  }
+  return null;
+}
+export function stepProjectile(p, dt) {
+  normalizeProjectile(p);
+  p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+  if (!p.ground) p.vy += p.gravity * dt;
+  return p.t < p.life && p.y < 440;
+}
+
+// ------------------------------------------------- abilities: seal + dash
+export const ABILITIES = {
+  'holy-seal': { id: 'holy-seal', name: { fa: 'مهر مقدس', en: 'Holy Seal' },
+    desc: { fa: 'درهای مهرشده را باز می‌کند.', en: 'Opens sealed gates.' } },
+  'shadow-dash': { id: 'shadow-dash', name: { fa: 'گام سایه', en: 'Shadow Dash' },
+    desc: { fa: 'در هوا یا زمین به جلو جهش کن؛ از شکاف‌ها و ضربه‌ها رد شو.',
+      en: 'Dash forward on ground or air; cross rifts and through attacks.' } },
+};
+export const hasAbility = (progress, id) => !!progress?.abilities?.includes(id);
+// Gate state (audit3 #9): seal gates open with the Holy Seal ability (or a
+// recorded unseal), dash rifts with Shadow Dash, boss gates when boss dead.
+export function gateState(gate, progress, bossDead = false) {
+  if (!gate) return { open: true, reason: 'no-gate' };
+  if (gate.kind === 'boss')
+    return bossDead ? { open: true, reason: 'boss-dead' }
+      : { open: false, reason: 'boss-alive', need: gate.boss || null };
+  if (gate.kind === 'seal') {
+    if (progress?.unsealedGates?.includes(gate.id)) return { open: true, reason: 'unsealed' };
+    return hasAbility(progress, 'holy-seal')
+      ? { open: true, reason: 'holy-seal', canUnseal: true }
+      : { open: false, reason: 'sealed', need: 'holy-seal' };
+  }
+  if (gate.kind === 'dash')
+    return hasAbility(progress, 'shadow-dash')
+      ? { open: true, reason: 'shadow-dash' }
+      : { open: false, reason: 'rift', need: 'shadow-dash' };
+  return { open: true, reason: 'open' };
+}
+export const isGateOpen = (gate, progress, bossDead) =>
+  gateState(gate, progress, bossDead).open;
+export function unsealGate(progress, gate) {
+  if (!progress || !gate || gate.kind !== 'seal') return { ok: false, reason: 'not-sealed' };
+  if (!hasAbility(progress, 'holy-seal')) return { ok: false, reason: 'need-holy-seal' };
+  progress.unsealedGates = progress.unsealedGates || [];
+  if (!progress.unsealedGates.includes(gate.id)) progress.unsealedGates.push(gate.id);
+  return { ok: true, gate: gate.id };
+}
+// Shadow Dash as a real move (audit3 #10): pure state machine on a
+// player-like object. Integrator: on dash input call startShadowDash(P,dir,
+// progress); each frame tickShadowDash(P,dt) before collide; while
+// P.dashT>0 skip normal accel (vx is owned here) — iframes included.
+export const SHADOW_DASH = { time: 0.22, speed: 760, cooldown: 0.55,
+  stamina: 14, iframes: 0.26, airUses: 1 };
+export function canShadowDash(P, progress) {
+  return hasAbility(progress, 'shadow-dash') && !P.dead &&
+    (P.dashCD || 0) <= 0 && P.dashT === undefined &&
+    (P.onG || (P.airDashes || 0) < SHADOW_DASH.airUses) &&
+    (P.st === undefined || P.st >= SHADOW_DASH.stamina);
+}
+export function startShadowDash(P, dir, progress) {
+  if (!canShadowDash(P, progress)) return false;
+  P.dashDir = Math.sign(dir) || P.dir || 1; P.dir = P.dashDir;
+  P.dashT = 0; P.dashCD = SHADOW_DASH.cooldown;
+  if (!P.onG) P.airDashes = (P.airDashes || 0) + 1;
+  if (P.st !== undefined) P.st = Math.max(0, P.st - SHADOW_DASH.stamina);
+  P.ifr = Math.max(P.ifr || 0, SHADOW_DASH.iframes);
+  P.vx = P.dashDir * SHADOW_DASH.speed; P.vy = Math.min(P.vy || 0, 0);
+  P.atkT = undefined; P.rollT = undefined;
+  return true;
+}
+export function tickShadowDash(P, dt) {
+  if (P.dashCD > 0) P.dashCD = Math.max(0, P.dashCD - dt);
+  if (P.onG) P.airDashes = 0;
+  if (P.dashT === undefined) return false;
+  P.dashT += dt;
+  const p = P.dashT / SHADOW_DASH.time;
+  if (p >= 1) { P.dashT = undefined; P.vx = (P.dashDir || P.dir) * 300; return false; }
+  P.vx = (P.dashDir || P.dir) * SHADOW_DASH.speed * (1 - 0.35 * p);
+  P.vy = Math.min(P.vy || 0, 40); // hover through the dash
+  return true;
 }

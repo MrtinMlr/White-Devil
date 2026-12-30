@@ -58,32 +58,55 @@ function boot(g, x, y, dir, c, cD) { // x,y = ankle; toe forward
   px(g, x + (dir > 0 ? 0 : -7), y - 2, 7, 3, c);
   px(g, x - 3, y + 1, 8, 1, cD);
 }
-function drawSword(g, hx, hy, dir, ang, len, mor, trail) {
+// Weapon visual data mirrors progression.WEAPON_VISUALS (kept local so
+// sprites.js stays import-light; registry tests cross-check the ids).
+export const WEAPON_SPRITES = {
+  longsword: { len: 43, width: 3.4, guard: 6, blade: '#aebfd2', edge: '#39424e', shine: '#f4f9ff', grip: '#3a2a1c', gem: '#e8c877', trail: '#cfe4ff', offhand: null },
+  greatsword: { len: 56, width: 5.2, guard: 9, blade: '#c8d2de', edge: '#39424e', shine: '#ffffff', grip: '#241a30', gem: '#a678ff', trail: '#c4a6ff', offhand: null },
+  daggers: { len: 27, width: 2.4, guard: 3.5, blade: '#d8c9c9', edge: '#4a2028', shine: '#fff0f0', grip: '#2c1418', gem: '#c81e1e', trail: '#ff8090', offhand: { len: 25, width: 2.2, angleOffset: -0.55 } },
+};
+const INFUSION_TINT = { frost: '#9fd4ff', ember: '#ff8a3a', holy: '#f0d48a', abyssal: '#b48ae0' };
+export function resolveWeaponSprite(weapon) {
+  if (weapon && typeof weapon === 'object' && weapon.len) return weapon;
+  const id = typeof weapon === 'string' ? weapon : weapon?.weaponId || weapon?.id;
+  const base = { ...(WEAPON_SPRITES[id] || WEAPON_SPRITES.longsword) };
+  if (weapon && typeof weapon === 'object') {
+    if (weapon.infusion && INFUSION_TINT[weapon.infusion]) {
+      base.tint = INFUSION_TINT[weapon.infusion]; base.trail = base.tint; }
+    if ((weapon.level || 0) >= 10) base.gem = '#ffe9a8';
+  }
+  return base;
+}
+function drawSword(g, hx, hy, dir, ang, len, mor, trail, vis) {
+  const V = vis || WEAPON_SPRITES.longsword;
   const dx = Math.sin(ang) * dir, dy = -Math.cos(ang);
   const tipx = hx + dx * len, tipy = hy + dy * len;
   if (trail) { // arc smear: fan of translucent blade ghosts
     for (let i = 1; i <= 4; i++) {
       const a = ang - trail * i * 0.16, tx = hx + Math.sin(a) * dir * len, ty = hy - Math.cos(a) * len;
       g.globalAlpha = 0.20 - i * 0.04;
-      poly(g, [[hx, hy], [tipx, tipy], [tx, ty]], mor < -25 ? '#ff8090' : '#cfe4ff');
+      poly(g, [[hx, hy], [tipx, tipy], [tx, ty]], V.tint || V.trail || (mor < -25 ? '#ff8090' : '#cfe4ff'));
     }
     g.globalAlpha = 1;
   }
   const nx = -dy * dir, ny = dx * dir; // blade normal
   // blade: dark edge, steel body, bright fuller shine, tip
-  poly(g, [[hx + nx * 3.4, hy + ny * 3.4], [tipx, tipy], [hx - nx * 3.4, hy - ny * 3.4]], '#39424e');
-  poly(g, [[hx + nx * 2.4, hy + ny * 2.4], [tipx - dx * 3, tipy - dy * 3], [hx - nx * 2.4, hy - ny * 2.4]], '#aebfd2');
-  linePx(g, hx + nx * 0.7, hy + ny * 0.7, tipx - dx * 6, tipy - dy * 6, 2, '#f4f9ff');
-  linePx(g, hx - nx * 1.2, hy - ny * 1.2, tipx - dx * 9, tipy - dy * 9, 1, '#6d8098');
+  const w2 = V.width || 3.4;
+  poly(g, [[hx + nx * w2, hy + ny * w2], [tipx, tipy], [hx - nx * w2, hy - ny * w2]], V.edge);
+  poly(g, [[hx + nx * w2 * 0.7, hy + ny * w2 * 0.7], [tipx - dx * 3, tipy - dy * 3], [hx - nx * w2 * 0.7, hy - ny * w2 * 0.7]], V.tint || V.blade);
+  linePx(g, hx + nx * 0.7, hy + ny * 0.7, tipx - dx * 6, tipy - dy * 6, 2, V.shine);
+  linePx(g, hx - nx * 1.2, hy - ny * 1.2, tipx - dx * 9, tipy - dy * 9, 1, V.edge);
   // crossguard + grip + pommel gem
-  linePx(g, hx + nx * 6, hy + ny * 6, hx - nx * 6, hy - ny * 6, 3, '#8a6420');
-  linePx(g, hx + nx * 6, hy + ny * 6, hx - nx * 6, hy - ny * 6, 1, '#e8c877');
-  linePx(g, hx, hy, hx - dx * 7, hy - dy * 7, 3, '#3a2a1c');
-  px(g, hx - dx * 9 - 2, hy - dy * 9 - 2, 4, 4, mor < -25 ? '#d82438' : mor > 25 ? '#ffe9a8' : '#b01e2e');
+  const gd = V.guard || 6;
+  linePx(g, hx + nx * gd, hy + ny * gd, hx - nx * gd, hy - ny * gd, 3, '#8a6420');
+  linePx(g, hx + nx * gd, hy + ny * gd, hx - nx * gd, hy - ny * gd, 1, '#e8c877');
+  linePx(g, hx, hy, hx - dx * 7, hy - dy * 7, 3, V.grip);
+  px(g, hx - dx * 9 - 2, hy - dy * 9 - 2, 4, 4, V.gem);
   return [tipx, tipy];
 }
 
-export function drawHero(g, x, y, dir, pose, t, mor, flash) {
+export function drawHero(g, x, y, dir, pose, t, mor, flash, weapon) {
+  const VIS = resolveWeaponSprite(weapon); // audit3 #20 distinct weapons
   const C = heroPalette(mor, flash);
   const X = dx => x + dir * dx;
   // ground shadow
@@ -243,7 +266,13 @@ export function drawHero(g, x, y, dir, pose, t, mor, flash) {
   for (let i = 0; i < 3; i++) // layered pauldron lames
     px(g, shX + dir * 1 - 6 + i, shY - 3 + i * 4, 13 - i * 2, 4, i ? C.armor : C.armorL);
   px(g, shX + dir * 5, shY - 4, 3, 3, C.gold); // pauldron rivet
-  drawSword(g, handX, handY, dir, swordAng, 43, mor, trail);
+  drawSword(g, handX, handY, dir, swordAng, VIS.len, mor, trail, VIS);
+  if (VIS.offhand) { // twin daggers: second blade in the back hand
+    const bx = X(armB[0]), by = y + armB[1] + crouch * 0.4;
+    drawSword(g, bx, by, dir, swordAng + VIS.offhand.angleOffset,
+      VIS.offhand.len, mor, trail ? -trail : 0,
+      { ...VIS, width: VIS.offhand.width, offhand: null });
+  }
   px(g, handX - 3, handY - 3, 6, 6, C.skin); px(g, handX - 3, handY - 3, 6, 2, C.armorD); // gauntlet hand
   if (pose.mode === 'heal') { // flask raised
     const fx = X(6), fy = y - 40 + crouch;
@@ -543,8 +572,17 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     poly(g, [[shX - 15, shY], [shX + 15, shY], [x + 11, hipY + 2], [x - 11, hipY + 2]], F('#4a3d5e'));
     poly(g, [[shX - 15, shY], [shX, shY], [x - 2, hipY], [x - 11, hipY + 2]], F('#77688f'));
     const core = awake ? 0.55 + 0.45 * Math.sin(t * 3.4) : 0.15;
-    glowDither(g, shX + dir * 2, shY + 14, 17, '255,60,90', 0.4 * core);
-    px(g, shX + dir * 2 - 4, shY + 10, 8, 8, F('#ff3050')); px(g, shX + dir * 2 - 2, shY + 12, 4, 4, '#ffd0da');
+    const weakOn = e && e.weakT > 0; // audit3 #4 exposed weak point
+    glowDither(g, shX + dir * 2, shY + 14, weakOn ? 30 : 17,
+      weakOn ? '255,233,168' : '255,60,90', weakOn ? 0.75 : 0.4 * core);
+    const cs = weakOn ? 7 : 4;
+    px(g, shX + dir * 2 - cs, shY + 14 - cs, cs * 2, cs * 2, F(weakOn ? '#ffe9a8' : '#ff3050'));
+    px(g, shX + dir * 2 - 2, shY + 12, 4, 4, '#ffffff');
+    if (e && e.finisherT > 0) { // audit3 #5 finisher prompt marker
+      const bob2 = Math.sin(t * 8) * 2;
+      poly(g, [[x - 6, y - 96 + bob2], [x + 6, y - 96 + bob2], [x, y - 84 + bob2]], '#ffe9a8');
+      px(g, x - 1, y - 94 + bob2, 3, 6, '#241a12');
+    }
     px(g, x - 12, hipY - 2, 24, 5, F('#241a30')); px(g, x - 3, hipY - 2, 6, 5, F('#c49a3f'));
     // horned helm, burning eyes (dim while asleep)
     const hx = shX + dir * 3, hy = shY - 11;
@@ -600,4 +638,98 @@ export function drawWounded(g, x, y, t) {
   limb(g, x + 6, y - 9 + br, x + 26, y - 16 + Math.sin(t * 1.6) * 2, 4, '#a37f5c', '#3a2c20'); // reaching
   px(g, x - 22, y - 5, 12, 5, '#453626'); // legs under cloak
   px(g, x - 4, y - 8 + br, 8, 5, '#7d1420'); // wound
+}
+
+/* ---------------- NPC sprites (audit3 #21) ----------------
+   Every placed NPC has its OWN silhouette/palette/prop — no cultist reuse.
+   render.js wiring: drawNpcSprite(ctx, n.id, x, y, dir, G.time, false)
+   instead of drawEnemySprite(ctx,'cultist',...). */
+export const NPC_SPRITES = {
+  'wounded-knight': { robe: '#8a94a6', trim: '#c9a44a', skin: '#d9a878', prop: 'sword-down', hood: '#5d6675' },
+  pilgrim: { robe: '#6b5a44', trim: '#e8c877', skin: '#caa27e', prop: 'lantern', hood: '#4a3d2c' },
+  confessor: { robe: '#ddd2b8', trim: '#c49a3f', skin: '#e8ddc8', prop: 'mitre', hood: '#f0e6cc' },
+  'bell-ringer': { robe: '#4a5468', trim: '#e8c877', skin: '#caa27e', prop: 'bell', hood: '#333e4a' },
+  herbalist: { robe: '#3d5a3a', trim: '#a8c686', skin: '#dcb08a', prop: 'basket', hood: '#2c4430' },
+  'thorn-witch': { robe: '#5a2434', trim: '#e5484d', skin: '#e8c9b8', prop: 'antlers', hood: '#38161f' },
+  smith: { robe: '#4a342c', trim: '#ff8a3a', skin: '#b87a52', prop: 'hammer', hood: '#33241e' },
+  deserter: { robe: '#5d5a4a', trim: '#9aa3ad', skin: '#caa27e', prop: 'broken-sword', hood: '#3f3d32' },
+  'mirror-self': { robe: '#1d1233', trim: '#a678ff', skin: '#e9dcff', prop: 'mirror-mask', hood: '#0d0716' },
+  'nameless-pilgrim': { robe: '#3a3f4a', trim: '#7fd4ff', skin: '#d8dce2', prop: 'lantern', hood: '#242830' },
+  // narrative ids alias to the same definitions
+  wounded_knight: null, blacksmith: null, merchant: null,
+  forsaken_child: null, bishop_ghost: null,
+};
+NPC_SPRITES.wounded_knight = NPC_SPRITES['wounded-knight'];
+NPC_SPRITES.blacksmith = NPC_SPRITES.smith;
+NPC_SPRITES.merchant = NPC_SPRITES.herbalist;
+NPC_SPRITES.forsaken_child = { robe: '#7a6a8a', trim: '#e8c9d8', skin: '#e8c9b8', prop: 'doll', hood: '#55466a' };
+NPC_SPRITES.bishop_ghost = { robe: '#e9e2cc', trim: '#f0d48a', skin: '#f4f8ff', prop: 'mitre', hood: '#d8cdb0' };
+
+export function drawNpcSprite(g, npcId, x, y, dir, t, flash) {
+  const S = NPC_SPRITES[npcId] || NPC_SPRITES.pilgrim;
+  const F = c => flash ? '#ffffff' : c;
+  const X = dx => x + dir * dx;
+  const bob = Math.sin(t * 2.2 + x * 0.01) * 1.2;
+  dither(g, x - 13, y - 2, 26, 4, 'rgba(20,24,36,.35)', 3);
+  const small = npcId === 'forsaken_child';
+  const hgt = small ? 30 : 44;
+  const shY = y - hgt + bob, hipY = y - hgt * 0.45 + bob;
+  // robe/coat with wavy hem, trim line
+  const hem = [];
+  for (let i = 0; i <= 4; i++)
+    hem.push([x - 12 + i * 6, y - 2 - Math.abs(Math.sin(t * 2.6 + i * 1.7)) * 3]);
+  poly(g, [[x - 8, shY], [x + 8, shY], ...hem.reverse()], F(S.robe));
+  poly(g, [[x - 8, shY], [x - 2, shY], [x - 5, y - 4], [x - 11, y - 4]], F(S.hood));
+  linePx(g, x, shY + 3, x, y - 7, 2, F(S.trim));
+  px(g, x - 8, hipY, 16, 3, F(S.trim)); // belt/sash
+  // head: hood + face (own skin/eyes, not a cultist mask)
+  const hy = shY - 7;
+  poly(g, [[x - 8, hy + 7], [x - 6, hy - 6], [x, hy - 10], [x + 6, hy - 6], [x + 8, hy + 7]], F(S.hood));
+  px(g, x - 4, hy - 3, 8, 9, F(S.skin));
+  px(g, x + dir * 1, hy, 2, 2, '#241a12'); px(g, x - dir * 3, hy, 2, 2, '#241a12');
+  // prop = identity
+  const handX = X(13), handY = shY + 16;
+  limb(g, X(6), shY + 4, handX, handY, 4, F(S.robe), F(S.hood));
+  switch (S.prop) {
+    case 'lantern':
+      linePx(g, handX, handY, handX, handY + 8, 2, F('#3a2c20'));
+      glowDither(g, handX, handY + 14, 18, '255,205,110', 0.5);
+      px(g, handX - 4, handY + 8, 8, 11, F('#8a6420'));
+      px(g, handX - 2, handY + 10, 4, 7, '#ffe9a8'); break;
+    case 'hammer':
+      linePx(g, handX, handY, X(22), handY - 14, 4, F('#3a2c20'));
+      px(g, X(22) - 8, handY - 22, 16, 11, F('#55466a'));
+      px(g, X(22) - 8, handY - 22, 16, 3, F('#77688f'));
+      glowDither(g, x, shY + 14, 14, '255,120,40', 0.35); break; // forge glow
+    case 'sword-down': case 'broken-sword': {
+      const len = S.prop === 'sword-down' ? 30 : 17;
+      drawSword(g, handX, handY, dir, 2.75, len, 40, 0,
+        WEAPON_SPRITES.longsword); break; }
+    case 'mitre':
+      poly(g, [[x - 8, hy - 4], [x - 5, hy - 26], [x, hy - 32], [x + 5, hy - 26], [x + 8, hy - 4]], F(S.hood));
+      px(g, x - 1, hy - 28, 3, 20, F(S.trim)); px(g, x - 5, hy - 20, 10, 3, F(S.trim));
+      glowDither(g, x, hy - 14, 20, '255,220,150', 0.3); break;
+    case 'bell':
+      linePx(g, handX, handY, handX, handY + 6, 2, F('#3a2c20'));
+      poly(g, [[handX - 6, handY + 16], [handX - 4, handY + 6], [handX + 4, handY + 6], [handX + 6, handY + 16]], F('#c49a3f'));
+      px(g, handX - 2, handY + 16, 4, 4, F('#8a6420')); break;
+    case 'basket':
+      px(g, handX - 7, handY + 4, 14, 10, F('#8a6a42'));
+      px(g, handX - 7, handY + 4, 14, 3, F('#6b4e30'));
+      for (let i = 0; i < 4; i++) px(g, handX - 5 + i * 3, handY, 3, 5, F(i % 2 ? '#a8c686' : '#e5484d'));
+      break;
+    case 'antlers':
+      for (const sgn of [1, -1]) {
+        linePx(g, x + sgn * 5, hy - 7, x + sgn * 13, hy - 20, 3, F('#b8ab90'));
+        linePx(g, x + sgn * 9, hy - 13, x + sgn * 15, hy - 15, 2, F('#b8ab90')); }
+      px(g, handX - 2, handY, 4, 4, '#e5484d'); break; // blood rose
+    case 'doll':
+      px(g, handX - 4, handY, 8, 10, F('#c9a8b8'));
+      px(g, handX - 3, handY - 6, 6, 6, F('#e8c9b8')); break;
+    case 'mirror-mask':
+      px(g, x - 5, hy - 4, 10, 11, F('#e9dcff'));
+      px(g, x, hy - 4, 5, 11, F('#241638'));
+      px(g, x + dir * 1, hy, 2, 2, '#a678ff');
+      glowDither(g, x, shY + 14, 22, '140,90,255', 0.3); break;
+  }
 }

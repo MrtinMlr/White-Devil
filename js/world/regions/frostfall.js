@@ -60,10 +60,17 @@ export default {
     { x: 4108, y: 272, w: 92, dx: 52, dy: -44, period: 3.8 },
   ],
   secrets: [
-    { x: 640, y: 150, w: 140, h: 62, reward: 'relic:frost-heart' },
+    { x: 640, y: 150, w: 140, h: 62, reward: 'relic:frost_heart' },
     { x: 3940, y: 146, w: 140, h: 62, reward: 'souls:300' },
   ],
-  gate: { x: 4580, kind: 'boss', boss: 'frost-guardian' },
+  // Exploration rooms (audit3 #23): map/journal/fast-travel units.
+  rooms: [
+    { id: 'pass-mouth', name: { fa: 'دهانهٔ گذرگاه', en: 'Pass Mouth' }, x0: 0, x1: 1200, kind: 'start', connections: ['training-ledge'] },
+    { id: 'training-ledge', name: { fa: 'سکوی تمرین', en: 'Training Ledge' }, x0: 1200, x1: 2400, kind: 'branch', connections: ['pass-mouth', 'bell-shrine'] },
+    { id: 'bell-shrine', name: { fa: 'زیارتگاه زنگ', en: 'Bell Shrine' }, x0: 2400, x1: 3600, kind: 'shrine', connections: ['training-ledge', 'guardian-gate'] },
+    { id: 'guardian-gate', name: { fa: 'دروازهٔ نگهبان', en: 'Guardian Gate' }, x0: 3600, x1: 4800, kind: 'boss', connections: ['bell-shrine'] },
+  ],
+  gate: { id: 'frostfall-gate', x: 4580, kind: 'boss', boss: 'frost-guardian' },
   exit: { x: 4730, to: 'cathedral' },
   landmarks: [
     { kind: 'dead-tree', x: 760 }, { kind: 'cathedral-spire', x: 2400 },

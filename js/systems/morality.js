@@ -10,8 +10,7 @@ export function recordDecision(id, choice, delta = 0, faction = null, rep = 0) {
   if (!p.decisions.some(d => d.id === id))
     p.decisions.push({ id, choice, region: G.region });
   if (delta) shiftMorality(delta);
-  if (faction && p.factions[faction] != null)
-    p.factions[faction] = clamp(p.factions[faction] + rep, -100, 100);
+  if (faction) applyFactionDelta(p, faction, rep);
 }
 export function hasDecision(id, choice) {
   return !!G.progress?.decisions.some(d => d.id === id &&
@@ -28,3 +27,99 @@ export function endingId() {
 }
 export function endingKey(mor = P.mor) { // legacy i18n keys
   return mor > 25 ? 'endAngel' : mor < -25 ? 'endDevil' : 'endMid'; }
+
+// ------------------------------------------- faction / trust (audit3 #16)
+// Narrative faction ids (order_of_light/forsaken/abyss_court) and save
+// keys (light/forsaken/abyss) are interchangeable everywhere below.
+import { DECISIONS, NPCS } from './narrative.js';
+export const FACTION_KEY = { order_of_light: 'light', forsaken: 'forsaken',
+  abyss_court: 'abyss', light: 'light', abyss: 'abyss' };
+export const factionRep = (progress, faction) =>
+  progress?.factions?.[FACTION_KEY[faction]] ?? 0;
+export function applyFactionDelta(progress, faction, delta) {
+  const key = FACTION_KEY[faction];
+  if (!progress || !key) return null;
+  progress.factions = progress.factions || { light: 0, forsaken: 0, abyss: 0 };
+  progress.factions[key] = clamp((progress.factions[key] || 0) + delta, -100, 100);
+  return progress.factions[key];
+}
+export const factionTier = rep =>
+  rep >= 50 ? 'revered' : rep >= 20 ? 'trusted' : rep <= -50 ? 'hated'
+  : rep <= -20 ? 'distrusted' : 'neutral';
+export const trustTier = trust =>
+  trust >= 50 ? 'devoted' : trust >= 20 ? 'friendly' : trust <= -30 ? 'hostile'
+  : trust < 0 ? 'wary' : 'neutral';
+export function npcTrust(progress, npcId) {
+  return progress?.npcTrust?.[npcId] ?? 0;
+}
+export function addNpcTrust(progress, npcId, delta) {
+  if (!progress || !npcId) return null;
+  progress.npcTrust = progress.npcTrust || {};
+  progress.npcTrust[npcId] = clamp((progress.npcTrust[npcId] || 0) + delta, -100, 100);
+  return progress.npcTrust[npcId];
+}
+// Concrete effects the shop/smith/map/enemy layers consume:
+//  shopPriceMul  merchant prices (forsaken standing + merchant trust)
+//  smithPriceMul blacksmith upgrade/infusion/craft prices
+//  sellPriceMul  what merchants pay you
+//  rareStock     merchant shows rare goods
+//  mapReveal     pilgrim marks regions (all discovered shown)
+//  abyssAggro    abyss court hostility: shade/acolyte aggression bonus
+//  lightAid      order of light: acolytes hesitate (aggro penalty)
+export function factionEffects(progress) {
+  const light = factionRep(progress, 'light');
+  const forsaken = factionRep(progress, 'forsaken');
+  const abyss = factionRep(progress, 'abyss');
+  const merchantTrust = npcTrust(progress, 'merchant');
+  const smithTrust = npcTrust(progress, 'blacksmith');
+  const pilgrimTrust = npcTrust(progress, 'pilgrim');
+  const priceMul = (rep, trust) =>
+    clamp(1 - rep * 0.002 - trust * 0.0015, 0.7, 1.3);
+  return {
+    light, forsaken, abyss,
+    tiers: { light: factionTier(light), forsaken: factionTier(forsaken),
+      abyss: factionTier(abyss) },
+    shopPriceMul: priceMul(forsaken, merchantTrust),
+    smithPriceMul: clamp(priceMul(forsaken, smithTrust) *
+      (progress?.items?.ember_sigil ? 0.85 : 1), 0.6, 1.3),
+    sellPriceMul: clamp(1 + forsaken * 0.002 + merchantTrust * 0.0015, 0.8, 1.35),
+    rareStock: forsaken >= 20 || merchantTrust >= 20 ||
+      !!progress?.questState?.price_of_ash?.claimed,
+    mapReveal: pilgrimTrust >= 20 || light >= 30 ||
+      !!progress?.items?.pilgrim_lantern,
+    abyssAggro: abyss <= -30 ? 0.25 : abyss >= 30 ? -0.2 : 0,
+    lightAid: light >= 30,
+    smithFreeTemper: !!progress?.questState?.cold_iron?.claimed,
+  };
+}
+export const shopPrice = (progress, base) =>
+  Math.max(1, Math.round(base * factionEffects(progress).shopPriceMul));
+// Apply a narrative DECISIONS choice end-to-end: morality + faction reps
+// (choice.faction values are -3..3 story points -> x10 rep) + decision log
+// + giver trust. Idempotent per decision id.
+export function applyDecisionChoice(progress, decisionId, choiceId, player = P) {
+  const def = DECISIONS.find(d => d.id === decisionId);
+  const choice = def?.choices.find(c => c.id === choiceId);
+  if (!progress || !def || !choice) return { ok: false, reason: 'unknown' };
+  progress.decisions = progress.decisions || [];
+  if (progress.decisions.some(d => d.id === decisionId))
+    return { ok: false, reason: 'already-decided' };
+  progress.decisions.push({ id: decisionId, choice: choiceId, region: def.region });
+  if (player === P) shiftMorality(choice.morality || 0);
+  else if (player) player.mor = clamp((player.mor || 0) + (choice.morality || 0), -100, 100);
+  const factionDeltas = {};
+  for (const [f, v] of Object.entries(choice.faction || {})) {
+    factionDeltas[f] = v * 10;
+    applyFactionDelta(progress, f, v * 10);
+  }
+  return { ok: true, morality: choice.morality || 0, factionDeltas,
+    effects: factionEffects(progress) };
+}
+// Talking to an NPC builds a little trust once per region visit is the
+// caller's job; this is the single entry point dialogue should use.
+export function recordNpcTalk(progress, npcId, delta = 2) {
+  const npc = NPCS.find(n => n.id === npcId);
+  const trust = addNpcTrust(progress, npcId, delta);
+  if (npc) applyFactionDelta(progress, npc.faction, Math.sign(delta));
+  return { trust, tier: trustTier(trust ?? 0), effects: factionEffects(progress) };
+}

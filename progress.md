@@ -121,3 +121,37 @@ abyss crystal density, fog checker, board size); training verified live:
 6 hits, total 92, combo 6, 1 stagger; 60fps; zero page errors.
 Self-audit: art identity ~8.7, systems ~9, overall honest ~8.9 — closer
 to 9.5, not claimed. NOT pushed: awaiting Martin.
+
+## v7 FULL integration (2026-12-30) — audit3 P0s + extras wired end-to-end
+Three slices integrated: A urgent bugs/UI/loading (crash pit loop, gate
+zone+prompt, dialogue/story bottom bar, HUD redesign, loading screen,
+render interpolation); B all 25 P0 systems (registry-validated saves,
+QuestManager, difficulty+NG+ scaling, boss libs/weak points/finisher,
+seal gates + Shadow Dash move, resistances/loot, sell + blacksmith
+upgrade/infuse/craft, weapon/NPC sprites, fast travel to lit shrines,
+slot persistence); C extras.js (achievements/mastery/focus/rank/boss-soul
+choice/death stats/completion/secret ending) + 28 tests + V7-WIRING.md.
+Integration (this pass): projectile owner teams in loop, gateState/unseal
++ sealed side-gates with rewards, finisher interact, quest events
+(collect/shrine/reach/kill/boss/talk/choice) with toasts, weaponStateOf
+stats, resolveBossDamage, boss soul item via registry (loot double-grant
+removed), codex discovery, Shadow Dash V + touch button, difficulty
+player-damage, menu sell/blacksmith/NG+ button/visibleCodex+quest claim/
+map fast-travel gate/dialogue quest+trust+shop prices/setActiveSlot,
+drawNpcSprite + weapon visuals, progress.extras in save, achievement
+toasts, focus+rank HUD, boss-soul choice in bag, secret-ending check,
+death stats, shrine panel wired (rest/skills/map). Overlaps resolved:
+B difficulty/registry win; extras keeps achievements/focus/crafting data.
+Tests: run.mjs 28/28, extras.test.mjs 28/28. Headless QA (real keys/
+clicks/taps, WD only for teleport/hp/souls setup): 40/40 — loading→menu→
+new→story→move/attack→quest start/ready→gate locked→guardian kill→
+cathedral→bag soul-choice+sell→map/skills/journal claim/settings→
+blacksmith upgrade/craft/infuse→shadow dash→shrine rest→death/respawn→
+reload continue restore→phone landscape+portrait; 57-59fps headless;
+zero console errors except sandbox font tunnel (ERR_TUNNEL, fonts
+degrade). Screenshots shots/v7-final/ (gitignored). Committed locally,
+NOT pushed: awaiting Martin.
+Self-score vs 10 bar: systems wiring ~9, art ~8.7, feel/balance unverified
+by human playthrough ~7.5, overall honest ~8.6. Gaps: extras deeper logic
+(weapon skills/sockets/sets/challenges/arena/daily) not in menus, dash
+touch icon reuses roll glyph, no full human run, phone test pending.

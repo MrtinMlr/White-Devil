@@ -5,70 +5,239 @@ import { collide } from '../engine/physics.js';
 import { hurtPlayer, tickStatus } from './player.js';
 import { updateBossBar } from '../ui/hud.js';
 import { burst, addShake } from '../systems/particles.js';
-// Bosses (audit2 #15,#42-49): attack library per phase, arena bounds, weak
-// point after slam, stagger finisher window, real phase transitions.
-const LIB = {
-  slash: { tele: .6, dmg: 22 }, slam: { tele: .85, dmg: 30, guardBreak: true },
-  charge: { tele: .7, dmg: 24 }, wave: { tele: .8, dmg: 18 },
-  volley: { tele: .9, dmg: 14 }, leap: { tele: .65, dmg: 26 },
+import { makeEnemyProjectile } from '../systems/progression.js';
+import { scalingFor } from '../systems/difficulty.js';
+// Bosses (audit3 #4/#5/#6): per-boss attack libraries + identity mechanics.
+//  frost-guardian  armor plate: hits chip armor; break -> weak core +
+//                  stagger/finisher window; shield bash, slam, charge.
+//  pale-bishop     gravity well (pulls player), holy volley, teleport,
+//                  spell circle; weak point = exposed halo after volley.
+//  ashen-warden    heat meter: attacks build heat, overheat -> venting
+//                  weak point; flame wave, hammer slam, ember rain.
+//  abyss-sovereign arena shift: bounds contract/expand per phase, void
+//                  rifts, teleport slash; weak point after arena shift.
+// Weak point is a real component: e.weak {x,y,r,mul} while e.weakT>0;
+// resolveBossDamage() applies the multiplier + armor/heat bookkeeping.
+// Finisher: stagger opens e.finisherT; executeFinisher() is the interact.
+export const BOSS_LIBS = {
+  'frost-guardian': {
+    slash: { tele: .6, dmg: 22 }, slam: { tele: .85, dmg: 30, guardBreak: true },
+    charge: { tele: .7, dmg: 24 }, shieldBash: { tele: .5, dmg: 18, guardBreak: true },
+    wave: { tele: .8, dmg: 18 } },
+  'pale-bishop': {
+    slash: { tele: .55, dmg: 20 }, volley: { tele: .9, dmg: 15 },
+    gravity: { tele: .8, dmg: 10 }, teleport: { tele: .45, dmg: 24 },
+    spellCircle: { tele: 1.0, dmg: 18 } },
+  'ashen-warden': {
+    slash: { tele: .65, dmg: 24 }, slam: { tele: .9, dmg: 32, guardBreak: true },
+    flameWave: { tele: .8, dmg: 20 }, emberRain: { tele: .95, dmg: 14 },
+    charge: { tele: .75, dmg: 26 } },
+  'abyss-sovereign': {
+    slash: { tele: .5, dmg: 26 }, teleport: { tele: .4, dmg: 28 },
+    voidRift: { tele: .85, dmg: 20 }, volley: { tele: .8, dmg: 17 },
+    slam: { tele: .8, dmg: 34, guardBreak: true }, arenaShift: { tele: 1.0, dmg: 0 } },
+};
+const FALLBACK_LIB = BOSS_LIBS['frost-guardian'];
+export const bossLib = e => BOSS_LIBS[e?.id] || FALLBACK_LIB;
+const POOLS = {
+  'frost-guardian': { 1: ['slash', 'slash', 'shieldBash', 'charge'],
+    2: ['slash', 'slam', 'charge', 'shieldBash', 'wave'],
+    3: ['slash', 'slam', 'charge', 'wave', 'slash', 'shieldBash'] },
+  'pale-bishop': { 1: ['slash', 'volley', 'gravity'],
+    2: ['slash', 'volley', 'gravity', 'teleport', 'spellCircle'],
+    3: ['teleport', 'volley', 'gravity', 'spellCircle', 'slash', 'volley'] },
+  'ashen-warden': { 1: ['slash', 'charge', 'flameWave'],
+    2: ['slash', 'slam', 'flameWave', 'emberRain', 'charge'],
+    3: ['slam', 'flameWave', 'emberRain', 'slash', 'charge', 'slam'] },
+  'abyss-sovereign': { 1: ['slash', 'voidRift', 'volley'],
+    2: ['slash', 'teleport', 'voidRift', 'volley', 'arenaShift'],
+    3: ['teleport', 'slash', 'voidRift', 'slam', 'arenaShift', 'volley'] },
 };
 function pickAttack(e, adx) {
-  const pool = e.phase === 1 ? ['slash', 'slash', 'charge']
-    : e.phase === 2 ? ['slash', 'slam', 'charge', 'wave', 'leap']
-    : ['slash', 'slam', 'charge', 'wave', 'volley', 'leap', 'slash'];
-  if (adx > 300) return rnd() < .5 ? 'charge' : (e.phase >= 2 ? 'volley' : 'charge');
-  if (adx < 110 && e.phase >= 2 && rnd() < .4) return 'slam';
+  const pools = POOLS[e.id] || POOLS['frost-guardian'];
+  const pool = pools[e.phase] || pools[1];
+  if (adx > 320) {
+    const ranged = pool.filter(a => ['volley', 'charge', 'teleport',
+      'emberRain', 'voidRift', 'gravity'].includes(a));
+    if (ranged.length && rnd() < .75) return ranged[Math.floor(rnd() * ranged.length)];
+  }
+  if (adx < 110 && e.phase >= 2 && pool.includes('slam') && rnd() < .4) return 'slam';
   return pool[Math.floor(rnd() * pool.length)];
+}
+// ---- weak point + finisher + damage resolution (audit3 #4/#5) ----
+export function exposeWeakPoint(e, seconds = 2.2, mul = 1.8) {
+  e.weakT = seconds;
+  e.weak = { x: e.x + e.dir * 2, y: e.y + 14, r: 20, mul };
+  return e.weak;
+}
+export function bossWeakPoint(e) {
+  if (!e || !(e.weakT > 0)) return null;
+  // core tracks the boss body
+  return { x: e.x + (e.dir || -1) * 2, y: e.y + 14, r: e.weak?.r || 20,
+    mul: e.weak?.mul || 1.8 };
+}
+export const isWeakHit = (e, hitX, hitY) => {
+  const w = bossWeakPoint(e);
+  return !!w && hitX !== undefined &&
+    Math.hypot(hitX - w.x, (hitY ?? w.y) - w.y) <= w.r + 14;
+};
+// Player layer calls this INSTEAD of raw e.hp -= dmg for bosses:
+//   const r = resolveBossDamage(e, dmg, {x: P.x + P.dir*30, y: P.y+20});
+//   e.hp -= r.damage;  // r.weakHit / r.armorBroken drive feedback
+export function resolveBossDamage(e, dmg, hit = {}) {
+  let out = Math.max(0, dmg), weakHit = false, armorBroken = false;
+  if (e.id === 'frost-guardian' && e.armor > 0 && !e.armorBroken) {
+    e.armor -= out;
+    out = Math.round(out * 0.45); // plate absorbs most of it
+    if (e.armor <= 0) {
+      e.armor = 0; e.armorBroken = true; armorBroken = true;
+      exposeWeakPoint(e, 3.2, 2.0);
+      e.state = 'stagger'; e.st = 0; e.finisherT = 2.4;
+      burst(e.x, e.y + 20, 40, '#cfe4ff', 220, 0.9, 60, 3);
+      addShake(0.6); sfx.parry?.();
+    }
+    return { damage: Math.max(1, Math.round(out)), weakHit, armorBroken,
+      armorLeft: e.armor };
+  }
+  if (isWeakHit(e, hit.x, hit.y) || (e.weakT > 0 && hit.weak !== false &&
+      hit.x === undefined)) {
+    weakHit = true;
+    out = Math.round(out * (bossWeakPoint(e)?.mul || 1.8));
+    if (e.id === 'ashen-warden') e.heat = Math.max(0, (e.heat || 0) - 35);
+  }
+  return { damage: Math.max(1, Math.round(out)), weakHit, armorBroken };
+}
+export const finisherAvailable = (e, playerX) => !!e && !e.dead &&
+  e.finisherT > 0 && (playerX === undefined || Math.abs(playerX - e.x) < 90);
+// Interact during the stagger window: heavy guaranteed damage + poise reset.
+// Returns damage dealt (caller subtracts / or pass apply=true).
+export function executeFinisher(e, player = P) {
+  if (!finisherAvailable(e, player?.x)) return { ok: false, reason: 'no-window' };
+  const dmg = Math.round(Math.max(60, e.maxhp * 0.12));
+  e.hp -= dmg; e.finisherT = 0; e.weakT = 0; e.weak = null;
+  e.state = 'recover'; e.st = 0; e.cd = 0.9; e.poise = e.maxPoise;
+  if (e.id === 'frost-guardian') { e.armor = Math.round(e.maxArmor * 0.5);
+    e.armorBroken = false; }
+  burst(e.x, e.y + 24, 46, '#ffe9a8', 240, 1.0, 40, 3);
+  addShake(0.7); G.hitstop = Math.max(G.hitstop, 0.14); sfx.kill?.();
+  return { ok: true, damage: dmg, killed: e.hp <= 0 };
+}
+function spawnProj(e, o) {
+  G.projectiles.push(makeEnemyProjectile({ source: e.id, ...o }));
 }
 export function updateBoss(e, dt) {
   const dx = P.x - e.x, adx = Math.abs(dx), dy = Math.abs(P.y - e.y);
   const setSt = s => { e.state = s; e.st = 0; e.hitDone = false; };
+  const sc = scalingFor(G.S, G.progress);
   tickStatus(e, dt, false); updateBossBar(e);
+  if (e.weakT > 0) e.weakT -= dt;
+  if (e.finisherT > 0) e.finisherT -= dt;
   if (!e.awake) { collide(e, dt); return; }
   if (e.state === 'stagger') { e.st += dt; e.vx = approach(e.vx, 0, 2400 * dt);
+    e.finisherT = Math.max(e.finisherT || 0, 1.9 - e.st); // #5 window
     collide(e, dt);
-    if (e.st >= 1.9) { setSt('idle'); e.poise = e.maxPoise; e.cd = 0.7; } return; }
+    if (e.st >= 1.9) { setSt('idle'); e.poise = e.maxPoise; e.cd = 0.7 * sc.cooldownMul;
+      e.finisherT = 0; } return; }
   const newPhase = e.hp < e.maxhp * 0.35 ? 3 : e.hp < e.maxhp * 0.65 ? 2 : 1;
-  if (newPhase !== e.phase) { e.phase = newPhase; // real transition
+  if (newPhase !== e.phase) { e.phase = newPhase;
     sfx.boss(); audioEvent('boss.phase.changed'); addShake(0.65);
     G.hitstop = Math.max(G.hitstop, 0.12);
     burst(e.x, e.y + 26, 46, e.phase === 3 ? '#ff5a8a' : '#e8c9ff', 230, 1.0, 40, 3);
+    if (e.id === 'abyss-sovereign') shiftArena(e);
+    if (e.id === 'ashen-warden') e.heat = Math.min(100, (e.heat || 0) + 30);
     setSt('recover'); e.cd = 1.0; }
-  const spd = e.phase === 3 ? 190 : e.phase === 2 ? 155 : 135;
-  const atk = LIB[e.atkName || 'slash'];
+  // bishop gravity well: real pull while active
+  if (e.gravityT > 0) { e.gravityT -= dt;
+    if (!P.dead) { P.vx += clamp(e.x - P.x, -1, 1) * 620 * dt;
+      if (adx < 60) hurtPlayer(Math.round(6 * sc.bossDamageMul), false, e.x,
+        { status: 'curse', buildup: 12 }); } }
+  // warden heat: passive build in phase 3, vent = weak point
+  if (e.id === 'ashen-warden') {
+    e.heat = clamp((e.heat || 0) + dt * (e.phase === 3 ? 5 : 2), 0, 100);
+    if (e.heat >= 100 && e.state !== 'stagger') {
+      e.heat = 25; exposeWeakPoint(e, 2.6, 1.9);
+      burst(e.x, e.y + 10, 36, '#ff8a3a', 200, 0.8, -60, 3); addShake(0.4); }
+  }
+  const spd = (e.phase === 3 ? 190 : e.phase === 2 ? 155 : 135) *
+    (e.id === 'pale-bishop' ? 0.72 : 1);
+  const atk = bossLib(e)[e.atkName || 'slash'] || FALLBACK_LIB.slash;
+  const dmgOf = base => Math.max(1, Math.round(
+    (base + (e.phase === 3 ? 5 : 0)) * sc.bossDamageMul));
   if (e.state === 'windup') { e.st += dt; e.vx = 0;
-    const tele = atk.tele * (e.phase === 3 ? 0.78 : 1);
+    const tele = atk.tele * (e.phase === 3 ? 0.78 : 1) * sc.telegraphMul;
     if (e.st >= tele) { setSt('active'); sfx.swing();
-      if (e.atkName === 'leap') { e.vy = -600; e.vx = e.dir * 260; }
-      if (e.atkName === 'slam') { e.vy = -380; e.vx = e.dir * 170; }
-      if (e.atkName === 'volley') { for (let i = -1; i <= 1; i++)
-        G.projectiles.push({ x: e.x + e.dir * 30, y: e.y + 10,
-          vx: e.dir * (300 + i * 40), vy: -60 + i * 55, t: 0, kind: 'abyss' });
+      if (e.id === 'ashen-warden') e.heat = clamp((e.heat || 0) + 14, 0, 100);
+      if (e.atkName === 'leap' || e.atkName === 'slam') {
+        e.vy = e.atkName === 'slam' ? -380 : -600; e.vx = e.dir * 200; }
+      if (e.atkName === 'volley') { const holy = e.id === 'pale-bishop';
+        for (let i = -1; i <= 1; i++)
+          spawnProj(e, { x: e.x + e.dir * 30, y: e.y + 10,
+            vx: e.dir * (300 + i * 40), vy: -60 + i * 55,
+            kind: holy ? 'holy' : 'abyss', damage: dmgOf(atk.dmg),
+            damageType: holy ? 'holy' : 'abyssal',
+            status: holy ? null : 'curse', buildup: 25 });
+        sfx.shoot();
+        if (holy) exposeWeakPoint(e, 1.8, 1.7); } // halo exposed
+      if (e.atkName === 'wave' || e.atkName === 'flameWave') {
+        spawnProj(e, { x: e.x + e.dir * 36, y: 300, vx: e.dir * 260, vy: 0,
+          kind: e.atkName === 'flameWave' ? 'flame' : 'wave', ground: true,
+          damage: dmgOf(atk.dmg), damageType: 'fire',
+          status: 'burn', buildup: 35 });
+        sfx.land(); addShake(0.4); }
+      if (e.atkName === 'gravity') { e.gravityT = 1.6; sfx.telegraph?.();
+        burst(e.x, e.y + 20, 30, '#f0d48a', 160, 0.8, 0, 2); }
+      if (e.atkName === 'teleport') {
+        burst(e.x, e.y + 26, 24, '#c4a6ff', 170, 0.6, 0, 2);
+        e.x = clamp(P.x - e.dir * 86, ...(e.arena || [e.home - 340, e.home + 280]));
+        e.dir = Math.sign(P.x - e.x) || e.dir; e.vx = e.dir * 360; }
+      if (e.atkName === 'spellCircle') {
+        for (let i = 0; i < 5; i++)
+          spawnProj(e, { x: P.x + (i - 2) * 46, y: P.y - 130, vx: 0, vy: 300,
+            kind: 'holy', damage: dmgOf(atk.dmg), damageType: 'holy' });
         sfx.shoot(); }
-      if (e.atkName === 'wave') { G.projectiles.push({ x: e.x + e.dir * 36,
-        y: 300, vx: e.dir * 260, vy: 0, t: 0, kind: 'wave', ground: true });
-        sfx.land(); addShake(0.4); } } }
+      if (e.atkName === 'emberRain') {
+        for (let i = 0; i < 6; i++)
+          spawnProj(e, { x: e.x + (rnd() - 0.5) * 520, y: e.y - 150,
+            vx: (rnd() - 0.5) * 60, vy: 260, kind: 'flame',
+            damage: dmgOf(atk.dmg), damageType: 'fire',
+            status: 'burn', buildup: 30 });
+        sfx.shoot(); }
+      if (e.atkName === 'voidRift') {
+        spawnProj(e, { x: P.x, y: 300, vx: 0, vy: 0, kind: 'rift',
+          ground: true, life: 2.2, r: 26, damage: dmgOf(atk.dmg),
+          damageType: 'abyssal', status: 'corruption', buildup: 35 });
+        burst(P.x, 300, 26, '#a678ff', 180, 0.7, -40, 3); }
+      if (e.atkName === 'arenaShift') { shiftArena(e);
+        exposeWeakPoint(e, 2.0, 1.8); addShake(0.55); }
+    } }
   else if (e.state === 'active') { e.st += dt;
     if (e.atkName === 'charge') e.vx = e.dir * 430;
-    else if (e.atkName === 'slash') e.vx = e.dir * (e.phase === 3 ? 340 : 290);
-    const reach = e.atkName === 'charge' ? 58 : 72;
-    if (!e.hitDone && (P.x - e.x) * e.dir > -10 && (P.x - e.x) * e.dir < reach && dy < 88) {
+    else if (e.atkName === 'slash' || e.atkName === 'teleport')
+      e.vx = e.dir * (e.phase === 3 ? 340 : 290);
+    else if (e.atkName === 'shieldBash') e.vx = e.dir * 380;
+    const reach = e.atkName === 'charge' ? 58 : e.atkName === 'shieldBash' ? 52 : 72;
+    if (!e.hitDone && atk.dmg > 0 && (P.x - e.x) * e.dir > -10 &&
+        (P.x - e.x) * e.dir < reach && dy < 88 &&
+        !['volley', 'wave', 'flameWave', 'gravity', 'spellCircle',
+          'emberRain', 'voidRift', 'arenaShift'].includes(e.atkName)) {
       e.hitDone = true;
-      hurtPlayer(atk.dmg + (e.phase === 3 ? 5 : 0), false, e.x,
-        { guardBreak: !!atk.guardBreak, unblockable: e.atkName === 'slam' && e.phase === 3 }); }
-    const dur = e.atkName === 'charge' ? 0.42 : e.atkName === 'leap' || e.atkName === 'slam' ? 0.9 : 0.2;
-    if ((e.atkName === 'slam' || e.atkName === 'leap') && e.onG && e.st > 0.25 && !e.landed) {
+      hurtPlayer(dmgOf(atk.dmg), false, e.x,
+        { guardBreak: !!atk.guardBreak,
+          unblockable: e.atkName === 'slam' && e.phase === 3 }); }
+    const dur = e.atkName === 'charge' ? 0.42
+      : e.atkName === 'slam' ? 0.9 : 0.2;
+    if (e.atkName === 'slam' && e.onG && e.st > 0.25 && !e.landed) {
       e.landed = true; sfx.land(); addShake(0.55);
       burst(e.x, e.y + 58, 26, '#d7e2f0', 190, 0.6, 160, 2);
       if (adx < 105 && P.onG && !e.hitDone) { e.hitDone = true;
-        hurtPlayer(atk.dmg, false, e.x, { guardBreak: true }); }
-      e.weakT = 2.2; // core exposed: weak point window
+        hurtPlayer(dmgOf(atk.dmg), false, e.x, { guardBreak: true }); }
+      exposeWeakPoint(e, 2.2, 1.8); // core exposed after slam
     }
     if (e.st >= dur) { e.landed = false;
       e.comboLeft = (e.comboLeft || 0) - 1;
       if (e.atkName === 'slash' && e.comboLeft > 0 && adx < 200) {
-        setSt('windup'); e.st = LIB.slash.tele * 0.45; }
-      else { setSt('recover'); e.cd = e.phase === 3 ? 0.55 : 0.85; } } }
+        setSt('windup'); e.st = (bossLib(e).slash?.tele || .6) * 0.45; }
+      else { setSt('recover'); e.cd = (e.phase === 3 ? 0.55 : 0.85) * sc.cooldownMul; } } }
   else if (e.state === 'recover') { e.st += dt; e.vx = approach(e.vx, 0, 2200 * dt);
     if (e.st >= (e.phase === 1 ? 0.95 : 0.8)) setSt('idle'); }
   else if (adx > 88) { e.dir = Math.sign(dx); e.vx = e.dir * spd; }
@@ -76,8 +245,18 @@ export function updateBoss(e, dt) {
     e.atkName = pickAttack(e, adx); e.comboLeft = e.phase; setSt('windup');
     sfx.telegraph(); }
   else e.vx = 0;
-  if (e.weakT > 0) e.weakT -= dt;
+  if (e.cd > 0) e.cd -= dt;
   collide(e, dt);
   const [a0, a1] = e.arena || [e.home - 340, e.home + 280];
   e.x = clamp(e.x, a0, a1);
+}
+function shiftArena(e) {
+  e.arenaShift = (e.arenaShift || 0) + 1;
+  const shrink = e.phase === 3 ? 190 : 120;
+  const c = e.home;
+  e.arena = e.arenaShift % 2
+    ? [c - 340 + shrink, c + 280 - shrink]   // contracted: pressure
+    : [c - 380, c + 320];                    // expanded: breathing room
+  burst(e.x, e.y + 26, 40, '#a678ff', 230, 0.9, 0, 3);
+  audioEvent('boss.phase.changed');
 }

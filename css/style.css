@@ -310,3 +310,185 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
 body.contrast{filter:contrast(1.18) saturate(1.1)}
 #loading{background:radial-gradient(ellipse at 50% 42%,rgba(20,16,34,.92),rgba(2,2,6,.98))}
 #dialogue{justify-content:flex-end;padding-bottom:clamp(14px,6vh,44px);background:linear-gradient(180deg,transparent 42%,rgba(3,3,8,.82))}
+
+/* ================= v7 slice A: UI redesign + playtest fixes ================= */
+/* Bars animate by transform (compositor), not width */
+.bar i,.bar u{width:100%;transform-origin:left center;transform:scaleX(0)}
+#hp i{transition:transform .16s ease-out}
+#hp u{transition:transform .65s ease .22s}
+#st i{transition:transform .1s linear}
+#posture i{transition:transform .2s}
+#bossbar i{transition:transform .22s ease-out}
+#hpNum{position:absolute;inset-inline-start:66px;top:-4px;font-family:var(--serif);
+ font-size:11px;letter-spacing:.08em;color:#f2e6c8;text-shadow:0 1px 3px #000;direction:ltr}
+#bars{position:relative}
+/* Toast: elegant subtitle, never a billboard */
+#toast{top:auto;bottom:19%;font-size:clamp(14px,2.6vw,20px);letter-spacing:.04em;
+ opacity:0;transform:translateY(6px);transition:opacity .35s,transform .35s}
+#toast.on{opacity:1;transform:none}
+/* Interact prompt pill over gate/NPC */
+#prompt{position:absolute;z-index:7;transform:translate(-50%,-100%) scale(.92);
+ padding:6px 16px;border:1px solid rgba(240,212,138,.85);border-radius:999px;
+ background:linear-gradient(180deg,rgba(46,34,14,.92),rgba(16,11,5,.94));
+ color:#ffeec2;font-family:var(--fa);font-size:14px;white-space:nowrap;cursor:pointer;
+ box-shadow:0 6px 20px rgba(0,0,0,.6),0 0 18px rgba(240,212,138,.35);
+ opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}
+#prompt.on{opacity:1;transform:translate(-50%,-100%);pointer-events:auto;
+ animation:promptBob 1.6s ease-in-out infinite}
+#prompt.locked{border-color:rgba(224,120,100,.8);color:#ffd9cf;
+ box-shadow:0 6px 20px rgba(0,0,0,.6),0 0 14px rgba(200,60,40,.3)}
+@keyframes promptBob{50%{margin-top:-4px}}
+/* Dialogue / choice / story: compact bottom bar, world stays visible.
+   Panel itself is transparent + click-through; only the bar is solid. */
+#dialogue,#choice,#story{justify-content:flex-end;align-items:center;
+ padding:0 12px clamp(10px,4.5vh,34px);pointer-events:none;
+ background:linear-gradient(180deg,transparent 58%,rgba(3,3,8,.55))}
+#dialogue .dlg,#choice .dlg,#story .dlg{pointer-events:auto;
+ width:min(660px,96vw);max-height:38vh;overflow:auto;
+ padding:12px 20px 10px;border-radius:3px;
+ animation:dlgIn .28s cubic-bezier(.2,.9,.25,1)}
+@keyframes dlgIn{from{opacity:0;transform:translateY(16px)}}
+.dlgName{font-size:12.5px;padding:2px 12px;margin-bottom:5px}
+.dlgText{font-size:clamp(14.5px,2.4vw,17.5px);line-height:1.85}
+.dlg .menuList{margin-top:9px;flex-wrap:wrap}
+.dlg .mi{padding:7px 14px;font-size:clamp(13.5px,2.2vw,16px);min-width:120px}
+#story .dlg{width:min(600px,96vw);text-align:center}
+#story .dlgText{font-size:clamp(14px,2.3vw,16.5px)}
+#story .menuList{width:auto;margin:8px auto 0}
+#story .mi{border:none;padding:5px 34px}
+/* Loading screen */
+#loading{background:radial-gradient(ellipse 52% 62% at 50% 0%,rgba(255,240,200,.12),transparent 70%),
+ radial-gradient(ellipse at 50% 44%,rgba(10,10,22,.72),rgba(2,2,6,.96) 78%)}
+#loading .flourish{width:min(320px,62vw)}
+#loading .flourish.flip{transform:scaleY(-1)}
+.loadTitle{font-size:clamp(34px,7.4vw,64px)}
+#loadBarWrap{width:min(380px,78vw);height:5px;margin-top:26px;overflow:hidden;
+ border:1px solid rgba(201,164,74,.55);background:rgba(10,8,16,.85);
+ box-shadow:inset 0 1px 3px #000}
+#loadBar{height:100%;width:8%;transition:width .35s ease;
+ background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi),var(--gold));
+ box-shadow:0 0 12px rgba(240,212,138,.8)}
+#loadTxt{margin-top:12px;font-family:var(--fa);font-size:15px;color:#f2e6c8;
+ text-shadow:0 1px 4px #000}
+#loadSub{margin-top:2px;color:var(--gold-hi)}
+#loadTip{margin-top:18px;max-width:min(520px,88vw);font-family:var(--fa);
+ font-size:13px;line-height:1.9;color:#b8ab8c;text-shadow:0 1px 3px #000}
+/* Panels: header, close, sticky foot, stats, sections */
+.card{border-radius:3px}
+.panelHead{display:flex;align-items:center;justify-content:space-between;gap:12px;
+ position:sticky;top:-22px;z-index:3;padding:14px 0 8px;margin-top:-14px;
+ background:linear-gradient(180deg,rgba(20,16,30,.98) 78%,transparent)}
+.panelHead h2{margin:0;font-size:clamp(18px,3.4vw,23px)}
+.closeX{width:34px;height:34px;flex:none;border:1px solid rgba(201,164,74,.6);
+ border-radius:50%;color:var(--gold-hi);font-size:14px;line-height:1;
+ background:radial-gradient(circle at 50% 34%,rgba(70,58,92,.9),rgba(16,12,26,.95) 78%)}
+.closeX:hover,.closeX:focus-visible{color:#fff3cf;outline:none;
+ box-shadow:0 0 12px rgba(240,212,138,.45)}
+.panelFoot{position:sticky;bottom:-18px;z-index:3;width:min(340px,80vw);
+ margin:12px auto 0;padding:8px 0 12px;
+ background:linear-gradient(0deg,rgba(10,8,16,.98) 76%,transparent)}
+.statBar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:4px 0 6px;
+ font-family:var(--fa);font-size:13.5px;color:#e8dcbc}
+.statBar span{border:1px solid rgba(201,164,74,.4);padding:3px 14px;border-radius:999px;
+ background:rgba(24,19,34,.85)}
+.secHead{display:flex;align-items:center;gap:12px;margin:16px 0 8px;
+ font-family:var(--fa);font-size:15.5px;color:var(--gold-hi);text-align:start}
+.secHead::after{content:'';flex:1;height:1px;
+ background:linear-gradient(90deg,rgba(201,164,74,.55),transparent)}
+html[dir=rtl] .secHead::after{background:linear-gradient(-90deg,rgba(201,164,74,.55),transparent)}
+.grid{grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px}
+.cell{border-radius:3px;padding:9px 11px;font-size:12.5px;line-height:1.65;
+ background:linear-gradient(180deg,rgba(30,24,44,.92),rgba(16,13,26,.94));
+ transition:border-color .15s,transform .15s}
+.cell:hover{border-color:rgba(240,212,138,.75)}
+.cell b{font-size:13.5px;margin-bottom:2px}
+.cell b small{color:var(--ink-dim);font-weight:400}
+.cell.dim{opacity:.52}
+.cell button{border-radius:2px;padding:5px 16px;font-size:13px}
+.cell button:hover:not(:disabled){filter:brightness(1.25)}
+/* Map: journey path, left to right */
+.mapPath{display:flex;align-items:stretch;justify-content:center;gap:0;
+ margin:10px 0 4px;flex-wrap:nowrap}
+.mapNode{flex:1;min-width:0;border:1px solid rgba(201,164,74,.4);border-radius:3px;
+ padding:14px 8px 12px;background:linear-gradient(180deg,rgba(28,22,42,.94),rgba(14,11,24,.96));
+ display:flex;flex-direction:column;align-items:center;gap:5px;
+ font-family:var(--fa);font-size:12px;color:#cfc2a0;line-height:1.6}
+.mapNode b{font-size:14.5px;color:#f2ead6}
+.mapNode.cur{outline:2px solid var(--gold);color:#fff3cf;
+ box-shadow:0 0 22px rgba(240,212,138,.35)}
+.mapNode.lock{opacity:.45}
+.mapGem{font-size:17px;color:var(--gold-hi);text-shadow:0 0 10px rgba(240,212,138,.8)}
+.mapLink{flex:0 0 22px;align-self:center;height:2px;
+ background:repeating-linear-gradient(90deg,rgba(201,164,74,.35) 0 5px,transparent 5px 10px)}
+.mapLink.lit{background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi));
+ box-shadow:0 0 8px rgba(240,212,138,.6)}
+.mapHere{color:var(--gold-hi);font-size:12px}
+.mapDim{color:#8d8065;font-size:11.5px}
+.mapNode button{padding:4px 14px;border:1px solid var(--gold);color:#ffe9b0;
+ background:linear-gradient(180deg,#453213,#1c1206);font-family:var(--fa);font-size:12.5px}
+.panelHint{margin-top:12px;font-family:var(--fa);font-size:13px;line-height:1.9;
+ color:#b8ab8c}
+/* Skills: three trees side by side */
+.skillCols{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:start}
+.skillCol .cell{margin-bottom:8px}
+.skillCol.tree-holy .secHead{color:#ffe9a8}
+.skillCol.tree-abyssal .secHead{color:#c9a0ff}
+.skillCol.tree-human .secHead{color:#a8d8b8}
+/* Settings: two columns on wide screens, compact rows */
+#settings .card{width:min(680px,96vw)}
+#settings .row{padding:7px 2px;font-size:14px}
+@media(min-width:760px){
+ #settings .card{display:block}
+ #settings .row{width:calc(50% - 14px);display:inline-flex;vertical-align:top;
+  margin-inline-end:24px}
+ #settings .row:nth-of-type(even){margin-inline-end:0}}
+/* HUD refinement */
+#medal{width:58px;height:58px}
+#hp{width:min(240px,40vw);height:14px}
+#st{width:min(196px,33vw)}
+#morRow{width:min(214px,36vw)}
+#souls{min-width:108px;height:35px;font-size:18px}
+.hicon{width:37px;height:37px}
+/* Phone landscape: compact everything, dialogue stays a bottom bar */
+@media(max-height:430px){
+ #medal{width:46px;height:46px}#hpNum{display:none}
+ #hp{height:12px}#st{height:8px}#morRow{margin-top:4px}
+ #flasks{margin-top:4px}.flask{width:14px;height:19px}
+ .card{padding:12px 18px 8px}.panelHead{top:-12px;padding-top:8px;margin-top:-6px}
+ .grid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr))}
+ .cell{padding:7px 9px;font-size:11.5px}
+ .mapNode{padding:9px 5px}.mapNode b{font-size:12.5px}
+ #dialogue .dlg,#choice .dlg,#story .dlg{max-height:44vh;padding:9px 16px 8px}
+ .dlgText{font-size:14px;line-height:1.7}
+ #toast{bottom:24%}
+ .loadTitle{font-size:34px}#loadBarWrap{margin-top:14px}
+ #loadTip{margin-top:10px;font-size:12px}
+ #settings .row{padding:5px 2px;font-size:13px}
+ .secHead{margin:11px 0 6px}}
+@media(max-width:640px){
+ .skillCols{grid-template-columns:1fr}
+ .mapPath{flex-wrap:wrap;gap:8px}.mapLink{display:none}
+ .mapNode{flex:1 1 30%}}
+@media(prefers-reduced-motion:reduce){
+ #prompt.on{animation:none}.dlg{animation:none}#loadBar{transition:none}}
+/* v7 fixes round 2 */
+.bar i,.bar u{transform:scaleX(1)}
+#settings .card{display:grid;grid-template-columns:1fr 1fr;column-gap:30px}
+#settings .card .flourish,#settings .card h2,#settings .panelFoot{grid-column:1/-1}
+#settings .row{width:auto;display:flex;margin:0}
+@media(max-width:700px){#settings .card{grid-template-columns:1fr}}
+@media(max-height:430px){
+ #hud{transform:scale(.84);transform-origin:top left}
+ #hudR{transform:scale(.86);transform-origin:top right}
+ #pauseBtn{transform:scale(.86);transform-origin:top right}}
+
+/* v7 integration: focus bar, combat rank, dash touch button */
+#focus{width:min(150px,26vw);height:6px;margin-top:4px}
+#focus i{transition:transform .15s;background:linear-gradient(90deg,#7a4fd0,#c4a6ff);box-shadow:0 0 8px rgba(166,120,255,.8)}
+#rankBox{display:flex;align-items:center;gap:6px;margin-top:4px;opacity:0;transition:opacity .3s}
+#rankBox.on{opacity:1}
+#rankLetter{font-family:var(--serif);font-size:17px;color:var(--gold-hi);text-shadow:0 0 10px rgba(240,212,138,.8);min-width:30px}
+#rankBar{width:74px;height:5px;display:inline-block}
+#rankBar i{background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi))}
+#bDash{right:calc(196px + env(safe-area-inset-right));bottom:150px;width:56px}
+@media(max-height:430px){#bDash{width:50px;right:168px;bottom:128px}#focus{height:5px}}

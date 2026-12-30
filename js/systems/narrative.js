@@ -25,7 +25,7 @@ export const NPCS = [
     name: { fa: 'بهرام، آهنگرِ سوخته', en: 'Bahram, the Ashen Smith' },
     role: { fa: 'آهنگر؛ ارتقای سلاح و زره', en: 'Blacksmith; weapon and armor upgrades' },
     faction: 'forsaken',
-    region: 'ashen_city',
+    region: 'ashen',
     startNode: 'start',
     dialogue: [
       {
@@ -100,7 +100,7 @@ export const NPCS = [
     name: { fa: 'لیلا، سوداگرِ خاکستر', en: 'Layla, the Ash Merchant' },
     role: { fa: 'بازرگان دوره‌گرد؛ خرید و فروش', en: 'Wandering merchant; buy and sell' },
     faction: 'forsaken',
-    region: 'snow_pass',
+    region: 'frostfall',
     startNode: 'start',
     dialogue: [
       {
@@ -175,7 +175,7 @@ export const NPCS = [
     name: { fa: 'پیرمردِ زائر', en: 'The Old Pilgrim' },
     role: { fa: 'راهنمای گذرگاه؛ نقشه و راه‌های پنهان', en: 'Guide of the pass; maps and hidden paths' },
     faction: 'order_of_light',
-    region: 'snow_pass',
+    region: 'frostfall',
     startNode: 'start',
     dialogue: [
       {
@@ -197,7 +197,7 @@ export const NPCS = [
           en: 'Pass the shrine and follow the bells; where their sound stops, the Guardian sleeps. Do not cross the broken bridge unless you are ready to fall.',
         },
         choices: [
-          { text: { fa: 'ممنونم، پیرمرد.', en: 'Thank you, old man.' }, next: null, effect: 'map:unlock:abyss_gate' },
+          { text: { fa: 'ممنونم، پیرمرد.', en: 'Thank you, old man.' }, next: null, effect: 'map:unlock:abyss' },
           { text: { fa: 'تو کی هستی؟', en: 'Who are you?' }, next: 'who' },
         ],
       },
@@ -250,7 +250,7 @@ export const NPCS = [
     name: { fa: 'کاوه، شوالیهٔ زخمی', en: 'Kaveh, the Wounded Knight' },
     role: { fa: 'شوالیهٔ محفلِ نور؛ سوگند و شمشیر', en: 'Knight of the Order of Light; oath and sword' },
     faction: 'order_of_light',
-    region: 'snow_pass',
+    region: 'frostfall',
     startNode: 'start',
     dialogue: [
       {
@@ -314,7 +314,7 @@ export const NPCS = [
     name: { fa: 'نیلوفر، کودکِ رهاشده', en: 'Niloofar, the Forsaken Child' },
     role: { fa: 'کودکِ گمشدهٔ شهرِ خاکستر', en: 'Lost child of the Ashen City' },
     faction: 'forsaken',
-    region: 'ashen_city',
+    region: 'ashen',
     startNode: 'start',
     dialogue: [
       {
@@ -389,7 +389,7 @@ export const NPCS = [
     name: { fa: 'یونس، اسقفِ بی‌گور', en: 'Yunes, the Unburied Bishop' },
     role: { fa: 'روحِ اسقفِ اعظم؛ اعتراف و حقیقتِ دروازه', en: 'Ghost of the Archbishop; confession and the truth of the Gate' },
     faction: 'order_of_light',
-    region: 'white_shrine',
+    region: 'cathedral',
     startNode: 'start',
     dialogue: [
       {
@@ -470,7 +470,7 @@ export const QUESTS = [
   {
     id: 'cold_iron',
     giver: 'blacksmith',
-    region: 'ashen_city',
+    region: 'ashen',
     title: { fa: 'آهنِ سرد', en: 'Cold Iron' },
     desc: {
       fa: 'کورهٔ بهرام خاموش شده و شهرِ خاکستر بی‌آهنگر مانده است. از معدنِ یخ‌زده زغالِ سیاه بیاور.',
@@ -479,16 +479,19 @@ export const QUESTS = [
     stages: [
       {
         id: 'to_mine',
+        objective: { type: 'reach', region: 'ashen', x: 2400 },
         title: { fa: 'به معدنِ یخ‌زده برو', en: 'Reach the frozen mine' },
         desc: { fa: 'شمالِ شهر، جایی که مرده‌ها هنوز کلنگ می‌زنند.', en: 'North of the city, where the dead still swing their picks.' },
       },
       {
         id: 'gather_coal',
+        objective: { type: 'collect', item: 'grave_ash', count: 3 },
         title: { fa: 'سه تکه زغالِ سیاه جمع کن', en: 'Gather three lumps of black coal' },
         desc: { fa: 'زغالِ خاکستری را برندار؛ آن‌ها استخوان‌اند و کوره را نفرین می‌کنند.', en: 'Leave the grey coal; it is bone, and it curses the forge.' },
       },
       {
         id: 'return',
+        objective: { type: 'talk', npc: 'blacksmith' },
         title: { fa: 'زغال را به بهرام برسان', en: 'Deliver the coal to Bahram' },
         desc: { fa: 'کوره دوباره روشن می‌شود و بهرام شمشیرت را بی‌مزد آب می‌دهد.', en: 'The forge will burn again, and Bahram will temper your blade for free.' },
       },
@@ -502,7 +505,7 @@ export const QUESTS = [
   {
     id: 'price_of_ash',
     giver: 'merchant',
-    region: 'snow_pass',
+    region: 'frostfall',
     title: { fa: 'بهای خاکستر', en: 'The Price of Ash' },
     desc: {
       fa: 'محمولهٔ لیلا زیرِ پلِ شکسته گم شده است؛ صندوقی آهنی که از تویش صدا می‌آید.',
@@ -511,11 +514,13 @@ export const QUESTS = [
     stages: [
       {
         id: 'find_chest',
+        objective: { type: 'reach', region: 'frostfall', x: 1500 },
         title: { fa: 'صندوقِ آهنی را پیدا کن', en: 'Find the iron chest' },
         desc: { fa: 'زیرِ پلِ شکسته، میانِ برف و استخوان‌های قدیمی.', en: 'Beneath the broken bridge, among snow and old bones.' },
       },
       {
         id: 'the_voice',
+        objective: { type: 'choice', decision: 'merchant_chest' },
         title: { fa: 'به صدای صندوق گوش بده یا مهرش کن', en: 'Hear the chest’s voice, or seal it shut' },
         desc: {
           fa: 'صدا، نامت را می‌داند و وعدهٔ قدرت می‌دهد. گوش دادن، ارزان نیست؛ نشنیدن هم.',
@@ -524,6 +529,7 @@ export const QUESTS = [
       },
       {
         id: 'deliver',
+        objective: { type: 'talk', npc: 'merchant' },
         title: { fa: 'صندوق را به لیلا برگردان', en: 'Return the chest to Layla' },
         desc: { fa: 'نصفِ محموله مال توست؛ اگر چیزی از آن کم شده باشد، لیلا می‌فهمد.', en: 'Half the shipment is yours; if anything is missing, Layla will know.' },
       },
@@ -537,7 +543,7 @@ export const QUESTS = [
   {
     id: 'pilgrims_road',
     giver: 'pilgrim',
-    region: 'snow_pass',
+    region: 'frostfall',
     title: { fa: 'راهِ زائران', en: 'The Pilgrims’ Road' },
     desc: {
       fa: 'زائرانِ جوان در برف مانده‌اند و چراغشان رو به خاموشی است. به زیارتگاه برسانشان.',
@@ -546,16 +552,19 @@ export const QUESTS = [
     stages: [
       {
         id: 'find_pilgrims',
+        objective: { type: 'reach', region: 'frostfall', x: 2800 },
         title: { fa: 'زائران را زیرِ صخرهٔ کج پیدا کن', en: 'Find the pilgrims beneath the leaning rock' },
         desc: { fa: 'شرقِ گذرگاه؛ چراغشان را ببین، اما اسمشان را صدا نزن.', en: 'East of the pass; look for their lantern, but do not call their names.' },
       },
       {
         id: 'escort',
+        objective: { type: 'reach', region: 'frostfall', x: 4200 },
         title: { fa: 'زائران را از گذرگاه عبور بده', en: 'Escort the pilgrims through the pass' },
         desc: { fa: 'زائرانِ تهی بوی چراغ را می‌شنوند. نگذار چراغ خاموش شود.', en: 'The hollow pilgrims can smell the lantern. Do not let it go out.' },
       },
       {
         id: 'shrine',
+        objective: { type: 'shrine', region: 'frostfall' },
         title: { fa: 'به زیارتگاهِ سپید برس', en: 'Reach the White Shrine' },
         desc: { fa: 'زائران دعایت می‌کنند؛ در این سرما، دعا هم نوعی آتش است.', en: 'The pilgrims will pray for you; in this cold, a prayer is a kind of fire.' },
       },
@@ -569,7 +578,7 @@ export const QUESTS = [
   {
     id: 'knights_oath',
     giver: 'wounded_knight',
-    region: 'snow_pass',
+    region: 'frostfall',
     title: { fa: 'سوگندِ شوالیه', en: 'The Knight’s Oath' },
     desc: {
       fa: 'کاوه سوگندش را به تو سپرده است: دروازه را باز کن، اما نگذار چیزی از آن طرف تو را برگرداند.',
@@ -578,16 +587,19 @@ export const QUESTS = [
     stages: [
       {
         id: 'take_sword',
+        objective: { type: 'reach', region: 'frostfall', x: 4300 },
         title: { fa: 'شمشیرِ کاوه را بردار', en: 'Take Kaveh’s sword' },
         desc: { fa: 'تیغه‌اش هنوز بوی خونِ مقدس می‌دهد.', en: 'Its blade still smells of holy blood.' },
       },
       {
         id: 'confront_order',
+        objective: { type: 'kill', enemy: 'acolyte', count: 2 },
         title: { fa: 'با شوالیه‌های محفل روبه‌رو شو', en: 'Face the knights of the Order' },
         desc: { fa: 'برادرانِ کاوه در کمینِ زیارتگاه‌اند و نیم‌حقیقتشان را با شمشیر می‌گویند.', en: 'Kaveh’s brothers wait in ambush at the shrine, and speak their half-truth with swords.' },
       },
       {
         id: 'keep_oath',
+        objective: { type: 'boss', boss: 'frost-guardian' },
         title: { fa: 'سوگند را نزد دروازه نگه دار', en: 'Keep the oath at the Gate' },
         desc: { fa: 'وقتی دروازه باز شد، برگرد و پشت سرت را نگاه نکن.', en: 'When the Gate opens, turn back and do not look behind you.' },
       },
@@ -601,7 +613,7 @@ export const QUESTS = [
   {
     id: 'childs_doll',
     giver: 'forsaken_child',
-    region: 'ashen_city',
+    region: 'ashen',
     title: { fa: 'عروسکِ نیلوفر', en: 'Niloofar’s Doll' },
     desc: {
       fa: 'مادرِ نیلوفر برای آوردنِ عروسک رفت و برنگشت. به خانهٔ سوخته برو و عروسک را بیاور؛ یا حقیقتش را.',
@@ -610,11 +622,13 @@ export const QUESTS = [
     stages: [
       {
         id: 'burned_house',
+        objective: { type: 'reach', region: 'ashen', x: 3000 },
         title: { fa: 'به خانهٔ تهِ کوچهٔ سوخته برو', en: 'Reach the house at the end of the burned alley' },
         desc: { fa: 'در، نیمه‌باز است و از توی خانه صدای لالایی می‌آید.', en: 'The door stands half open, and a lullaby drifts from inside.' },
       },
       {
         id: 'the_mother',
+        objective: { type: 'kill', enemy: 'shade', count: 1 },
         title: { fa: 'با سایهٔ مادر روبه‌رو شو', en: 'Face the mother’s shadow' },
         desc: {
           fa: 'سایه هنوز عروسک را در آغوش دارد و بلد نیست رهایش کند. بجنگ، یا اسمِ نیلوفر را بگو.',
@@ -623,6 +637,7 @@ export const QUESTS = [
       },
       {
         id: 'return_doll',
+        objective: { type: 'talk', npc: 'forsaken_child' },
         title: { fa: 'عروسک را به نیلوفر برگردان', en: 'Return the doll to Niloofar' },
         desc: { fa: 'و تصمیم بگیر حقیقتِ مادرش را می‌گویی یا دروغِ مهربانانه‌اش را.', en: 'And decide whether to tell her the truth about her mother, or her kind lie.' },
       },
@@ -636,7 +651,7 @@ export const QUESTS = [
   {
     id: 'bishops_confession',
     giver: 'bishop_ghost',
-    region: 'white_shrine',
+    region: 'cathedral',
     title: { fa: 'اعترافِ اسقف', en: 'The Bishop’s Confession' },
     desc: {
       fa: 'روحِ اسقفِ بی‌گور اعترافش را به تو سپرده است. آن را به شهر برسان، یا برای همیشه پنهانش کن.',
@@ -645,16 +660,19 @@ export const QUESTS = [
     stages: [
       {
         id: 'hear_confession',
+        objective: { type: 'talk', npc: 'bishop_ghost' },
         title: { fa: 'اعترافِ اسقف را بشنو', en: 'Hear the bishop’s confession' },
         desc: { fa: 'حقیقتِ دروازه و بهای بستنش، از زبانِ کسی که بستش.', en: 'The truth of the Gate and the price of shutting it, from the man who shut it.' },
       },
       {
         id: 'carry_to_city',
+        objective: { type: 'reach', region: 'ashen', x: 520 },
         title: { fa: 'اعتراف را به شهرِ خاکستر برسان', en: 'Carry the confession to the Ashen City' },
         desc: { fa: 'محفلِ نور نمی‌خواهد شهر بداند؛ راه، پر از شوالیه‌های خاموش است.', en: 'The Order does not want the city to know; the road is full of silent knights.' },
       },
       {
         id: 'read_or_burn',
+        objective: { type: 'choice', decision: 'bishops_confession_choice' },
         title: { fa: 'اعتراف را در میدان بخوان یا بسوزان', en: 'Read the confession in the square, or burn it' },
         desc: {
           fa: 'خواندنش شهر را بیدار می‌کند و محفل را دشمن؛ سوزاندنش اسقف را برای همیشه بی‌گور می‌گذارد.',
@@ -683,7 +701,7 @@ export const DECISIONS = [
       fa: 'زخمی روی برف افتاده، دستش را به طرفت دراز می‌کند: «نه… خواهش می‌کنم. بچه‌هام منتظرن…»',
       en: 'A wounded man reaches toward you in the snow: "Please… my children are waiting…"',
     },
-    region: 'snow_pass',
+    region: 'frostfall',
     choices: [
       {
         id: 'spare_wounded',
@@ -710,7 +728,7 @@ export const DECISIONS = [
       fa: 'کاوه، شوالیهٔ زخمی، میانِ برف افتاده است و برادرانش رهایش کرده‌اند. جانش در دستِ توست.',
       en: 'Kaveh, the wounded knight, lies in the snow, abandoned by his brothers. His life is in your hands.',
     },
-    region: 'snow_pass',
+    region: 'frostfall',
     choices: [
       {
         id: 'heal_knight',
@@ -745,7 +763,7 @@ export const DECISIONS = [
       fa: 'نیلوفر در شهرِ سوخته تنها مانده و به صدای زنگ گوش می‌دهد. راهِ تو از کنارش می‌گذرد.',
       en: 'Niloofar is alone in the burned city, listening to the bell. Your road passes her by.',
     },
-    region: 'ashen_city',
+    region: 'ashen',
     choices: [
       {
         id: 'escort_child',
@@ -772,7 +790,7 @@ export const DECISIONS = [
       fa: 'از توی صندوقِ آهنی صدایی نامت را صدا می‌زند و قدرت وعده می‌دهد. لیلا گفته بود بازش نکن.',
       en: 'A voice inside the iron chest calls your name and promises power. Layla told you not to open it.',
     },
-    region: 'snow_pass',
+    region: 'frostfall',
     choices: [
       {
         id: 'seal_chest',
@@ -799,7 +817,7 @@ export const DECISIONS = [
       fa: 'اعترافِ اسقف در دستِ توست: حقیقتی که شهر را بیدار می‌کند و محفلِ نور را رسوا.',
       en: 'The bishop’s confession is in your hands: a truth that would wake the city and shame the Order of Light.',
     },
-    region: 'ashen_city',
+    region: 'ashen',
     choices: [
       {
         id: 'read_confession',
@@ -826,7 +844,7 @@ export const DECISIONS = [
       fa: 'پیرمردِ زائر می‌پرسد در زیارتگاه چه دیدی. حقیقت این است که زیارتگاه خالی بود.',
       en: 'The old pilgrim asks what you saw in the shrine. The truth is that the shrine was empty.',
     },
-    region: 'white_shrine',
+    region: 'cathedral',
     choices: [
       {
         id: 'tell_pilgrim_truth',
@@ -853,7 +871,7 @@ export const DECISIONS = [
       fa: 'دروازه باز است. نور از یک سو صدایت می‌زند، مغاک از سوی دیگر، و برف پشتِ سرت هنوز ردِّ پای آدم را دارد.',
       en: 'The Gate stands open. The Light calls from one side, the Abyss from the other, and the snow behind you still holds a man’s footprints.',
     },
-    region: 'abyss_gate',
+    region: 'abyss',
     choices: [
       {
         id: 'open_heaven_gate',
@@ -974,7 +992,7 @@ export const CODEX = {
   ],
   regions: [
     {
-      id: 'snow_pass',
+      id: 'frostfall',
       title: { fa: 'گذرگاهِ برفی', en: 'The Snow Pass' },
       text: {
         fa: 'دره‌ای باریک میانِ کوه‌های سپید که تنها راهِ رسیدن به دروازه است. برفش ردِّ پا را می‌پوشاند و صدای زنگِ زیارتگاه در آن گم می‌شود.',
@@ -982,7 +1000,7 @@ export const CODEX = {
       },
     },
     {
-      id: 'white_shrine',
+      id: 'cathedral',
       title: { fa: 'زیارتگاهِ سپید', en: 'The White Shrine' },
       text: {
         fa: 'زیارتگاهی که زائران برایش از جان گذشتند و خدا در آن خانه نبود. با این همه، جان و فلاسک در کنارش برمی‌گردد؛ شاید عادتِ مکان، از ایمانِ آدم‌ها ماندگارتر است.',
@@ -990,7 +1008,7 @@ export const CODEX = {
       },
     },
     {
-      id: 'ashen_city',
+      id: 'ashen',
       title: { fa: 'شهرِ خاکستر', en: 'The Ashen City' },
       text: {
         fa: 'شهری که محفلِ نور برای بستنِ دروازه قربانی‌اش کرد و اسمش را نجات گذاشت. بازماندگانش، رهاشدگان‌اند؛ نه نور آن‌ها را می‌خواهد، نه مغاک.',
@@ -998,7 +1016,7 @@ export const CODEX = {
       },
     },
     {
-      id: 'abyss_gate',
+      id: 'abyss',
       title: { fa: 'دروازهٔ مغاک', en: 'The Abyss Gate' },
       text: {
         fa: 'دروازه‌ای که نه به بهشت باز می‌شود نه به جهنم؛ به انتخاب باز می‌شود. هر که از آن بگذرد، دیگر آن آدمِ پیشین نیست.',
@@ -1160,4 +1178,56 @@ export function endingFor(morality, decisions) {
   if (mor > 25) return 'ascension';
   if (mor < -25) return 'damnation';
   return 'humanity';
+}
+
+// ------------------------------------------------------- codex discovery
+// Audit3 #17: codex entries start LOCKED and unlock by discovery.
+// progress.codex holds discovered entry ids. Journal UI must render
+// visibleCodex(progress) (locked entries show as ???), never raw CODEX.
+export const CODEX_CATEGORIES = ['enemies', 'regions', 'lore'];
+export function codexEntries() {
+  return CODEX_CATEGORIES.flatMap(cat =>
+    (CODEX[cat] || []).map(e => ({ ...e, category: cat })));
+}
+export const CODEX_BY_ID = Object.fromEntries(
+  codexEntries().map(e => [e.id, e]));
+export const isCodexDiscovered = (progress, id) =>
+  !!progress?.codex?.includes(id);
+export function discoverCodex(progress, id) {
+  if (!progress || !CODEX_BY_ID[id]) return false;
+  progress.codex = progress.codex || [];
+  if (progress.codex.includes(id)) return false;
+  progress.codex.push(id);
+  return true;
+}
+export function visibleCodex(progress) {
+  return codexEntries().map(e => {
+    const found = isCodexDiscovered(progress, e.id);
+    return found ? { ...e, discovered: true }
+      : { id: e.id, category: e.category, discovered: false,
+          title: { fa: '؟؟؟', en: '???' },
+          text: { fa: 'هنوز کشف نشده است.', en: 'Not yet discovered.' } };
+  });
+}
+export const codexCompletion = progress => {
+  const all = codexEntries();
+  const found = all.filter(e => isCodexDiscovered(progress, e.id)).length;
+  return { found, total: all.length, pct: all.length ? found / all.length : 0 };
+};
+// What unlocks what. Enemy archetype / boss / region -> codex entry.
+export const CODEX_UNLOCKS = {
+  enemy: { husk: 'hollow_pilgrim', cult: 'abyss_acolyte',
+    cultist: 'abyss_acolyte', acolyte: 'abyss_acolyte', wraith: 'hollow_pilgrim',
+    shade: 'abyss_acolyte', thorn: 'ash_hound', ember: 'forsaken_knight',
+    brute: 'forsaken_knight' },
+  boss: { 'frost-guardian': 'gate_guardian', 'pale-bishop': 'the_pact',
+    'ashen-warden': 'ashen', 'abyss-sovereign': 'abyss' },
+  region: { frostfall: 'frostfall', cathedral: 'cathedral',
+    crimson: 'horns_and_halo', ashen: 'ashen', abyss: 'abyss' },
+  lore: { firstKill: 'souls', moralityForm: 'horns_and_halo',
+    flask: 'holy_blood', ending: 'white_devil' },
+};
+export function discoverCodexFor(progress, kind, key) {
+  const id = CODEX_UNLOCKS[kind]?.[key];
+  return id ? discoverCodex(progress, id) : false;
 }

@@ -7,12 +7,13 @@ import { T } from './world/level.js';
 export const ACTIONS = { left: ['arrowleft', 'a'], right: ['arrowright', 'd'],
   down: ['arrowdown', 's'], jump: [' ', 'arrowup', 'w'], attack: ['j', 'z'],
   roll: ['k', 'x', 'shift'], block: ['l', 'c'], heal: ['q'], interact: ['e'],
-  map: ['m', 'tab'], bag: ['i', 'b'], skills: ['u'], weapon: ['r'] };
+  map: ['m', 'tab'], bag: ['i', 'b'], skills: ['u'], weapon: ['r'],
+  dash: ['v'] }; // Shadow Dash (audit3 #10)
 const pointerSets = new Map(); let stickId = null;
 export function releaseAll() { // audit2 #4: pointers, joystick, buffers, keys
   G.keys = {}; G.touchK = {}; G.pressed = {}; G.stickX = 0; G.stickY = 0;
   G.stickJump = false; pointerSets.forEach(s => s.clear()); stickId = null;
-  P.jbuf = P.atkBuf = P.rollBuf = P.healBuf = P.intBuf = 0;
+  P.jbuf = P.atkBuf = P.rollBuf = P.healBuf = P.intBuf = P.dashBuf = 0;
   document.querySelectorAll('.tbtn.held').forEach(b => b.classList.remove('held'));
   const knob = $('knob'); if (knob) knob.style.transform = 'translate(-50%,-50%)';
 }
@@ -56,7 +57,9 @@ export function initInput() {
         cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
       const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-      G.stickX = Math.abs(dx) < .16 ? 0 : dx; G.stickY = Math.abs(dy) < .2 ? 0 : dy;
+      const dz = v => Math.abs(v) < .14 ? 0
+        : Math.sign(v) * Math.min(1, (Math.abs(v) - .14) / .86);
+      G.stickX = dz(dx); G.stickY = Math.abs(dy) < .2 ? 0 : dy;
       if (dy < -.62 && !G.stickJump) { G.pressed.jump = true; G.stickJump = true; }
       if (dy > -.3) G.stickJump = false;
       knob.style.transform = `translate(calc(-50% + ${dx * 36}px),calc(-50% + ${dy * 36}px))`; };
@@ -70,7 +73,7 @@ export function initInput() {
     el.addEventListener('lostpointercapture', end); })();
 }
 // Gamepad (audit2 #22): polled each latch, mapped onto the same actions.
-const PAD = { jump: 0, roll: 1, attack: 2, heal: 3, block: 4, interact: 5, map: 8, pause: 9 };
+const PAD = { jump: 0, roll: 1, attack: 2, heal: 3, block: 4, interact: 5, dash: 6, map: 8, pause: 9 };
 let padPrev = {};
 function pollPad() { let gp = null;
   try { gp = [...navigator.getGamepads()].find(Boolean); } catch (e) {}
@@ -97,4 +100,5 @@ export function latchInputs() { pollPad();
   if (actPressed('roll')) P.rollBuf = 0.14;
   if (actPressed('heal')) P.healBuf = 0.14;
   if (actPressed('interact')) P.intBuf = 0.14;
+  if (actPressed('dash')) P.dashBuf = 0.14;
   G.pressed = {}; }

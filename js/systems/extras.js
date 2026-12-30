@@ -1,0 +1,1081 @@
+// White Devil v7 — extras: high-impact systems from AUDIT3 ideas 26-105 as
+// PURE LOGIC + DATA. No DOM, no game state, no side effects: every function
+// takes plain data and returns plain data, so it runs identically in the
+// browser and under `node tests/extras.test.mjs`.
+//
+// Wiring (full recipe: docs/V7-WIRING.md):
+//   import * as X from './systems/extras.js';
+//   progress.extras = X.validateExtras(progress.extras);   // on load
+//   on kill/hit/death/boss events -> feed X.record* / X.evaluateAchievements
+//   menu panels render X.ACHIEVEMENTS / X.RECIPES / X.CHALLENGES / completion
+//   loop projectiles -> X.stepProjectile (fixes audit3 P0 #2 owner teams)
+//
+// Conventions mirror progression.js: times are seconds, distances world px,
+// effect maps use progression EFFECT_KEYS ("*Mul" = additive fraction,
+// critChance/defense/statusResist = fraction, rest flat). IDs match the live
+// registries (WEAPONS/RELICS/SKILL_BY_ID/ITEMS, REGION_ORDER, narrative IDs,
+// boss ids from world/level.js BOSS_DEFS). Known ID mismatches in existing
+// data are NOT papered over here: collectContentIssues() reports them and
+// the *_ALIASES / fallback tables below are the integrator's explicit fix.
+import {
+  WEAPONS, RELICS, SKILL_BY_ID, ITEMS, ENEMY_LOOT, STATUS_DEFS,
+  DAMAGE_TYPES, ENEMY_RESISTANCES, EFFECT_KEYS,
+} from './progression.js';
+import { NPCS, QUESTS, DECISIONS, ENDINGS, CODEX, FACTIONS } from './narrative.js';
+import { REGION_ORDER } from '../world/regions/index.js';
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+const int = (v, d = 0) => Math.round(num(v, d));
+const arr = v => (Array.isArray(v) ? v : []);
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const uniq = a => [...new Set(a)];
+const L = (fa, en) => ({ fa, en });
+
+// ------------------------------------------------------------- registries
+export const BOSS_IDS = ['frost-guardian', 'pale-bishop', 'ashen-warden', 'abyss-sovereign'];
+export const BOSS_DEFS = { // mirror world/level.js (hp/poise/souls) + soul item
+  'frost-guardian': { hp: 420, poise: 12, souls: 800, region: 'frostfall', soulItem: 'gate_guardian_soul', ability: 'holy-seal' },
+  'pale-bishop': { hp: 520, poise: 10, souls: 1200, region: 'cathedral', soulItem: null, ability: 'shadow-dash' },
+  'ashen-warden': { hp: 680, poise: 16, souls: 1800, region: 'ashen', soulItem: 'ashen_warden_soul', ability: null },
+  'abyss-sovereign': { hp: 900, poise: 18, souls: 3000, region: 'abyss', soulItem: 'abyss_sovereign_soul', ability: null },
+};
+export const ENEMY_TYPES = ['husk', 'cultist', 'wraith', 'brute', 'acolyte', 'thorn', 'ember', 'shade', 'boss'];
+// audit3 P0 #11: acolyte/thorn/ember/shade have no resistances/loot yet.
+// These are the proposed rows; integrator merges them into progression.js
+// (or reads them through resistanceFor()/lootFor() below until then).
+export const ENEMY_RESISTANCE_FALLBACKS = {
+  acolyte: { physical: 1.0, holy: 0.6, abyssal: 1.25, fire: 1.0, frost: 1.0, curse: 0.8 },
+  thorn: { physical: 0.85, holy: 1.0, abyssal: 1.0, fire: 1.35, frost: 0.9, curse: 1.1 },
+  ember: { physical: 1.0, holy: 1.1, abyssal: 1.0, fire: 0.35, frost: 1.35, curse: 1.0 },
+  shade: { physical: 0.6, holy: 1.4, abyssal: 0.7, fire: 1.0, frost: 1.0, curse: 0.6 },
+};
+export const ENEMY_LOOT_FALLBACKS = {
+  acolyte: { souls: { min: 110, max: 110 }, drops: [{ item: 'soul_shard', chance: 0.35, min: 1, max: 1 }, { item: 'cleansing_salt', chance: 0.25, min: 1, max: 1 }] },
+  thorn: { souls: { min: 95, max: 95 }, drops: [{ item: 'grave_ash', chance: 0.4, min: 1, max: 2 }, { item: 'throwing_knife', chance: 0.2, min: 1, max: 2 }] },
+  ember: { souls: { min: 120, max: 120 }, drops: [{ item: 'ember_heart', chance: 0.18, min: 1, max: 1 }, { item: 'firebomb', chance: 0.2, min: 1, max: 1 }] },
+  shade: { souls: { min: 130, max: 130 }, drops: [{ item: 'frost_crystal', chance: 0.12, min: 1, max: 1 }, { item: 'soul_shard', chance: 0.3, min: 1, max: 2 }] },
+};
+const ENEMY_ALIAS = { cultist: 'cult' }; // regions say cultist, progression says cult
+export const resistanceFor = type =>
+  ENEMY_RESISTANCES[ENEMY_ALIAS[type] || type] || ENEMY_RESISTANCE_FALLBACKS[type] || null;
+export const lootFor = type =>
+  ENEMY_LOOT[ENEMY_ALIAS[type] || type] || ENEMY_LOOT_FALLBACKS[type] || null;
+export function damageAfterResistanceX(damage, damageType, enemyType) {
+  const row = resistanceFor(enemyType);
+  const mul = row && Number.isFinite(row[damageType]) ? row[damageType] : 1;
+  return Math.max(0, num(damage) * mul);
+}
+
+// Explicit fixes for audit3 P0 #1/#15 ID mismatches (integrator applies or
+// renames at source; collectContentIssues proves which are still open).
+export const RELIC_ALIASES = { // region secret rewards -> RELICS ids
+  'frost-heart': 'frost_seal', 'golden-rosary': 'saints_heart',
+  'blood-rose': 'blood_chalice', 'ember-core': 'ember_seal', 'void-heart': 'horn_fragment',
+};
+export const REGION_ALIASES = { // narrative/codex region ids -> REGION_ORDER
+  snow_pass: 'frostfall', white_shrine: 'cathedral', ashen_city: 'ashen', abyss_gate: 'abyss',
+};
+export const NPC_ALIASES = { // region npc ids -> narrative NPCS ids (menu.js NPC_MAP)
+  'wounded-knight': 'wounded_knight', pilgrim: 'pilgrim', confessor: 'bishop_ghost',
+  'bell-ringer': 'pilgrim', herbalist: 'merchant', 'thorn-witch': 'forsaken_child',
+  smith: 'blacksmith', deserter: 'wounded_knight', 'mirror-self': 'bishop_ghost',
+  'nameless-pilgrim': 'pilgrim',
+};
+// Quest reward items referenced by narrative.js but absent from ITEMS.
+// Integrator merges these defs into ITEMS (same shape) or changes rewards.
+export const QUEST_REWARD_ITEMS = {
+  ember_sigil: { id: 'ember_sigil', kind: 'key', rarity: 'rare', stack: 1, effect: null, soulValue: 0, name: L('نشانِ اخگر', 'Ember Sigil'), desc: L('آهنگر با دیدنش ارزان‌تر کار می‌کند.', 'The smith works cheaper when he sees it.') },
+  grave_salt: { id: 'grave_salt', kind: 'consumable', rarity: 'uncommon', stack: 5, effect: { key: 'cleanseStatus', value: 1 }, soulValue: 45, name: L('نمکِ گور', 'Grave Salt'), desc: L('نفرین و فساد را می‌شوید.', 'Washes curse and corruption away.') },
+  pilgrim_lantern: { id: 'pilgrim_lantern', kind: 'key', rarity: 'rare', stack: 1, effect: null, soulValue: 0, name: L('چراغِ زائر', "Pilgrim's Lantern"), desc: L('در تاریکی مغاک راه را نشان می‌دهد.', 'Shows the path in the Abyss dark.') },
+  oathblade: { id: 'oathblade', kind: 'key', rarity: 'epic', stack: 1, effect: null, soulValue: 0, name: L('تیغهٔ سوگند', 'Oathblade'), desc: L('شمشیر کاوه؛ سوگندش هنوز گرم است.', "Kaveh's sword; his oath is still warm.") },
+  cloth_doll: { id: 'cloth_doll', kind: 'key', rarity: 'common', stack: 1, effect: null, soulValue: 0, name: L('عروسکِ پارچه‌ای', 'Cloth Doll'), desc: L('عروسک نیلوفر. بوی دود می‌دهد.', "Niloofar's doll. It smells of smoke.") },
+  bishops_seal: { id: 'bishops_seal', kind: 'key', rarity: 'epic', stack: 1, effect: null, soulValue: 0, name: L('مهرِ اسقف', "Bishop's Seal"), desc: L('اعتراف اسقف با این مهر بسته شده بود.', "The bishop's confession was sealed with this.") },
+};
+export const ALL_ITEMS = () => ({ ...ITEMS, ...QUEST_REWARD_ITEMS });
+
+// ------------------------------------------------------- effects plumbing
+// Merge effect maps ({key:value}) into one map; unknown keys are dropped and
+// reported so a typo in data fails tests instead of silently doing nothing.
+export function mergeEffects(...maps) {
+  const out = {}, unknown = [];
+  for (const m of maps) for (const [k, v] of Object.entries(obj(m))) {
+    if (!EFFECT_KEYS.includes(k)) { unknown.push(k); continue; }
+    if (Number.isFinite(+v)) out[k] = (out[k] || 0) + +v;
+  }
+  return { effects: out, unknown: uniq(unknown) };
+}
+const fx = m => mergeEffects(m).effects;
+
+// ------------------------------------------------------------ achievements
+// 30 defs. check: {metric, gte} against statsSnapshot() metrics, or
+// {flag:'decisionChoiceId'} / {ending:'ascension'} / {all:[...]} / {any:[...]}.
+const A = (id, fa, en, dfa, den, check, hidden = false) =>
+  ({ id, name: L(fa, en), desc: L(dfa, den), check, hidden });
+export const ACHIEVEMENTS = [
+  A('first_blood', 'نخستین خون', 'First Blood', 'نخستین دشمن را بکش.', 'Kill your first enemy.', { metric: 'kills', gte: 1 }),
+  A('hundred_souls', 'صد روح', 'A Hundred Souls', '۱۰۰ روح جمع کن.', 'Hold 100 souls at once.', { metric: 'soulsHeld', gte: 100 }),
+  A('soul_hoarder', 'گنجینهٔ روح', 'Soul Hoarder', '۵۰۰۰ روح هم‌زمان نگه دار.', 'Hold 5,000 souls at once.', { metric: 'soulsHeld', gte: 5000 }),
+  A('gate_guardian_down', 'نگهبان افتاد', 'Guardian Down', 'نگهبان دروازه را شکست بده.', 'Defeat the Gate Guardian.', { metric: 'bossesDead', gte: 1 }),
+  A('bishop_down', 'اسقف خاموش شد', 'The Bishop Silenced', 'اسقف سپید را شکست بده.', 'Defeat the Pale Bishop.', { boss: 'pale-bishop' }),
+  A('warden_down', 'نگهبان خاکستر', 'Ashen Warden', 'نگهبان خاکستر را شکست بده.', 'Defeat the Ashen Warden.', { boss: 'ashen-warden' }),
+  A('sovereign_down', 'تخت خالی شد', 'The Throne Empties', 'فرمانروای مغاک را شکست بده.', 'Defeat the Abyss Sovereign.', { boss: 'abyss-sovereign' }),
+  A('all_bosses', 'چهار تاج', 'Four Crowns', 'هر چهار باس را شکست بده.', 'Defeat all four bosses.', { metric: 'bossesDead', gte: 4 }),
+  A('no_hit_boss', 'بدون خراش', 'Untouched', 'یک باس را بدون آسیب خوردن بکش.', 'Kill a boss without taking damage.', { metric: 'noHitBossKills', gte: 1 }),
+  A('parry_master', 'استاد دفع', 'Parry Master', '۲۵ دفع موفق انجام بده.', 'Land 25 successful parries.', { metric: 'parries', gte: 25 }),
+  A('riposte_10', 'پاسخ تیز', 'Sharp Answer', '۱۰ ریپاست بزن.', 'Land 10 ripostes.', { metric: 'ripostes', gte: 10 }),
+  A('rank_s', 'رتبهٔ S', 'Rank S', 'در نبرد به رتبهٔ S برس.', 'Reach combat rank S.', { metric: 'bestRankScore', gte: 700 }),
+  A('rank_sss', 'شیطان سپید', 'White Devil', 'به رتبهٔ SSS برس.', 'Reach combat rank SSS.', { metric: 'bestRankScore', gte: 1400 }, true),
+  A('mastery_5', 'دستِ آشنا', 'Familiar Hand', 'تسلط یک سلاح را به سطح ۵ برسان.', 'Raise a weapon mastery to level 5.', { metric: 'maxMasteryLevel', gte: 5 }),
+  A('mastery_10', 'استاد سلاح', 'Weapon Master', 'تسلط یک سلاح را به سطح ۱۰ برسان.', 'Raise a weapon mastery to level 10.', { metric: 'maxMasteryLevel', gte: 10 }),
+  A('all_weapons', 'سه تیغه', 'Three Blades', 'هر سه سلاح را به دست بیاور.', 'Own all three weapons.', { metric: 'weaponsOwned', gte: 3 }),
+  A('relic_collector', 'گردآورندهٔ یادگار', 'Relic Collector', '۸ یادگار جمع کن.', 'Own 8 relics.', { metric: 'relicsOwned', gte: 8 }),
+  A('full_set', 'مجموعهٔ کامل', 'Full Set', 'یک مجموعهٔ یادگار سه‌تکه را کامل بپوش.', 'Wear a complete 3-piece relic set.', { metric: 'bestSetPieces', gte: 3 }),
+  A('risk_taker', 'قمارباز', 'Gambler', 'یک یادگار خطرناک بپوش و باسی را بکش.', 'Kill a boss wearing a risk relic.', { metric: 'riskBossKills', gte: 1 }, true),
+  A('crafter', 'سازنده', 'Maker', '۱۰ آیتم بساز.', 'Craft 10 items.', { metric: 'crafted', gte: 10 }),
+  A('socketed', 'سنگ‌نشان', 'Gemsetter', 'نخستین گوهر را در سلاح بنشان.', 'Socket your first gem.', { metric: 'socketsFilled', gte: 1 }),
+  A('upgraded_5', 'تیغهٔ کامل', 'Perfected Blade', 'سلاحی را تا +۵ ارتقا بده.', 'Upgrade a weapon to +5.', { metric: 'maxUpgrade', gte: 5 }),
+  A('explorer', 'جهان‌گرد برف', 'Snow Walker', 'هر پنج منطقه را کشف کن.', 'Discover all five regions.', { metric: 'regionsDiscovered', gte: 5 }),
+  A('secret_finder', 'رازگشا', 'Secret Keeper', '۵ راز پنهان پیدا کن.', 'Find 5 hidden secrets.', { metric: 'secretsFound', gte: 5 }),
+  A('quest_helper', 'یاور مردم', 'Helper of the Forsaken', '۳ مأموریت را تمام کن.', 'Complete 3 quests.', { metric: 'questsDone', gte: 3 }),
+  A('all_quests', 'همهٔ قصه‌ها', 'Every Story', 'هر شش مأموریت را تمام کن.', 'Complete all six quests.', { metric: 'questsDone', gte: 6 }),
+  A('mercy', 'رحم', 'Mercy', 'زخمی روی برف را ببخش.', 'Spare the wounded man.', { flag: 'spare_wounded' }),
+  A('angel_form', 'هاله', 'Halo', 'به فرم فرشته برس.', 'Reach angel form.', { metric: 'morality', gte: 26 }),
+  A('devil_form', 'شاخ', 'Horns', 'به فرم شیطان برس.', 'Reach devil form.', { metric: 'morality', lte: -26 }),
+  A('deathless_region', 'عبور پاک', 'Clean Crossing', 'یک منطقه را بدون مرگ تمام کن.', 'Clear a region without dying.', { metric: 'deathlessRegions', gte: 1 }),
+  A('echo_recovered', 'روح برگشته', 'Soul Reclaimed', 'پژواک روحت را پس بگیر.', 'Recover your soul echo.', { metric: 'echoesRecovered', gte: 1 }),
+  A('ng_plus', 'دور دوم', 'Second Crossing', 'بازی جدید+ را آغاز کن.', 'Begin New Game+.', { metric: 'ngPlus', gte: 1 }),
+  A('arena_champion', 'قهرمان میدان', 'Arena Champion', 'موج دهم میدان را تمام کن.', 'Clear arena wave 10.', { metric: 'arenaBestWave', gte: 10 }),
+  A('completionist', 'کمال‌گرا', 'Completionist', 'به ۹۰٪ تکمیل برس.', 'Reach 90% completion.', { metric: 'completionPct', gte: 90 }, true),
+  A('secret_ending', 'پایان پنجم', 'The Fifth Ending', 'پایان پنهان را ببین.', 'Witness the secret ending.', { ending: 'white_devil' }, true),
+];
+export const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, a]));
+
+// One snapshot shape feeds achievements, completion and the journal panel.
+// progress = save.js progress; extras = validateExtras() output; run = live
+// counters the loop keeps (kills, parries, ...), all optional.
+export function statsSnapshot(progress = {}, extras = {}, run = {}) {
+  const p = obj(progress), x = obj(extras), r = obj(run);
+  const mastery = obj(x.mastery);
+  const decisions = arr(p.decisions).map(d => (typeof d === 'string' ? d : d && d.choice)).filter(Boolean);
+  return {
+    kills: int(r.kills), parries: int(r.parries), ripostes: int(r.ripostes),
+    noHitBossKills: int(r.noHitBossKills), riskBossKills: int(r.riskBossKills),
+    deathlessRegions: int(r.deathlessRegions), echoesRecovered: int(r.echoesRecovered),
+    soulsHeld: int(p.souls), morality: clamp(num(p.mor), -100, 100),
+    deaths: int(p.deaths), playTime: num(p.time), ngPlus: int(p.ngPlus),
+    bossesDead: uniq(arr(p.bossesDead).filter(id => BOSS_IDS.includes(id))).length,
+    bossesDeadIds: arr(p.bossesDead),
+    weaponsOwned: uniq(arr(p.weaponsOwned).filter(id => WEAPONS[id])).length,
+    relicsOwned: uniq([...arr(p.relicsOwned), ...arr(p.relics)]
+      .filter(id => RELICS[id] || RISK_RELICS[id])).length,
+    skillsOwned: uniq(arr(p.skills).filter(id => SKILL_BY_ID[id])).length,
+    regionsDiscovered: uniq(arr(p.discovered).filter(id => REGION_ORDER.includes(id))).length,
+    secretsFound: uniq(arr(p.secrets)).length,
+    shrinesLit: uniq(arr(p.shrinesLit)).length,
+    questsDone: Object.values(obj(p.quests)).filter(v => int(v) >= 3).length,
+    endingsSeen: uniq(arr(p.endings)).length, endings: arr(p.endings),
+    decisions, crafted: int(x.crafted), arenaBestWave: int(x.arenaBestWave),
+    bestRankScore: num(x.bestRankScore),
+    maxMasteryLevel: Math.max(0, ...Object.values(mastery).map(m => masteryLevel(num(obj(m).xp)))),
+    maxUpgrade: Math.max(0, ...Object.values(obj(x.weaponUpgrades)).map(v => int(v))),
+    socketsFilled: Object.values(obj(x.sockets)).reduce((s, g) => s + arr(g).filter(Boolean).length, 0),
+    bestSetPieces: bestSetPieces(arr(p.relics)),
+    completionPct: num(r.completionPct),
+  };
+}
+function checkPasses(check, s) {
+  if (!check) return false;
+  if (check.all) return check.all.every(c => checkPasses(c, s));
+  if (check.any) return check.any.some(c => checkPasses(c, s));
+  if (check.flag) return s.decisions.includes(check.flag);
+  if (check.boss) return s.bossesDeadIds.includes(check.boss);
+  if (check.ending) return s.endings.includes(check.ending);
+  const v = num(s[check.metric], NaN);
+  if (!Number.isFinite(v)) return false;
+  if (check.gte !== undefined && v < check.gte) return false;
+  if (check.lte !== undefined && v > check.lte) return false;
+  return true;
+}
+// Returns ids newly unlocked (not already in unlockedIds). Pure: caller
+// appends them to progress.extras.achievements and toasts.
+export function evaluateAchievements(snapshot, unlockedIds = []) {
+  const have = new Set(arr(unlockedIds));
+  return ACHIEVEMENTS.filter(a => !have.has(a.id) && checkPasses(a.check, snapshot)).map(a => a.id);
+}
+export function achievementProgress(snapshot, unlockedIds = []) {
+  const have = new Set(arr(unlockedIds));
+  return ACHIEVEMENTS.map(a => {
+    const c = a.check, target = c.gte ?? (c.lte !== undefined ? Math.abs(c.lte) : 1);
+    const value = c.metric ? Math.abs(num(snapshot[c.metric])) : (checkPasses(c, snapshot) ? 1 : 0);
+    return { id: a.id, unlocked: have.has(a.id) || checkPasses(c, snapshot),
+      value: Math.min(value, target), target, pct: target ? clamp(value / target, 0, 1) : 1 };
+  });
+}
+
+// ------------------------------------------- weapon mastery + focus meter
+// Mastery XP per weapon, levels 0..10. Focus is a 0..100 combat meter spent
+// on the weapon skill; it decays out of combat so hoarding is pointless.
+export const MASTERY_XP = [0, 40, 110, 220, 380, 600, 900, 1300, 1800, 2400, 3200];
+export const MASTERY_MAX = MASTERY_XP.length - 1;
+export const masteryLevel = xp => {
+  let lv = 0; while (lv < MASTERY_MAX && num(xp) >= MASTERY_XP[lv + 1]) lv++;
+  return lv;
+};
+export function masteryInfo(xp) {
+  const level = masteryLevel(xp), cur = MASTERY_XP[level];
+  const next = level < MASTERY_MAX ? MASTERY_XP[level + 1] : null;
+  return { level, xp: num(xp), intoLevel: num(xp) - cur,
+    nextAt: next, pct: next ? clamp((num(xp) - cur) / (next - cur), 0, 1) : 1 };
+}
+// XP for one combat event. Boss hits are worth more; whiffs nothing.
+export function masteryXpGain(event, targetType = 'husk') {
+  const base = { hit: 1, kill: 6, parry: 4, riposte: 8, finisher: 12, stagger: 5 }[event] || 0;
+  return base * (targetType === 'boss' ? 3 : targetType === 'brute' ? 2 : 1);
+}
+export function gainMastery(mastery = {}, weaponId, xp) {
+  if (!WEAPONS[weaponId]) return { mastery: { ...obj(mastery) }, leveledUp: false, level: 0 };
+  const before = num(obj(obj(mastery)[weaponId]).xp);
+  const after = Math.max(0, before + num(xp));
+  return { mastery: { ...obj(mastery), [weaponId]: { xp: after } },
+    leveledUp: masteryLevel(after) > masteryLevel(before), level: masteryLevel(after) };
+}
+// Per-level bonuses, EFFECT_KEYS-shaped so computeStats can sum them.
+export function masteryEffects(weaponId, level) {
+  const lv = clamp(int(level), 0, MASTERY_MAX);
+  const per = { longsword: { damageMul: 0.008, parryWindow: 0.004 },
+    greatsword: { damageMul: 0.012, poise: 1 }, daggers: { critChance: 0.004, moveSpeedMul: 0.004 } }[weaponId] || {};
+  return fx(Object.fromEntries(Object.entries(per).map(([k, v]) => [k, +(v * lv).toFixed(4)])));
+}
+export const FOCUS_MAX = 100;
+export const FOCUS_GAIN = { hit: 4, kill: 10, parry: 14, riposte: 18, hurt: 6, block: 3, finisher: 20 };
+export const gainFocus = (focus, event) => clamp(num(focus) + (FOCUS_GAIN[event] || 0), 0, FOCUS_MAX);
+export const decayFocus = (focus, dt, inCombat) =>
+  inCombat ? clamp(num(focus), 0, FOCUS_MAX + 100) : clamp(num(focus) - 9 * Math.max(0, num(dt)), 0, FOCUS_MAX + 100);
+// Weapon skills (idea: weapon skill per class), unlocked at mastery 3,
+// stronger at 7. damageMul multiplies the weapon heavy attack.
+export const WEAPON_SKILLS = {
+  longsword: { id: 'dawn_arc', weapon: 'longsword', name: L('کمان سپیده', 'Dawn Arc'),
+    focusCost: 40, cooldown: 6, damageMul: 1.9, damageType: 'holy', range: 120,
+    statusBuildup: null, unlockMastery: 3, empoweredMastery: 7, empoweredMul: 2.5 },
+  greatsword: { id: 'grave_cleave', weapon: 'greatsword', name: L('شکاف گور', 'Grave Cleave'),
+    focusCost: 55, cooldown: 9, damageMul: 2.4, damageType: 'abyssal', range: 110,
+    statusBuildup: { corruption: 35 }, unlockMastery: 3, empoweredMastery: 7, empoweredMul: 3.1 },
+  daggers: { id: 'thorn_dance', weapon: 'daggers', name: L('رقص خار', 'Thorn Dance'),
+    focusCost: 35, cooldown: 5, damageMul: 1.6, damageType: 'physical', range: 92, hits: 4,
+    statusBuildup: { bleed: 30 }, unlockMastery: 3, empoweredMastery: 7, empoweredMul: 2.1 },
+};
+export function weaponSkillUse(weaponId, { focus = 0, masteryXp = 0, cooldownLeft = 0 } = {}) {
+  const sk = WEAPON_SKILLS[weaponId];
+  if (!sk) return { ok: false, reason: 'unknown-weapon' };
+  const lv = masteryLevel(masteryXp);
+  if (lv < sk.unlockMastery) return { ok: false, reason: 'mastery', need: sk.unlockMastery, have: lv };
+  if (num(cooldownLeft) > 0) return { ok: false, reason: 'cooldown', cooldownLeft: num(cooldownLeft) };
+  if (num(focus) < sk.focusCost) return { ok: false, reason: 'focus', need: sk.focusCost, have: num(focus) };
+  const empowered = lv >= sk.empoweredMastery;
+  return { ok: true, skill: sk, focusLeft: num(focus) - sk.focusCost, cooldown: sk.cooldown,
+    damageMul: empowered ? sk.empoweredMul : sk.damageMul, empowered };
+}
+
+// ------------------------------------------------------------ combat rank
+// Style score: varied, aggressive, clean play climbs D->SSS; taking a hit
+// or going quiet bleeds score. Rank multiplies soul gain slightly so style
+// is rewarded without breaking the economy (max +25%).
+export const RANK_TIERS = [
+  { rank: 'D', at: 0, soulsMul: 1.0 }, { rank: 'C', at: 120, soulsMul: 1.03 },
+  { rank: 'B', at: 300, soulsMul: 1.06 }, { rank: 'A', at: 500, soulsMul: 1.10 },
+  { rank: 'S', at: 700, soulsMul: 1.15 }, { rank: 'SS', at: 1000, soulsMul: 1.20 },
+  { rank: 'SSS', at: 1400, soulsMul: 1.25 },
+];
+export const rankFor = score => {
+  let cur = RANK_TIERS[0];
+  for (const t of RANK_TIERS) if (num(score) >= t.at) cur = t;
+  const next = RANK_TIERS[RANK_TIERS.indexOf(cur) + 1] || null;
+  return { ...cur, score: num(score), nextAt: next ? next.at : null,
+    pct: next ? clamp((num(score) - cur.at) / (next.at - cur.at), 0, 1) : 1 };
+};
+export const RANK_EVENTS = { hit: 14, heavyHit: 22, kill: 60, parry: 70, riposte: 110,
+  finisher: 150, weaponSkill: 80, stagger: 90, block: 8, rollThrough: 35, hurt: -180, flask: -40 };
+// Variety bonus: repeating the same move within the window earns less.
+export function rankEventScore(state = {}, event, moveId = event) {
+  const base = RANK_EVENTS[event] ?? 0;
+  if (base <= 0) return { score: Math.max(0, num(state.score) + base), gained: base, recent: [] };
+  const recent = arr(state.recent).slice(-5);
+  const repeats = recent.filter(m => m === moveId).length;
+  const gained = Math.round(base * Math.max(0.25, 1 - repeats * 0.25));
+  return { score: num(state.score) + gained, gained, recent: [...recent, moveId].slice(-6) };
+}
+export const decayRank = (score, dt, inCombat) =>
+  Math.max(0, num(score) - (inCombat ? 6 : 55) * Math.max(0, num(dt)));
+
+// --------------------------------- combat helpers: riposte/deflect/break
+// Timing grade for a parry/deflect pressed `dt` seconds before impact.
+export function deflectGrade(dtBeforeImpact, parryWindow = 0.18) {
+  const dt = num(dtBeforeImpact, 99);
+  if (dt < 0 || dt > parryWindow) return { grade: 'miss', riposteWindow: 0, focus: 0 };
+  if (dt <= parryWindow * 0.35) return { grade: 'perfect', riposteWindow: 1.6, focus: FOCUS_GAIN.parry + 8 };
+  if (dt <= parryWindow * 0.7) return { grade: 'good', riposteWindow: 1.1, focus: FOCUS_GAIN.parry };
+  return { grade: 'late', riposteWindow: 0.6, focus: 6 };
+}
+export const riposteDamage = (baseDamage, counterMul = 1.8, grade = 'good') =>
+  Math.round(num(baseDamage) * num(counterMul, 1.8) * (grade === 'perfect' ? 1.25 : 1));
+// Armor break: stacks shred defense; heavy/plunge apply more. Limb damage is
+// modelled as break on a named part with its own threshold + cripple effect.
+export const BREAK_MAX_STACKS = 5;
+export const applyArmorBreak = (stacks, kind = 'light') =>
+  clamp(int(stacks) + ({ light: 1, heavy: 2, plunge: 2, weaponSkill: 3 }[kind] || 1), 0, BREAK_MAX_STACKS);
+export const armorBreakMul = stacks => 1 + clamp(int(stacks), 0, BREAK_MAX_STACKS) * 0.07; // +7%/stack taken
+export const LIMB_DEFS = {
+  leg: { threshold: 60, effect: { moveSpeedMul: -0.35 }, name: L('پا', 'Leg') },
+  arm: { threshold: 60, effect: { damageMul: -0.25 }, name: L('دست', 'Arm') },
+  wing: { threshold: 45, effect: { moveSpeedMul: -0.2 }, name: L('بال', 'Wing') },
+  core: { threshold: 90, effect: { defense: -0.15 }, name: L('هسته', 'Core') },
+};
+export function limbHit(limbState = {}, limb, damage) {
+  const def = LIMB_DEFS[limb];
+  if (!def) return { state: { ...obj(limbState) }, crippled: false };
+  const cur = obj(obj(limbState)[limb]);
+  const dealt = num(cur.dealt) + Math.max(0, num(damage));
+  const crippled = dealt >= def.threshold;
+  return { state: { ...obj(limbState), [limb]: { dealt, crippled } },
+    crippled, justCrippled: crippled && !cur.crippled, effect: crippled ? def.effect : {} };
+}
+// Finisher: only inside a stagger window; executes under the hp threshold,
+// otherwise deals finisher damage and ends the stagger.
+export function finisherCheck({ staggered = false, hp = 1, maxhp = 1 } = {}) {
+  if (!staggered) return { ok: false, reason: 'not-staggered' };
+  const frac = num(maxhp) > 0 ? num(hp) / num(maxhp) : 1;
+  return { ok: true, execute: frac <= 0.18, damageMul: 3.2 };
+}
+// Stance: holy/abyssal/human stance modifiers layered on morality form.
+export const STANCES = {
+  human: { name: L('انسانی', 'Human'), effects: {}, focusGainMul: 1 },
+  holy: { name: L('مقدس', 'Holy'), effects: { holyDamageMul: 0.08, defense: 0.05 }, focusGainMul: 0.9 },
+  abyssal: { name: L('مغاکی', 'Abyssal'), effects: { abyssalDamageMul: 0.1, critChance: 0.03, defense: -0.05 }, focusGainMul: 1.15 },
+};
+export const stanceFor = morality => (num(morality) > 25 ? 'holy' : num(morality) < -25 ? 'abyssal' : 'human');
+
+// ------------------------------------------- crafting, upgrades, infusion
+// Recipes consume existing ITEMS materials and produce existing consumables,
+// so the blacksmith/craft menu needs no new item registry to be useful.
+export const RECIPES = [
+  { id: 'craft_firebomb', out: 'firebomb', outCount: 2, cost: { ember_heart: 1, grave_ash: 2 }, souls: 30, station: 'smith' },
+  { id: 'craft_frost_bomb', out: 'frost_bomb', outCount: 2, cost: { frost_crystal: 1, grave_ash: 2 }, souls: 30, station: 'smith' },
+  { id: 'craft_knives', out: 'throwing_knife', outCount: 5, cost: { pale_iron: 1 }, souls: 15, station: 'anywhere' },
+  { id: 'craft_tonic', out: 'stamina_tonic', outCount: 2, cost: { grave_ash: 3 }, souls: 20, station: 'anywhere' },
+  { id: 'craft_salt', out: 'cleansing_salt', outCount: 2, cost: { grave_ash: 2, soul_shard: 1 }, souls: 25, station: 'shrine' },
+  { id: 'craft_soul_shard', out: 'soul_shard', outCount: 1, cost: { grave_ash: 6 }, souls: 0, station: 'shrine' },
+  { id: 'craft_flask_charge', out: 'holy_blood_flask', outCount: 1, cost: { soul_shard: 2, frost_crystal: 1 }, souls: 120, station: 'shrine' },
+];
+export const RECIPE_BY_ID = Object.fromEntries(RECIPES.map(r => [r.id, r]));
+export function canCraft(recipeId, items = {}, souls = 0) {
+  const r = RECIPE_BY_ID[recipeId];
+  if (!r) return { ok: false, reason: 'unknown-recipe', missing: {} };
+  const missing = {};
+  for (const [id, n] of Object.entries(r.cost))
+    if (int(obj(items)[id]) < n) missing[id] = n - int(obj(items)[id]);
+  if (num(souls) < r.souls) missing.souls = r.souls - num(souls);
+  return { ok: !Object.keys(missing).length, reason: Object.keys(missing).length ? 'missing' : null, missing, recipe: r };
+}
+// Pure: returns NEW inventory/souls; input untouched. Stack caps from ITEMS.
+export function craft(recipeId, items = {}, souls = 0) {
+  const chk = canCraft(recipeId, items, souls);
+  if (!chk.ok) return { ok: false, reason: chk.reason, missing: chk.missing, items: { ...obj(items) }, souls: num(souls) };
+  const r = chk.recipe, next = { ...obj(items) };
+  for (const [id, n] of Object.entries(r.cost)) { next[id] = int(next[id]) - n; if (next[id] <= 0) delete next[id]; }
+  const cap = ITEMS[r.out]?.stack ?? 99;
+  const added = Math.min(r.outCount, Math.max(0, cap - int(next[r.out])));
+  if (!added) return { ok: false, reason: 'stack-full', items: { ...obj(items) }, souls: num(souls) };
+  next[r.out] = int(next[r.out]) + added;
+  return { ok: true, items: next, souls: num(souls) - r.souls, added, out: r.out };
+}
+// Weapon upgrade +0..+5 at the smith: pale_iron + souls, +8% damage/level,
+// sockets unlock at +2/+4. Infusion swaps element share + scaling flavour.
+export const UPGRADE_MAX = 5;
+export const upgradeCost = level => level >= UPGRADE_MAX ? null
+  : { pale_iron: 1 + int(level), souls: 200 * (int(level) + 1) * (int(level) + 1) };
+export const upgradeDamageMul = level => 1 + clamp(int(level), 0, UPGRADE_MAX) * 0.08;
+export const socketsForUpgrade = level => (int(level) >= 4 ? 2 : int(level) >= 2 ? 1 : 0);
+export function upgradeWeapon(weaponId, level, items = {}, souls = 0, discount = 0) {
+  if (!WEAPONS[weaponId]) return { ok: false, reason: 'unknown-weapon' };
+  const cost = upgradeCost(level);
+  if (!cost) return { ok: false, reason: 'max-level' };
+  const soulCost = Math.round(cost.souls * (1 - clamp(num(discount), 0, 0.5)));
+  if (int(obj(items).pale_iron) < cost.pale_iron || num(souls) < soulCost)
+    return { ok: false, reason: 'missing', missing: {
+      pale_iron: Math.max(0, cost.pale_iron - int(obj(items).pale_iron)),
+      souls: Math.max(0, soulCost - num(souls)) } };
+  const next = { ...obj(items) };
+  next.pale_iron -= cost.pale_iron; if (next.pale_iron <= 0) delete next.pale_iron;
+  return { ok: true, level: int(level) + 1, items: next, souls: num(souls) - soulCost,
+    damageMul: upgradeDamageMul(int(level) + 1), sockets: socketsForUpgrade(int(level) + 1) };
+}
+export const INFUSIONS = {
+  none: { name: L('بدون تزریق', 'None'), element: null, effects: {} },
+  holy: { name: L('مقدس', 'Holy'), element: 'holy', share: 0.4, effects: { holyDamageMul: 0.1 }, cost: { soul_shard: 2, souls: 300 } },
+  abyssal: { name: L('مغاکی', 'Abyssal'), element: 'abyssal', share: 0.4, effects: { abyssalDamageMul: 0.1 }, cost: { grave_ash: 5, souls: 300 } },
+  fire: { name: L('آتش', 'Fire'), element: 'fire', share: 0.35, effects: { fireDamageMul: 0.1, burnBuildup: 8 }, cost: { ember_heart: 1, souls: 350 } },
+  frost: { name: L('یخ', 'Frost'), element: 'frost', share: 0.35, effects: { frostDamageMul: 0.1, frostBuildup: 8 }, cost: { frost_crystal: 1, souls: 350 } },
+};
+export function infuseWeapon(weaponId, infusionId, items = {}, souls = 0) {
+  const inf = INFUSIONS[infusionId];
+  if (!WEAPONS[weaponId] || !inf || infusionId === 'none') return { ok: false, reason: 'invalid' };
+  const { souls: soulCost = 0, ...mats } = inf.cost;
+  for (const [id, n] of Object.entries(mats))
+    if (int(obj(items)[id]) < n) return { ok: false, reason: 'missing', missing: { [id]: n - int(obj(items)[id]) } };
+  if (num(souls) < soulCost) return { ok: false, reason: 'missing', missing: { souls: soulCost - num(souls) } };
+  const next = { ...obj(items) };
+  for (const [id, n] of Object.entries(mats)) { next[id] -= n; if (next[id] <= 0) delete next[id]; }
+  return { ok: true, weapon: weaponId, infusion: infusionId, items: next, souls: num(souls) - soulCost };
+}
+// Respec: refund attribute points for a soul fee that grows with level.
+export const respecCost = totalAttrPoints => 250 + 50 * Math.max(0, int(totalAttrPoints));
+export function respec(attrs = {}, souls = 0) {
+  const pts = Object.values(obj(attrs)).reduce((s, v) => s + Math.max(0, int(v)), 0);
+  const cost = respecCost(pts);
+  if (!pts) return { ok: false, reason: 'nothing-to-respec', cost };
+  if (num(souls) < cost) return { ok: false, reason: 'missing', missing: { souls: cost - num(souls) }, cost };
+  return { ok: true, attrs: Object.fromEntries(Object.keys(obj(attrs)).map(k => [k, 0])),
+    refundedPoints: pts, souls: num(souls) - cost, cost };
+}
+
+// ------------------------------------------------------------------ sockets
+// Gems are socketable forms of existing rare materials + two crafted gems.
+// Unsocketing at a shrine is free; in the field it destroys the gem.
+export const GEMS = {
+  frost_gem: { id: 'frost_gem', fromItem: 'frost_crystal', name: L('گوهر یخ', 'Frost Gem'), effects: { frostDamageMul: 0.07, frostBuildup: 6 } },
+  ember_gem: { id: 'ember_gem', fromItem: 'ember_heart', name: L('گوهر اخگر', 'Ember Gem'), effects: { fireDamageMul: 0.07, burnBuildup: 6 } },
+  soul_gem: { id: 'soul_gem', fromItem: 'soul_shard', name: L('گوهر روح', 'Soul Gem'), effects: { soulsGainMul: 0.08 } },
+  iron_gem: { id: 'iron_gem', fromItem: 'pale_iron', name: L('گوهر آهن', 'Iron Gem'), effects: { physicalDamageMul: 0.05, poise: 4 } },
+  grave_gem: { id: 'grave_gem', fromItem: 'grave_ash', name: L('گوهر گور', 'Grave Gem'), effects: { curseDamageMul: 0.07, curseBuildup: 6 } },
+};
+export function socketGem(sockets = {}, weaponId, gemId, upgradeLevel = 0) {
+  if (!WEAPONS[weaponId] || !GEMS[gemId]) return { ok: false, reason: 'invalid' };
+  const cap = socketsForUpgrade(upgradeLevel);
+  const cur = arr(obj(sockets)[weaponId]).filter(Boolean);
+  if (!cap) return { ok: false, reason: 'no-sockets', needUpgrade: 2 };
+  if (cur.length >= cap) return { ok: false, reason: 'sockets-full', cap };
+  return { ok: true, sockets: { ...obj(sockets), [weaponId]: [...cur, gemId] } };
+}
+export function unsocketGem(sockets = {}, weaponId, index, atShrine = false) {
+  const cur = arr(obj(sockets)[weaponId]).filter(Boolean);
+  if (!cur[int(index)]) return { ok: false, reason: 'empty' };
+  const gem = cur[int(index)];
+  const next = cur.filter((_, i) => i !== int(index));
+  return { ok: true, sockets: { ...obj(sockets), [weaponId]: next },
+    returnedItem: atShrine ? GEMS[gem].fromItem : null, destroyed: !atShrine };
+}
+export const socketEffects = (sockets = {}, weaponId) =>
+  mergeEffects(...arr(obj(sockets)[weaponId]).filter(g => GEMS[g])
+    .map(g => GEMS[g].effects)).effects;
+
+// ---------------------------------------------- relic sets + risk relics
+export const RELIC_SETS = [
+  { id: 'halo_set', name: L('مجموعهٔ هاله', 'Halo Set'), pieces: ['halo_shard', 'saints_heart', 'grave_bell'],
+    bonuses: { 2: { holyDamageMul: 0.06, statusResist: 0.1 }, 3: { holyDamageMul: 0.1, flaskHeal: 12, defense: 0.05 } } },
+  { id: 'abyss_set', name: L('مجموعهٔ مغاک', 'Abyss Set'), pieces: ['horn_fragment', 'executioners_mark', 'blood_chalice'],
+    bonuses: { 2: { abyssalDamageMul: 0.06, counterMul: 0.1 }, 3: { abyssalDamageMul: 0.1, critChance: 0.04, corruptionBuildup: 10 } } },
+  { id: 'pilgrim_set', name: L('مجموعهٔ زائر', 'Pilgrim Set'), pieces: ['pilgrim_boots', 'soul_lantern', 'quickstep_charm'],
+    bonuses: { 2: { moveSpeedMul: 0.04, soulsGainMul: 0.08 }, 3: { moveSpeedMul: 0.06, rollCostMul: -0.1, staminaRegen: 6 } } },
+  { id: 'elements_set', name: L('مجموعهٔ عناصر', 'Elements Set'), pieces: ['frost_seal', 'ember_seal', 'iron_vow'],
+    bonuses: { 2: { frostBuildup: 5, burnBuildup: 5 }, 3: { fireDamageMul: 0.06, frostDamageMul: 0.06, poise: 10 } } },
+];
+// Risk relics: strong upside, real downside. Same shape as RELICS so the
+// integrator can merge them into the registry; slotCost counts like relics.
+export const RISK_RELICS = {
+  glass_halo: { id: 'glass_halo', slotCost: 2, rarity: 'epic', affinity: 'holy', risk: true,
+    effect: { key: 'holyDamageMul', value: 0.3 }, penalty: { key: 'defense', value: -0.18 },
+    name: L('هالهٔ شیشه‌ای', 'Glass Halo'), desc: L('آسیب مقدس +۳۰٪؛ دفاع −۱۸٪.', 'Holy damage +30%; defense -18%.') },
+  hungry_horn: { id: 'hungry_horn', slotCost: 2, rarity: 'epic', affinity: 'abyssal', risk: true,
+    effect: { key: 'abyssalDamageMul', value: 0.3 }, penalty: { key: 'maxHp', value: -30 },
+    name: L('شاخ گرسنه', 'Hungry Horn'), desc: L('آسیب مغاکی +۳۰٪؛ جان −۳۰.', 'Abyssal damage +30%; max HP -30.') },
+  lead_boots: { id: 'lead_boots', slotCost: 1, rarity: 'rare', affinity: 'human', risk: true,
+    effect: { key: 'poise', value: 35 }, penalty: { key: 'moveSpeedMul', value: -0.12 },
+    name: L('چکمهٔ سربی', 'Lead Boots'), desc: L('تعادل +۳۵؛ سرعت −۱۲٪.', 'Poise +35; move speed -12%.') },
+  blood_pact: { id: 'blood_pact', slotCost: 2, rarity: 'legendary', affinity: 'abyssal', risk: true,
+    effect: { key: 'critChance', value: 0.12 }, penalty: { key: 'flaskHeal', value: -20 },
+    name: L('پیمان خون', 'Blood Pact'), desc: L('شانس ضربهٔ بحرانی +۱۲٪؛ درمان فلاسک −۲۰.', 'Crit chance +12%; flask heal -20.') },
+  echo_bell: { id: 'echo_bell', slotCost: 1, rarity: 'rare', affinity: 'human', risk: true,
+    effect: { key: 'soulsGainMul', value: 0.35 }, penalty: { key: 'statusResist', value: -0.25 },
+    name: L('زنگ پژواک', 'Echo Bell'), desc: L('روح +۳۵٪؛ مقاومت وضعیت −۲۵٪.', 'Souls +35%; status resist -25%.') },
+};
+export const relicDef = id => RELICS[id] || RISK_RELICS[id] || RELICS[RELIC_ALIASES[id]] || null;
+export function setProgress(equipped = []) {
+  const worn = new Set(arr(equipped));
+  return RELIC_SETS.map(s => {
+    const pieces = s.pieces.filter(p => worn.has(p)).length;
+    const active = [3, 2].find(n => pieces >= n) || 0;
+    return { set: s.id, pieces, total: s.pieces.length, activeTier: active,
+      effects: active ? s.bonuses[active] : {} };
+  });
+}
+export const bestSetPieces = equipped => Math.max(0, ...setProgress(equipped).map(s => s.pieces));
+export const setEffects = equipped =>
+  mergeEffects(...setProgress(equipped).map(s => s.effects)).effects;
+// Total effect map from equipped relics (incl. risk penalties) + set bonuses.
+export function totalRelicEffects(equipped = []) {
+  const maps = [];
+  for (const id of arr(equipped)) {
+    const def = relicDef(id); if (!def) continue;
+    if (def.effect) maps.push({ [def.effect.key]: def.effect.value });
+    if (def.penalty) maps.push({ [def.penalty.key]: def.penalty.value });
+  }
+  maps.push(setEffects(equipped));
+  return mergeEffects(...maps).effects;
+}
+
+// ------------------------------------------------------------ boss souls
+// Choice per boss soul item: consume for souls, transpose into a relic/skill,
+// or forge a permanent weapon-skill empowerment. One choice, irreversible.
+export const BOSS_SOUL_CHOICES = {
+  gate_guardian_soul: [
+    { id: 'consume', name: L('مصرف کن', 'Consume'), gain: { souls: 1500 } },
+    { id: 'transpose_relic', name: L('به یادگار بدل کن', 'Transpose: relic'), gain: { relic: 'iron_vow' } },
+    { id: 'forge_focus', name: L('تمرکز را آهنگری کن', 'Forge focus'), gain: { focusMaxBonus: 20 } },
+  ],
+  ashen_warden_soul: [
+    { id: 'consume', name: L('مصرف کن', 'Consume'), gain: { souls: 2000 } },
+    { id: 'transpose_relic', name: L('به یادگار بدل کن', 'Transpose: relic'), gain: { relic: 'ember_seal' } },
+    { id: 'forge_focus', name: L('تمرکز را آهنگری کن', 'Forge focus'), gain: { focusMaxBonus: 20 } },
+  ],
+  abyss_sovereign_soul: [
+    { id: 'consume', name: L('مصرف کن', 'Consume'), gain: { souls: 4000 } },
+    { id: 'transpose_relic', name: L('به یادگار بدل کن', 'Transpose: relic'), gain: { relic: 'horn_fragment' } },
+    { id: 'forge_skill', name: L('مهارت را آهنگری کن', 'Forge skill'), gain: { skill: 'abyss_white_devil' } },
+  ],
+  nameless_saint_soul: [
+    { id: 'consume', name: L('مصرف کن', 'Consume'), gain: { souls: 2500 } },
+    { id: 'transpose_relic', name: L('به یادگار بدل کن', 'Transpose: relic'), gain: { relic: 'saints_heart' } },
+    { id: 'forge_skill', name: L('مهارت را آهنگری کن', 'Forge skill'), gain: { skill: 'holy_absolution' } },
+  ],
+};
+export function bossSoulChoice(soulItemId, choiceId, items = {}, alreadyChosen = {}) {
+  const options = BOSS_SOUL_CHOICES[soulItemId];
+  if (!options) return { ok: false, reason: 'unknown-soul' };
+  if (obj(alreadyChosen)[soulItemId]) return { ok: false, reason: 'already-chosen', choice: alreadyChosen[soulItemId] };
+  const choice = options.find(c => c.id === choiceId);
+  if (!choice) return { ok: false, reason: 'unknown-choice', options: options.map(c => c.id) };
+  if (int(obj(items)[soulItemId]) < 1) return { ok: false, reason: 'missing-soul' };
+  const next = { ...obj(items) };
+  next[soulItemId] -= 1; if (next[soulItemId] <= 0) delete next[soulItemId];
+  return { ok: true, items: next, gain: { ...choice.gain },
+    chosen: { ...obj(alreadyChosen), [soulItemId]: choiceId } };
+}
+
+// -------------------------------------------------------------- death stats
+export const DEATH_CAUSES = ['enemy', 'boss', 'fall', 'trap', 'status', 'projectile', 'unknown'];
+export function recordDeath(stats = {}, { region = 'frostfall', cause = 'unknown', bossId = null, soulsLost = 0, survivalTime = 0 } = {}) {
+  const s = obj(stats);
+  const bump = (map, key, by = 1) => ({ ...obj(map), [key]: int(obj(map)[key]) + by });
+  return { deaths: int(s.deaths) + 1,
+    byRegion: bump(s.byRegion, REGION_ORDER.includes(region) ? region : 'unknown'),
+    byCause: bump(s.byCause, DEATH_CAUSES.includes(cause) ? cause : 'unknown'),
+    byBoss: bossId && BOSS_IDS.includes(bossId) ? bump(s.byBoss, bossId) : { ...obj(s.byBoss) },
+    soulsLostTotal: int(s.soulsLostTotal) + Math.max(0, int(soulsLost)),
+    echoesRecovered: int(s.echoesRecovered), echoesLost: int(s.echoesLost),
+    survivalTotal: num(s.survivalTotal) + Math.max(0, num(survivalTime)),
+    longestSurvival: Math.max(num(s.longestSurvival), num(survivalTime)) };
+}
+export const recordEcho = (stats = {}, recovered) => ({ ...obj(stats),
+  echoesRecovered: int(obj(stats).echoesRecovered) + (recovered ? 1 : 0),
+  echoesLost: int(obj(stats).echoesLost) + (recovered ? 0 : 1) });
+export function deathStatsSummary(stats = {}) {
+  const s = obj(stats), deaths = int(s.deaths);
+  const top = map => Object.entries(obj(map)).sort((a, b) => b[1] - a[1])[0] || null;
+  const echoes = int(s.echoesRecovered) + int(s.echoesLost);
+  return { deaths, deadliestRegion: top(s.byRegion), topCause: top(s.byCause),
+    nemesisBoss: top(s.byBoss), soulsLostTotal: int(s.soulsLostTotal),
+    avgSurvival: deaths ? num(s.survivalTotal) / deaths : 0,
+    longestSurvival: num(s.longestSurvival),
+    echoRecoveryRate: echoes ? int(s.echoesRecovered) / echoes : null };
+}
+
+// --------------------------------------------------------------- completion
+// Weighted categories; totals default to live registry sizes. Region-derived
+// totals (secrets/shrines) are passed in by the integrator after loading
+// regions (defaults = current data: 2 secrets x5, 3 shrines x5).
+export const COMPLETION_WEIGHTS = { regions: 10, bosses: 20, quests: 15, relics: 12,
+  skills: 12, secrets: 10, shrines: 6, endings: 10, achievements: 5 };
+export function completionBreakdown(progress = {}, extras = {}, totals = {}) {
+  const p = obj(progress), x = obj(extras), t = obj(totals);
+  const snap = statsSnapshot(p, x, { completionPct: 0 });
+  const cats = {
+    regions: [snap.regionsDiscovered, int(t.regions, REGION_ORDER.length)],
+    bosses: [snap.bossesDead, int(t.bosses, BOSS_IDS.length)],
+    quests: [snap.questsDone, int(t.quests, QUESTS.length)],
+    relics: [snap.relicsOwned, int(t.relics, Object.keys(RELICS).length + Object.keys(RISK_RELICS).length)],
+    skills: [snap.skillsOwned, int(t.skills, Object.keys(SKILL_BY_ID).length)],
+    secrets: [snap.secretsFound, int(t.secrets, 10)],
+    shrines: [snap.shrinesLit, int(t.shrines, 15)],
+    endings: [uniq(arr(p.endings).filter(e => ENDINGS[e] || e === 'white_devil')).length, int(t.endings, 5)],
+    achievements: [uniq(arr(x.achievements).filter(id => ACHIEVEMENT_BY_ID[id])).length,
+      int(t.achievements, ACHIEVEMENTS.length)],
+  };
+  let weighted = 0, weightSum = 0; const breakdown = {};
+  for (const [k, [have, total]] of Object.entries(cats)) {
+    const pct = total > 0 ? clamp(have / total, 0, 1) : 1;
+    breakdown[k] = { have: Math.min(have, total), total, pct };
+    weighted += pct * COMPLETION_WEIGHTS[k]; weightSum += COMPLETION_WEIGHTS[k];
+  }
+  return { pct: Math.round((weighted / weightSum) * 1000) / 10, breakdown };
+}
+
+// ------------------------------------------- challenges, arena, daily, NG+
+export const CHALLENGES = [
+  { id: 'no_hit_boss', kind: 'boss', name: L('بدون خراش', 'Untouched'), rule: { maxDamageTaken: 0 }, reward: { souls: 800 } },
+  { id: 'no_flask_region', kind: 'region', name: L('تشنگی', 'Thirst'), rule: { maxFlasksUsed: 0 }, reward: { souls: 600 } },
+  { id: 'deathless_run', kind: 'run', name: L('عبور بی‌مرگ', 'Deathless Crossing'), rule: { maxDeaths: 0 }, reward: { relic: 'glass_halo' } },
+  { id: 'rank_s_arena', kind: 'arena', name: L('نمایش S', 'S Performance'), rule: { minRankScore: 700 }, reward: { souls: 500 } },
+  { id: 'speedrun_region', kind: 'region', name: L('باد برف', 'Snow Wind'), rule: { maxTime: 240 }, reward: { souls: 400 } },
+  { id: 'fists_only', kind: 'boss', name: L('مشت خالی', 'Bare Fists'), rule: { weapon: 'none' }, reward: { relic: 'lead_boots' } },
+  { id: 'risk_boss', kind: 'boss', name: L('قمار با مرگ', 'Death Gamble'), rule: { riskRelicEquipped: true }, reward: { souls: 1000 } },
+  { id: 'pacifist_region', kind: 'region', name: L('گذر آرام', 'Quiet Passing'), rule: { maxKills: 0 }, reward: { souls: 700 } },
+];
+export const CHALLENGE_BY_ID = Object.fromEntries(CHALLENGES.map(c => [c.id, c]));
+export function evaluateChallenge(challengeId, run = {}) {
+  const c = CHALLENGE_BY_ID[challengeId];
+  if (!c) return { ok: false, reason: 'unknown-challenge' };
+  const r = obj(run), failed = [];
+  const rule = c.rule;
+  if (rule.maxDamageTaken !== undefined && num(r.damageTaken) > rule.maxDamageTaken) failed.push('damageTaken');
+  if (rule.maxFlasksUsed !== undefined && int(r.flasksUsed) > rule.maxFlasksUsed) failed.push('flasksUsed');
+  if (rule.maxDeaths !== undefined && int(r.deaths) > rule.maxDeaths) failed.push('deaths');
+  if (rule.maxKills !== undefined && int(r.kills) > rule.maxKills) failed.push('kills');
+  if (rule.maxTime !== undefined && num(r.time, Infinity) > rule.maxTime) failed.push('time');
+  if (rule.minRankScore !== undefined && num(r.rankScore) < rule.minRankScore) failed.push('rankScore');
+  if (rule.weapon !== undefined && r.weapon !== rule.weapon) failed.push('weapon');
+  if (rule.riskRelicEquipped && !arr(r.equippedRelics).some(id => RISK_RELICS[id])) failed.push('riskRelic');
+  return { ok: !failed.length, failed, reward: failed.length ? null : { ...c.reward } };
+}
+// Arena: 10 escalating waves of real enemy types; wave 10 is a boss rematch.
+export const ARENA_WAVES = [
+  ['husk', 'husk'], ['husk', 'cultist'], ['wraith', 'husk', 'husk'],
+  ['thorn', 'thorn', 'cultist'], ['brute', 'husk'], ['acolyte', 'wraith', 'husk'],
+  ['ember', 'ember', 'thorn'], ['shade', 'wraith', 'cultist'],
+  ['brute', 'acolyte', 'shade'], ['boss'],
+];
+export const arenaWave = n => ARENA_WAVES[clamp(int(n), 1, ARENA_WAVES.length) - 1].slice();
+export const arenaReward = wave => ({ souls: 100 * clamp(int(wave), 1, 10) });
+// Deterministic daily seed (UTC date) -> challenge + region + modifier.
+export function mulberry32(seed) {
+  let a = int(seed) >>> 0;
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+export function dailySeed(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  let h = 2166136261;
+  for (const ch of key) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return { key, seed: h >>> 0 };
+}
+export function dailyChallenge(date = new Date()) {
+  const { key, seed } = dailySeed(date), rnd = mulberry32(seed);
+  return { date: key, seed,
+    challenge: CHALLENGES[Math.floor(rnd() * CHALLENGES.length)].id,
+    region: REGION_ORDER[Math.floor(rnd() * REGION_ORDER.length)],
+    modifier: ['fog', 'blood_moon', 'frostbite', 'silent_bells', 'rich_souls'][Math.floor(rnd() * 5)] };
+}
+// NG+ scaling (audit3 P0 #7): replaces the ad-hoc boss hp *1.4^ng in level.js.
+export const ngPlusScaling = ng => { const n = clamp(int(ng), 0, 9); return {
+  hpMul: +(1 + n * 0.4).toFixed(2), damageMul: +(1 + n * 0.18).toFixed(2),
+  soulsMul: +(1 + n * 0.5).toFixed(2), poiseBonus: n * 2,
+  newContent: n >= 1 ? ['risk_relics', 'arena_ng', 'red_phantoms'] : [] }; };
+export function startNgPlus(progress = {}) {
+  const p = obj(progress);
+  return { ...p, region: 'frostfall', spawnRegion: 'frostfall', spawn: 170,
+    bossesDead: [], secrets: [], pickups: [], shrinesLit: [], echo: null,
+    ngPlus: clamp(int(p.ngPlus) + 1, 1, 9) }; // keeps gear/skills/relics/endings
+}
+// Difficulty (audit3 P0 #8): one table the loop actually applies.
+export const DIFFICULTIES = {
+  story: { name: L('قصه', 'Story'), enemyDamageMul: 0.6, enemyHpMul: 0.8, soulsMul: 0.9, flaskBonus: 2 },
+  normal: { name: L('عادی', 'Normal'), enemyDamageMul: 1, enemyHpMul: 1, soulsMul: 1, flaskBonus: 0 },
+  hard: { name: L('سخت', 'Hard'), enemyDamageMul: 1.35, enemyHpMul: 1.2, soulsMul: 1.2, flaskBonus: 0 },
+  nightmare: { name: L('کابوس', 'Nightmare'), enemyDamageMul: 1.7, enemyHpMul: 1.45, soulsMul: 1.45, flaskBonus: -1 },
+};
+export const difficultyFor = id => DIFFICULTIES[id] || DIFFICULTIES.normal;
+
+// ------------------------------------------------------------ secret ending
+// 5th ending "white_devil": neither halo nor horns. Requires balance AND
+// having actually helped people AND seen the world's secrets — not farmable
+// by morality alone. Returns every missing condition for the journal hint.
+export const SECRET_ENDING = { id: 'white_devil', name: L('شیطان سپید', 'The White Devil') };
+export function secretEndingCheck(progress = {}, extras = {}) {
+  const p = obj(progress), missing = [];
+  const mor = num(p.mor);
+  if (Math.abs(mor) > 15) missing.push({ id: 'balance', have: mor, need: '|morality| <= 15' });
+  const decisions = arr(p.decisions).map(d => (typeof d === 'string' ? d : d && d.choice));
+  for (const flag of ['spare_wounded', 'escort_child', 'open_chest'])
+    if (!decisions.includes(flag)) missing.push({ id: 'decision:' + flag });
+  const questsDone = Object.values(obj(p.quests)).filter(v => int(v) >= 3).length;
+  if (questsDone < QUESTS.length) missing.push({ id: 'quests', have: questsDone, need: QUESTS.length });
+  if (uniq(arr(p.secrets)).length < 8) missing.push({ id: 'secrets', have: uniq(arr(p.secrets)).length, need: 8 });
+  const bosses = uniq(arr(p.bossesDead).filter(id => BOSS_IDS.includes(id))).length;
+  if (bosses < BOSS_IDS.length) missing.push({ id: 'bosses', have: bosses, need: BOSS_IDS.length });
+  if (!arr(p.items && Object.keys(obj(p.items))).includes('pilgrim_lantern'))
+    missing.push({ id: 'item:pilgrim_lantern' });
+  return { eligible: !missing.length, ending: SECRET_ENDING.id, missing };
+}
+
+// ------------------------------------------------------------------ economy
+// Expected souls from one kill incl. drop soulValue; region income; shop
+// arbitrage check (buy price must exceed sell value); merchant rotation.
+export const sellPrice = itemId => Math.floor((ALL_ITEMS()[itemId]?.soulValue || 0) * 0.5);
+export function expectedKillValue(enemyType) {
+  const loot = lootFor(enemyType);
+  if (!loot) return { souls: 0, dropsValue: 0, total: 0, known: false };
+  const souls = (loot.souls.min + loot.souls.max) / 2;
+  const dropsValue = arr(loot.drops).reduce((s, d) =>
+    s + d.chance * ((d.min + d.max) / 2) * (ALL_ITEMS()[d.item]?.soulValue || 0), 0);
+  return { souls, dropsValue: +dropsValue.toFixed(1), total: +(souls + dropsValue).toFixed(1), known: true };
+}
+export function regionEconomy(region) {
+  const enemies = arr(obj(region).enemies);
+  const perClear = enemies.reduce((s, e) => s + expectedKillValue(e.type).total, 0);
+  return { region: obj(region).id || null, enemies: enemies.length,
+    soulsPerClear: Math.round(perClear),
+    byType: Object.fromEntries(uniq(enemies.map(e => e.type))
+      .map(t => [t, expectedKillValue(t).total])) };
+}
+export function shopPriceCheck(goods = []) { // [{id, price}] -> arbitrage rows
+  return arr(goods).map(g => ({ id: g.id, price: num(g.price), sell: sellPrice(g.id),
+    arbitrage: num(g.price) <= sellPrice(g.id) && sellPrice(g.id) > 0 }))
+    .filter(r => r.arbitrage);
+}
+export const MERCHANT_STOCK = {
+  frostfall: ['throwing_knife', 'stamina_tonic', 'cleansing_salt'],
+  cathedral: ['cleansing_salt', 'holy_blood_flask', 'soul_shard'],
+  crimson: ['firebomb', 'throwing_knife', 'stamina_tonic'],
+  ashen: ['firebomb', 'pale_iron', 'ember_heart'],
+  abyss: ['frost_bomb', 'soul_shard', 'grave_ash'],
+};
+export function merchantStock(regionId, ngPlus = 0) {
+  const base = MERCHANT_STOCK[regionId] || MERCHANT_STOCK.frostfall;
+  const priceMul = 1 + clamp(int(ngPlus), 0, 9) * 0.1;
+  return base.map(id => ({ id, price: Math.round(Math.max(40, (ALL_ITEMS()[id]?.soulValue || 40) * 2) * priceMul),
+    sell: sellPrice(id) }));
+}
+// Sanity report: can a player afford the next upgrade from one region clear?
+export function economyReport(regions = []) {
+  const rows = arr(regions).map(regionEconomy);
+  const totalIncome = rows.reduce((s, r) => s + r.soulsPerClear, 0);
+  const upgradePath = [0, 1, 2, 3, 4].map(l => upgradeCost(l).souls);
+  return { regions: rows, totalIncomeOneClearEach: totalIncome,
+    upgradeSoulCosts: upgradePath,
+    fullUpgradeSouls: upgradePath.reduce((a, b) => a + b, 0),
+    affordable: totalIncome >= upgradePath[0],
+    note: 'one clear of every region vs +5 upgrade soul cost' };
+}
+
+// --------------------------------------------------------------- projectiles
+// audit3 P0 #2: player projectiles had no enemy collision and enemy ones
+// could only hit the player by accident of code shape. One pure stepper with
+// explicit ownerTeam + damage/status payload; loop.js feeds it targets and
+// applies returned hits. Coordinates match the game: x centre, y top-ish
+// point, target boxes {x,y,w,h} top-left (player box ~ x-16,y,32,44).
+export function makeProjectile(o = {}) {
+  const team = o.ownerTeam === 'player' ? 'player' : 'enemy';
+  return { x: num(o.x), y: num(o.y), vx: num(o.vx), vy: num(o.vy), t: 0,
+    ownerTeam: team, kind: o.kind || (team === 'player' ? 'player' : 'curse'),
+    damage: num(o.damage, team === 'player' ? 18 : 12),
+    damageType: DAMAGE_TYPES[o.damageType] ? o.damageType : 'physical',
+    status: o.status && STATUS_DEFS[o.status] ? o.status : null,
+    buildup: num(o.buildup), pierce: Math.max(0, int(o.pierce)),
+    ground: !!o.ground, gravity: o.ground ? 0 : num(o.gravity, 90),
+    life: num(o.life, 4), radius: num(o.radius, 6), hitIds: [] };
+}
+const boxHit = (p, b) => p.x + p.radius > b.x && p.x - p.radius < b.x + b.w &&
+  p.y + p.radius > b.y && p.y - p.radius < b.y + b.h;
+// Step one projectile. world: {enemies:[{id,x,y,w,h,dead}], player:{x,y,w,h},
+// pointHitsPlatform(x,y)->bool, floorY}. Returns {projectile|null, hits:[...]}
+// hits: {targetId|'player', damage, damageType, status, buildup, x, y}.
+export function stepProjectile(p0, dt, world = {}) {
+  const p = { ...p0, hitIds: arr(p0.hitIds).slice() };
+  const step = clamp(num(dt), 0, 0.05);
+  p.t += step; p.x += p.vx * step; p.y += p.vy * step;
+  if (!p.ground) p.vy += p.gravity * step;
+  const hits = [];
+  if (p.t >= p.life || p.y > num(world.floorY, 440)) return { projectile: null, hits, expired: true };
+  if (!p.ground && typeof world.pointHitsPlatform === 'function' &&
+      world.pointHitsPlatform(p.x, p.y))
+    return { projectile: null, hits, hitPlatform: true };
+  if (p.ownerTeam === 'player') {
+    for (const e of arr(world.enemies)) {
+      if (!e || e.dead || p.hitIds.includes(e.id)) continue;
+      const box = { x: num(e.x) - num(e.w, 36) / 2, y: num(e.y), w: num(e.w, 36), h: num(e.h, 44) };
+      if (!boxHit(p, box)) continue;
+      hits.push({ targetId: e.id, damage: p.damage, damageType: p.damageType,
+        status: p.status, buildup: p.buildup, x: p.x, y: p.y });
+      p.hitIds.push(e.id);
+      if (p.pierce > 0) { p.pierce--; continue; }
+      return { projectile: null, hits };
+    }
+  } else if (world.player) {
+    const pl = world.player;
+    const box = { x: num(pl.x) - num(pl.w, 32) / 2, y: num(pl.y), w: num(pl.w, 32), h: num(pl.h, 44) };
+    if (boxHit(p, box)) {
+      hits.push({ targetId: 'player', damage: p.damage, damageType: p.damageType,
+        status: p.status, buildup: p.buildup, x: p.x, y: p.y });
+      return { projectile: null, hits };
+    }
+  }
+  return { projectile: p, hits };
+}
+export function stepProjectiles(list, dt, world = {}) {
+  const alive = [], hits = [];
+  for (const p of arr(list)) {
+    const r = stepProjectile(p, dt, world);
+    hits.push(...r.hits);
+    if (r.projectile) alive.push(r.projectile);
+  }
+  return { projectiles: alive, hits };
+}
+
+// ---------------------------------------------- event bus + save debounce
+// Single-source events (idea: EventBus). Handler errors are isolated and
+// reported, never break the emitter (the game loop).
+export function createEventBus() {
+  const map = new Map();
+  const on = (name, fn) => { if (!map.has(name)) map.set(name, new Set());
+    map.get(name).add(fn); return () => map.get(name)?.delete(fn); };
+  return { on, off: (name, fn) => map.get(name)?.delete(fn),
+    once: (name, fn) => { const off = on(name, (...a) => { off(); fn(...a); }); return off; },
+    emit: (name, payload) => { const errors = [];
+      for (const fn of [...(map.get(name) || [])])
+        try { fn(payload); } catch (e) { errors.push(String(e && e.message || e)); }
+      return { delivered: (map.get(name) || new Set()).size, errors }; },
+    clear: () => map.clear() };
+}
+// Debounced saver with injectable scheduler (tests use a fake clock).
+export function createDebouncer(fn, ms = 800, scheduler = { set: setTimeout, clear: clearTimeout }) {
+  let handle = null, pendingArgs = null;
+  const run = () => { handle = null; const a = pendingArgs; pendingArgs = null; if (a) fn(...a); };
+  return { call: (...a) => { pendingArgs = a;
+      if (handle !== null) scheduler.clear(handle);
+      handle = scheduler.set(run, ms); },
+    flush: () => { if (handle !== null) { scheduler.clear(handle); run(); } },
+    cancel: () => { if (handle !== null) scheduler.clear(handle); handle = null; pendingArgs = null; },
+    pending: () => handle !== null };
+}
+
+// ------------------------------------------------ ghost + speedrun + perf
+export const recordGhostSample = (ghost = [], t, x, y) =>
+  [...arr(ghost), { t: +num(t).toFixed(3), x: Math.round(num(x)), y: Math.round(num(y)) }];
+export function ghostAt(ghost = [], t) {
+  const g = arr(ghost); if (!g.length) return null;
+  if (num(t) <= g[0].t) return { x: g[0].x, y: g[0].y };
+  for (let i = 1; i < g.length; i++) {
+    if (num(t) <= g[i].t) {
+      const a = g[i - 1], b = g[i], f = b.t > a.t ? (num(t) - a.t) / (b.t - a.t) : 0;
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+    }
+  }
+  return { x: g[g.length - 1].x, y: g[g.length - 1].y };
+}
+export function speedrunSplits(splits = [], best = []) {
+  return arr(splits).map((s, i) => ({ name: s.name, time: num(s.time),
+    delta: best[i] ? +(num(s.time) - num(best[i].time)).toFixed(2) : null,
+    gold: best[i] ? num(s.time) < num(best[i].time) : false }));
+}
+// Performance budget check over frame-time samples (ms).
+export function frameBudget(samples = [], budgetMs = 16.7) {
+  const s = arr(samples).map(v => num(v)).filter(v => v > 0).sort((a, b) => a - b);
+  if (!s.length) return { frames: 0, avg: 0, p95: 0, overBudget: 0, ok: true };
+  const avg = s.reduce((a, b) => a + b, 0) / s.length;
+  const p95 = s[Math.min(s.length - 1, Math.floor(s.length * 0.95))];
+  const over = s.filter(v => v > budgetMs).length;
+  return { frames: s.length, avg: +avg.toFixed(2), p95: +p95.toFixed(2),
+    overBudget: over, overPct: +(over / s.length * 100).toFixed(1), ok: p95 <= budgetMs * 1.5 };
+}
+
+// ------------------------------------------------------- extras save state
+// progress.extras shape. validateExtras is corruption-proof: any garbage in,
+// a clean state out; unknown ids dropped, numbers clamped, never throws.
+export const defaultExtras = () => ({ achievements: [], mastery: {}, focus: 0,
+  focusMaxBonus: 0, counters: { kills: 0, parries: 0, ripostes: 0,
+    noHitBossKills: 0, riskBossKills: 0, deathlessRegions: 0,
+    echoesRecovered: 0 },
+  bestRankScore: 0, crafted: 0, weaponUpgrades: {}, infusions: {}, sockets: {},
+  bossSoulChoices: {}, challengesDone: [], arenaBestWave: 0,
+  deathStats: { deaths: 0, byRegion: {}, byCause: {}, byBoss: {},
+    soulsLostTotal: 0, echoesRecovered: 0, echoesLost: 0,
+    survivalTotal: 0, longestSurvival: 0 },
+  difficulty: 'normal', dailyBest: {} });
+const clampMap = (m, keys, lo, hi) => Object.fromEntries(
+  Object.entries(obj(m)).filter(([k]) => keys.includes(k))
+    .map(([k, v]) => [k, clamp(int(v), lo, hi)]));
+export function validateExtras(raw) {
+  const d = defaultExtras(), s = obj(raw);
+  const out = { ...d };
+  out.achievements = uniq(arr(s.achievements).filter(id => ACHIEVEMENT_BY_ID[id]));
+  out.mastery = Object.fromEntries(Object.entries(obj(s.mastery))
+    .filter(([k]) => WEAPONS[k])
+    .map(([k, v]) => [k, { xp: clamp(num(obj(v).xp ?? v), 0, MASTERY_XP[MASTERY_MAX]) }]));
+  out.focus = clamp(num(s.focus), 0, FOCUS_MAX);
+  out.focusMaxBonus = clamp(int(s.focusMaxBonus), 0, 100);
+  out.counters = Object.fromEntries(Object.keys(d.counters)
+    .map(k => [k, clamp(int(obj(s.counters)[k]), 0, 999999)]));
+  out.bestRankScore = clamp(num(s.bestRankScore), 0, 100000);
+  out.crafted = clamp(int(s.crafted), 0, 99999);
+  out.weaponUpgrades = clampMap(s.weaponUpgrades, Object.keys(WEAPONS), 0, UPGRADE_MAX);
+  out.infusions = Object.fromEntries(Object.entries(obj(s.infusions))
+    .filter(([k, v]) => WEAPONS[k] && INFUSIONS[v] && v !== 'none'));
+  out.sockets = Object.fromEntries(Object.entries(obj(s.sockets))
+    .filter(([k]) => WEAPONS[k])
+    .map(([k, v]) => [k, arr(v).filter(g => GEMS[g]).slice(0, 2)]));
+  out.bossSoulChoices = Object.fromEntries(Object.entries(obj(s.bossSoulChoices))
+    .filter(([k, v]) => BOSS_SOUL_CHOICES[k]?.some(c => c.id === v)));
+  out.challengesDone = uniq(arr(s.challengesDone).filter(id => CHALLENGE_BY_ID[id]));
+  out.arenaBestWave = clamp(int(s.arenaBestWave), 0, ARENA_WAVES.length);
+  const ds = obj(s.deathStats);
+  out.deathStats = { deaths: clamp(int(ds.deaths), 0, 999999),
+    byRegion: clampMap(ds.byRegion, [...REGION_ORDER, 'unknown'], 0, 999999),
+    byCause: clampMap(ds.byCause, DEATH_CAUSES, 0, 999999),
+    byBoss: clampMap(ds.byBoss, BOSS_IDS, 0, 999999),
+    soulsLostTotal: clamp(int(ds.soulsLostTotal), 0, 1e9),
+    echoesRecovered: clamp(int(ds.echoesRecovered), 0, 999999),
+    echoesLost: clamp(int(ds.echoesLost), 0, 999999),
+    survivalTotal: clamp(num(ds.survivalTotal), 0, 1e9),
+    longestSurvival: clamp(num(ds.longestSurvival), 0, 1e7) };
+  out.difficulty = DIFFICULTIES[s.difficulty] ? s.difficulty : 'normal';
+  out.dailyBest = Object.fromEntries(Object.entries(obj(s.dailyBest)).slice(0, 60)
+    .filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k))
+    .map(([k, v]) => [k, clamp(num(v), 0, 1e7)]));
+  return out;
+}
+
+// --------------------------------------------------------- content registry
+// audit3 P0 #1/#13/#15 + engineering idea "content ID test": scan every
+// cross-reference between region / progression / narrative / extras data and
+// report each dangling ID as {code, path, id}. With {applyFixes:true} the
+// alias/fallback tables above are honoured, proving the integrator's fix
+// path closes every issue; without it, the raw bugs stay visible.
+export function buildContentRegistry(regions = []) {
+  return { regions: arr(regions).map(r => r.id), weapons: Object.keys(WEAPONS),
+    relics: Object.keys(RELICS), riskRelics: Object.keys(RISK_RELICS),
+    skills: Object.keys(SKILL_BY_ID), items: Object.keys(ITEMS),
+    npcs: NPCS.map(n => n.id), quests: QUESTS.map(q => q.id),
+    decisions: DECISIONS.map(d => d.id), endings: Object.keys(ENDINGS),
+    factions: FACTIONS.map(f => f.id), bosses: BOSS_IDS.slice(),
+    enemies: ENEMY_TYPES.slice(), achievements: ACHIEVEMENTS.map(a => a.id) };
+}
+export function collectContentIssues(regions = [], { applyFixes = false } = {}) {
+  const issues = [];
+  const bad = (code, path, id) => issues.push({ code, path, id: String(id) });
+  const relicOk = id => !!RELICS[id] || (applyFixes && (!!RELIC_ALIASES[id] || !!RISK_RELICS[id]));
+  const regionOk = id => REGION_ORDER.includes(id) || (applyFixes && !!REGION_ALIASES[id]);
+  const itemOk = id => !!ITEMS[id] || (applyFixes && !!QUEST_REWARD_ITEMS[id]);
+  const npcOk = id => NPCS.some(n => n.id === id) || (applyFixes && !!NPC_ALIASES[id]);
+  const factionIds = FACTIONS.map(f => f.id);
+
+  for (const r of arr(regions)) {
+    if (!REGION_ORDER.includes(r.id)) bad('region-id', 'regions', r.id);
+    if (r.exit && r.exit.to !== 'ending' && !REGION_ORDER.includes(r.exit.to))
+      bad('exit-target', `${r.id}.exit`, r.exit.to);
+    if (r.gate?.boss && !BOSS_IDS.includes(r.gate.boss)) bad('gate-boss', `${r.id}.gate`, r.gate.boss);
+    for (const e of arr(r.enemies)) {
+      if (!ENEMY_TYPES.includes(e.type)) bad('enemy-type', `${r.id}.enemies`, e.type);
+      else {
+        if (!ENEMY_RESISTANCES[ENEMY_ALIAS[e.type] || e.type] &&
+            !(applyFixes && ENEMY_RESISTANCE_FALLBACKS[e.type]))
+          bad('enemy-resistance', `${r.id}.enemies`, e.type);
+        if (!ENEMY_LOOT[ENEMY_ALIAS[e.type] || e.type] &&
+            !(applyFixes && ENEMY_LOOT_FALLBACKS[e.type]))
+          bad('enemy-loot', `${r.id}.enemies`, e.type);
+      }
+    }
+    for (const n of arr(r.npcs)) if (!npcOk(n.id)) bad('region-npc', `${r.id}.npcs`, n.id);
+    for (const s of arr(r.secrets)) {
+      const [kind, val] = String(s.reward || '').split(':');
+      if (kind === 'relic' && !relicOk(val)) bad('secret-relic', `${r.id}.secrets`, val);
+      else if (kind === 'souls' && !(+val > 0)) bad('secret-souls', `${r.id}.secrets`, s.reward);
+      else if (kind !== 'relic' && kind !== 'souls') bad('secret-kind', `${r.id}.secrets`, s.reward);
+    }
+    for (const pk of arr(r.pickups))
+      if (!['souls', 'flask', 'key', 'shard', 'consumable'].includes(pk.kind))
+        bad('pickup-kind', `${r.id}.pickups`, pk.kind);
+  }
+  for (const n of NPCS) {
+    if (!regionOk(n.region)) bad('npc-region', `npc:${n.id}`, n.region);
+    if (n.faction && !factionIds.includes(n.faction)) bad('npc-faction', `npc:${n.id}`, n.faction);
+    const nodes = new Set(arr(n.dialogue).map(d => d.id));
+    if (n.startNode && !nodes.has(n.startNode)) bad('npc-start-node', `npc:${n.id}`, n.startNode);
+    for (const node of arr(n.dialogue)) for (const c of arr(node.choices))
+      if (c.next !== null && c.next !== undefined && !nodes.has(c.next))
+        bad('dialogue-next', `npc:${n.id}:${node.id}`, c.next);
+  }
+  for (const q of QUESTS) {
+    if (!NPCS.some(n => n.id === q.giver)) bad('quest-giver', `quest:${q.id}`, q.giver);
+    if (!regionOk(q.region)) bad('quest-region', `quest:${q.id}`, q.region);
+    if (q.reward?.item && !itemOk(q.reward.item)) bad('quest-reward-item', `quest:${q.id}`, q.reward.item);
+    const stageIds = arr(q.stages).map(s => s.id);
+    if (uniq(stageIds).length !== stageIds.length) bad('quest-stage-dupe', `quest:${q.id}`, stageIds.join(','));
+  }
+  for (const d of DECISIONS) for (const c of arr(d.choices)) {
+    for (const f of Object.keys(obj(c.faction)))
+      if (!factionIds.includes(f)) bad('decision-faction', `decision:${d.id}:${c.id}`, f);
+    if (c.effect && !/^(flag|quest|item|shop|map|morality):/.test(c.effect))
+      bad('decision-effect', `decision:${d.id}:${c.id}`, c.effect);
+  }
+  for (const [cat, entries] of Object.entries(CODEX))
+    for (const e of arr(entries))
+      if (cat === 'regions' && !regionOk(e.id)) bad('codex-region', 'codex.regions', e.id);
+  // progression internal references
+  for (const [type, loot] of Object.entries(ENEMY_LOOT))
+    for (const d of arr(loot.drops)) if (!ITEMS[d.item]) bad('loot-item', `loot:${type}`, d.item);
+  for (const [id, sk] of Object.entries(SKILL_BY_ID))
+    for (const req of arr(sk.requires)) if (!SKILL_BY_ID[req]) bad('skill-requires', `skill:${id}`, req);
+  for (const [id, rel] of Object.entries(RELICS))
+    if (rel.effect && !EFFECT_KEYS.includes(rel.effect.key)) bad('relic-effect-key', `relic:${id}`, rel.effect.key);
+  // extras' own references must be clean even without fixes
+  for (const r of RECIPES) {
+    if (!ITEMS[r.out]) bad('recipe-out', `recipe:${r.id}`, r.out);
+    for (const id of Object.keys(r.cost)) if (!ITEMS[id]) bad('recipe-cost', `recipe:${r.id}`, id);
+  }
+  for (const s of RELIC_SETS) for (const p of s.pieces)
+    if (!RELICS[p]) bad('set-piece', `set:${s.id}`, p);
+  for (const [id, g] of Object.entries(GEMS)) if (!ITEMS[g.fromItem]) bad('gem-source', `gem:${id}`, g.fromItem);
+  for (const wave of ARENA_WAVES) for (const t of wave)
+    if (!ENEMY_TYPES.includes(t)) bad('arena-enemy', 'arena', t);
+  for (const [soul, options] of Object.entries(BOSS_SOUL_CHOICES)) {
+    if (!ITEMS[soul]) bad('boss-soul-item', 'bossSoulChoices', soul);
+    for (const c of options) {
+      if (c.gain.relic && !RELICS[c.gain.relic]) bad('boss-soul-relic', `bossSoul:${soul}`, c.gain.relic);
+      if (c.gain.skill && !SKILL_BY_ID[c.gain.skill]) bad('boss-soul-skill', `bossSoul:${soul}`, c.gain.skill);
+    }
+  }
+  for (const [id, b] of Object.entries(BOSS_DEFS)) {
+    if (!REGION_ORDER.includes(b.region)) bad('boss-region', `boss:${id}`, b.region);
+    if (b.soulItem && !ITEMS[b.soulItem]) bad('boss-soul-item', `boss:${id}`, b.soulItem);
+  }
+  const metricKeys = new Set(Object.keys(statsSnapshot({}, {}, {})));
+  for (const a of ACHIEVEMENTS)
+    if (a.check.metric && !metricKeys.has(a.check.metric))
+      bad('achievement-metric', `achievement:${a.id}`, a.check.metric);
+  // de-duplicate identical issues (same enemy type in several regions)
+  const seen = new Set();
+  return issues.filter(i => { const k = `${i.code}|${i.path}|${i.id}`;
+    return seen.has(k) ? false : (seen.add(k), true); });
+}
+// Save-side registry check (audit3 P0 #13): unknown ids inside a progress
+// object, so save.js can strip/report them instead of trusting the file.
+export function progressIdIssues(progress = {}, { applyFixes = false } = {}) {
+  const p = obj(progress), issues = [];
+  const bad = (field, id) => issues.push({ code: 'save-unknown-id', path: field, id: String(id) });
+  if (p.region && !REGION_ORDER.includes(p.region)) bad('region', p.region);
+  if (p.weapon && !WEAPONS[p.weapon]) bad('weapon', p.weapon);
+  for (const id of arr(p.weaponsOwned)) if (!WEAPONS[id]) bad('weaponsOwned', id);
+  for (const id of [...arr(p.relics), ...arr(p.relicsOwned)])
+    if (!RELICS[id] && !(applyFixes && (RELIC_ALIASES[id] || RISK_RELICS[id]))) bad('relics', id);
+  for (const id of arr(p.skills)) if (!SKILL_BY_ID[id]) bad('skills', id);
+  for (const id of Object.keys(obj(p.items)))
+    if (!ITEMS[id] && !(applyFixes && QUEST_REWARD_ITEMS[id])) bad('items', id);
+  for (const id of Object.keys(obj(p.quests))) if (!QUESTS.some(q => q.id === id)) bad('quests', id);
+  for (const id of arr(p.bossesDead)) if (!BOSS_IDS.includes(id) && id !== 'gate') bad('bossesDead', id);
+  for (const id of arr(p.endings)) if (!ENDINGS[id] && id !== 'white_devil') bad('endings', id);
+  for (const id of arr(p.discovered)) if (!REGION_ORDER.includes(id)) bad('discovered', id);
+  return issues;
+}

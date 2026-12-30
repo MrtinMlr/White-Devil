@@ -59,10 +59,20 @@ export default {
     { x: 3968, y: 274, w: 92, dx: 42, dy: -60, period: 3.6 },
   ],
   secrets: [
-    { x: 560, y: 152, w: 140, h: 62, reward: 'relic:blood-rose' },
+    { x: 560, y: 152, w: 140, h: 62, reward: 'relic:blood_rose' },
     { x: 2200, y: 140, w: 150, h: 62, reward: 'souls:350' },
   ],
-  gate: { x: 4400, kind: 'dash' },
+  // Exploration rooms (audit3 #23): map/journal/fast-travel units.
+  rooms: [
+    { id: 'thorn-edge', name: { fa: 'لبهٔ خار', en: 'Thorn Edge' }, x0: 0, x1: 1150, kind: 'start', connections: ['gallows-grove'] },
+    { id: 'gallows-grove', name: { fa: 'بیشهٔ دار', en: 'Gallows Grove' }, x0: 1150, x1: 2400, kind: 'hall', connections: ['thorn-edge', 'witch-hollow'] },
+    { id: 'witch-hollow', name: { fa: 'گودی جادوگر', en: 'Witch Hollow' }, x0: 2400, x1: 3500, kind: 'branch', connections: ['gallows-grove', 'mother-tree'] },
+    { id: 'mother-tree', name: { fa: 'درخت مادر', en: 'Mother Tree' }, x0: 3500, x1: 4600, kind: 'rift', connections: ['witch-hollow'] },
+  ],
+  gate: { id: 'crimson-rift', x: 4400, kind: 'dash' },
+  sealedGates: [
+    { id: 'crimson-thorn-seal', x: 2050, kind: 'seal', reward: 'item:frost_crystal' },
+  ],
   exit: { x: 4510, to: 'ashen' },
   landmarks: [
     { kind: 'gallows-tree', x: 1400 }, { kind: 'root-arch', x: 2600 },

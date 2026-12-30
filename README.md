@@ -1,8 +1,8 @@
-# شیطان سپید | White Devil — v6.1 FULL
+# شیطان سپید | White Devil — v7 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the
-harder road of staying human. Four endings.
+harder road of staying human. Four endings — and a hidden fifth.
 
 **Play:** https://mrtinmlr.github.io/White-Devil/
 
@@ -22,14 +22,23 @@ harder road of staying human. Four endings.
 - **Progression**: Holy/Abyssal/Human skill trees, relics with slots,
   inventory + equipment, map with discovery and fast travel, merchant and
   blacksmith, soul economy, soul echo on death, 3 save slots, NG+ scaling.
-- NPC dialogue trees, 6 side quests, codex, secrets, traps, moving
-  platforms, ability gates (Holy Seal, Shadow Dash), shrine services.
+- NPC dialogue trees, 6 side quests (start/track/claim in the journal),
+  codex that unlocks as you discover, secrets, traps, moving platforms,
+  ability gates (Holy Seal breaks sealed side-gates, Shadow Dash on V /
+  touch button), shrine panel (rest / skills / fast travel to lit shrines).
+- **v7 systems, all wired end-to-end**: content registry validating every
+  save id, difficulty + NG+ scaling that actually applies, boss weak
+  points / armor break / stagger finisher (E), boss souls with a real
+  choice (consume / transpose / forge), blacksmith upgrade + infusion +
+  crafting, merchant stock + selling at faction/trust prices, 35
+  achievements, weapon mastery, focus bar, combat rank, death stats,
+  completion %, secret fifth ending, NG+ from the ending screen.
 - Staged tutorial, accessibility (reduced motion, contrast, text size,
   difficulty), gamepad, key remapping, quality profiles, touch controls.
 
 ## Controls
 Move ←→/AD · Jump Space · Attack J (hold = heavy) · Roll K · Block/Parry L ·
-Heal Q · Interact E · Map M · Bag I · Skills U · Weapon R · Pause Esc.
+Heal Q · Interact E · Shadow Dash V · Map M · Bag I · Skills U · Weapon R · Pause Esc.
 Phone: analog stick + buttons; landscape prompt in portrait.
 
 ## Tech
@@ -39,9 +48,10 @@ from v2); region modules via dynamic `import()`. Run over http(s) —
 `file://` blocks modules.
 
 ## Tests
-`node tests/run.mjs` — weapons/stats/skills/relics/resistances, narrative
-graph integrity, region geometry + lazy chain, save migration/validation.
-CI runs tests + syntax check on every push.
+`node tests/run.mjs` (28) + `node tests/extras.test.mjs` (28) —
+weapons/stats/skills/relics/resistances, narrative graph integrity, region
+geometry + lazy chain, save migration/validation, registry/quest/difficulty/
+boss/extras systems. CI runs tests + syntax check on every push.
 
 ## Art (v6.1)
 Every region has a bespoke baked tileset and parallax background:
@@ -58,3 +68,8 @@ live stats board (last/max/total damage, combo, staggers).
 ## Honest limits
 Art is procedural pixel work baked at runtime, not hand-painted sprite
 sheets; character animation is articulated rather than frame-by-frame.
+Extras' deeper logic (weapon skills, sockets/gems, relic sets, challenges,
+arena waves, daily challenge) exists as tested pure logic in
+`js/systems/extras.js` but is not yet surfaced in menus; mastery/focus/rank
+are live but have no spending UI yet. Balance is tuned by headless QA, not
+yet by a full human playthrough.

@@ -58,10 +58,21 @@ export default {
     { x: 4418, y: 274, w: 92, dx: 52, dy: -68, period: 4.2 },
   ],
   secrets: [
-    { x: 600, y: 144, w: 150, h: 62, reward: 'relic:golden-rosary' },
+    { x: 600, y: 144, w: 150, h: 62, reward: 'relic:golden_rosary' },
     { x: 3280, y: 136, w: 150, h: 62, reward: 'souls:350' },
   ],
-  gate: { x: 4920, kind: 'seal' },
+  // Exploration rooms (audit3 #23): map/journal/fast-travel units.
+  rooms: [
+    { id: 'narthex', name: { fa: 'رواق ورودی', en: 'Narthex' }, x0: 0, x1: 1300, kind: 'start', connections: ['nave'] },
+    { id: 'nave', name: { fa: 'شبستان', en: 'Nave' }, x0: 1300, x1: 2700, kind: 'hall', connections: ['narthex', 'bell-loft'] },
+    { id: 'bell-loft', name: { fa: 'برج زنگ', en: 'Bell Loft' }, x0: 2700, x1: 4000, kind: 'branch', connections: ['nave', 'sealed-choir'] },
+    { id: 'sealed-choir', name: { fa: 'محراب مهرشده', en: 'Sealed Choir' }, x0: 4000, x1: 5200, kind: 'seal', connections: ['bell-loft'] },
+  ],
+  gate: { id: 'cathedral-seal-gate', x: 4920, kind: 'seal' },
+  sealedGates: [
+    { id: 'cathedral-seal-gate', x: 4920, kind: 'seal' },
+    { id: 'cathedral-choir-seal', x: 4050, kind: 'seal', reward: 'souls:350' },
+  ],
   exit: { x: 5060, to: 'crimson' },
   landmarks: [
     { kind: 'bell-tower', x: 700 }, { kind: 'rose-window', x: 1500 },

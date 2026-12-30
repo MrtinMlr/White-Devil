@@ -1,7 +1,9 @@
 import { G, P, QUALITY } from '../core/state.js';
 import { W, H, clamp, lerp, rnd, rndFx } from '../core/utils.js';
-import { WORLD, GY, traps, movers, pickups, secrets, npcs, loadRegion } from '../world/level.js';
-import { updatePlayer, hurtPlayer } from '../entities/player.js';
+import { WORLD, GY, traps, movers, pickups, secrets, npcs, shrines,
+  sealedGates, loadRegion } from '../world/level.js';
+import { updatePlayer, hurtPlayer, hitEnemy, tryFinisher } from '../entities/player.js';
+import { finisherAvailable } from '../entities/boss.js';
 import { pointHitsPlatform } from './physics.js';
 import { updateEnemy } from '../entities/enemies.js';
 import { setMusicIntensity, sfx } from '../audio.js';
@@ -10,35 +12,63 @@ import { updateHUD, toast } from '../ui/hud.js';
 import { latchInputs } from '../input.js';
 import { draw } from '../render.js';
 import { saveProgress } from '../systems/save.js';
-import { ITEMS, RELICS } from '../systems/progression.js';
+import { ITEMS, RELICS, gateState, unsealGate, normalizeProjectile,
+  resolveProjectileHit, stepProjectile } from '../systems/progression.js';
+import { RELIC_ALIASES } from '../systems/extras.js';
+import { questEvent, questPoll, tickExtras, recordEchoOutcome,
+  checkAchievements } from '../systems/live.js';
 // Fixed 60Hz simulation: two-tier AI (audit2 #6), traps, pickups, secrets,
 // soul echo, region transitions with lazy loading, staged tutorial.
 let transitioning = false;
 const TUTORIAL = [
   { fa: 'حرکت: ←→ یا آنالوگ', en: 'Move: ←→ or stick', done: () => Math.abs(P.vx) > 120 },
   { fa: 'پرش: Space', en: 'Jump: Space', done: () => !P.onG },
-  { fa: 'حمله: J — نگه دار برای ضربه سنگین', en: 'Attack: J — hold for heavy', done: () => P.atkT !== undefined },
+  { fa: 'حمله: J — پایین+J ضربه سنگین', en: 'Attack: J — down+J heavy', done: () => P.atkT !== undefined },
   { fa: 'غلت: K — از میان ضربه‌ها رد شو', en: 'Roll: K — through attacks', done: () => P.rollT !== undefined },
   { fa: 'دفاع: L — لحظه آخر بزن تا دفع کنی', en: 'Block: L — tap late to parry', done: () => P.block > 0 },
   { fa: 'تعامل: E — زیارتگاه، مردم، دروازه', en: 'Interact: E — shrines, people, gates', done: () => false },
 ];
-function gateOpen() {
-  const d = G.regionData; if (!d) return false;
-  const pr = G.progress;
-  if (d.gate?.kind === 'boss') return G.bossDead;
-  if (d.gate?.kind === 'seal') return G.bossDead || !!pr?.abilities.includes('holy-seal') && G.bossDead;
-  if (d.gate?.kind === 'dash') return !!pr?.abilities.includes('shadow-dash');
-  return true;
+export function gateOpen() {
+  const d = G.regionData; if (!d || !d.gate) return true;
+  const st = gateState(d.gate, G.progress, !!G.bossDead);
+  // Cathedral's seal gate guards the exit past the Pale Bishop: the seal
+  // alone must not skip him (Shadow Dash beyond is required in Crimson).
+  if (d.gate.kind === 'seal' && d.boss && !G.bossDead) return false;
+  return st.open;
+}
+function gateLockedMsg() {
+  const d = G.regionData, fa = G.lang === 'fa';
+  if (d.gate?.kind === 'dash') return fa
+    ? 'شکاف تاریک — به گام سایه نیاز داری (از اسقف سپید)'
+    : 'A dark rift — you need Shadow Dash (from the Pale Bishop)';
+  if (d.gate?.kind === 'seal' && G.bossDead) return fa
+    ? 'مهر مقدس این در را بسته است — مهر را از نگهبان دروازه بگیر'
+    : 'A holy seal bars this door — take the seal from the Gate Guardian';
+  return fa ? 'دروازه بسته است — نگهبانش هنوز زنده است'
+            : 'The gate is sealed — its guardian still lives';
+}
+// One generous interact zone spanning the visible arch AND the exit point.
+// Before v7 only an invisible point 150px past the arch worked, with no
+// prompt at all: pressing E at the obvious arch did nothing (Martin stuck).
+function inGateZone() {
+  const d = G.regionData; if (!d?.exit) return false;
+  const lo = Math.min(d.gate?.x ?? d.exit.x, d.exit.x) - 80;
+  return P.x > lo && P.x < d.exit.x + 90;
 }
 async function transition(to) {
   if (transitioning) return; transitioning = true;
   try {
     if (to === 'ending') { G.ui.showEnding?.(); return; }
+    G.ui.showLoading?.(to);
     await loadRegion(to);
     const d = G.regionData;
+    G.ui.hideLoading?.();
     toast(d.name[G.lang] + ' — ' + (d.subtitle?.[G.lang] || ''));
     if (d.story?.intro) G.ui.storyCard?.(d.name[G.lang], d.story.intro[G.lang]);
     saveProgress();
+  } catch (e) {
+    G.ui.hideLoading?.();
+    toast(G.lang === 'fa' ? 'بارگذاری منطقه ناموفق بود' : 'Region failed to load');
   } finally { transitioning = false; }
 }
 export function update(dt) { G.time += dt;
@@ -75,12 +105,11 @@ export function update(dt) { G.time += dt;
         if (p.kind === 'souls') { P.souls += 150; toast('+150'); }
         else if (p.kind === 'flask') { P.maxFlasks = Math.min(8, P.maxFlasks + 1);
           P.flasks = P.maxFlasks; toast(G.lang === 'fa' ? 'فلاسک بیشتر!' : 'Flask upgraded!'); }
-        else if (p.kind === 'key') { if (pr) pr.items.shrine_key = (pr.items.shrine_key || 0) + 1;
-          toast(ITEMS.shrine_key.name[G.lang]); }
-        else if (p.kind === 'shard') { if (pr) pr.items.soul_shard = (pr.items.soul_shard || 0) + 1;
-          toast(ITEMS.soul_shard.name[G.lang]); }
-        else { if (pr) pr.items.stamina_tonic = (pr.items.stamina_tonic || 0) + 1;
-          toast(ITEMS.stamina_tonic.name[G.lang]); }
+        else { const itemId = p.kind === 'key' ? 'shrine_key'
+            : p.kind === 'shard' ? 'soul_shard' : 'stamina_tonic';
+          if (pr) pr.items[itemId] = (pr.items[itemId] || 0) + 1;
+          questEvent({ type: 'collect', item: itemId, count: 1 });
+          toast(ITEMS[itemId].name[G.lang]); }
         sfx.soul(); burst(p.x, p.y, 18, '#f2d38a', 120, 0.8, -50, 2); saveProgress(); } });
     // secrets
     secrets.forEach(s => { if (s.found) return;
@@ -88,52 +117,125 @@ export function update(dt) { G.time += dt;
         s.found = true; const pr = G.progress;
         const sid = s.id || `${G.region}:${s.x}`;
         if (pr && !pr.secrets.includes(sid)) pr.secrets.push(sid);
-        const [kind, val] = String(s.reward || 'souls:200').split(':');
+        const [kind, rawVal] = String(s.reward || 'souls:200').split(':');
+        const val = RELIC_ALIASES[rawVal] || rawVal;
         if (kind === 'relic' && RELICS[val]) {
           if (pr && !pr.relicsOwned.includes(val)) pr.relicsOwned.push(val);
           toast((G.lang === 'fa' ? 'راز پیدا شد: ' : 'Secret: ') + RELICS[val].name[G.lang]);
+        } else if (kind === 'item' && ITEMS[val]) {
+          if (pr) pr.items[val] = (pr.items[val] || 0) + 1;
+          questEvent({ type: 'collect', item: val, count: 1 });
+          toast(ITEMS[val].name[G.lang]);
         } else { P.souls += +val || 200; toast('+' + (+val || 200)); }
+        checkAchievements();
         sfx.shrine(); saveProgress(); } });
     // soul echo recovery
     if (G.echo && G.echo.region === G.region && Math.abs(P.x - G.echo.x) < 36 && P.onG) {
       P.souls += G.echo.souls;
       toast((G.lang === 'fa' ? 'روح‌هایت برگشت: +' : 'Souls recovered: +') + G.echo.souls);
       G.echo = null; if (G.progress) G.progress.echo = null;
+      recordEchoOutcome(true); checkAchievements();
       sfx.soul(); saveProgress(); }
-    // NPC / gate interaction
+    // NPC / gate interaction + on-screen prompt (DOM pill, tap = interact)
     const d = G.regionData;
+    G.gateOpen = gateOpen();
+    const npcNear = npcs.find(n => Math.abs(P.x - n.x) < 52 &&
+      !(n.id === 'wounded-knight' && G.wounded && !G.wounded.done));
+    const fa = G.lang === 'fa';
+    const sealNear = sealedGates.find(g => !g.open &&
+      Math.abs(P.x - g.x) < 64 && g.id !== d?.gate?.id);
+    const shrineNear = shrines.find(sh => Math.abs(P.x - sh.x) < 40);
+    if (finisherAvailable(G.boss, P.x))
+      G.prompt = { x: G.boss.x, y: GY - 96,
+        text: fa ? 'E — ضربهٔ نهایی!' : 'E — Finisher!' };
+    else if (sealNear) G.prompt = { x: sealNear.x, y: GY - 120,
+        text: G.progress?.abilities.includes('holy-seal')
+          ? (fa ? 'E — مهر را بشکن' : 'E — Break the seal')
+          : (fa ? 'دروازهٔ مهرشده — مهر مقدس لازم است' : 'Sealed gate — needs the Holy Seal'),
+        locked: !G.progress?.abilities.includes('holy-seal') };
+    else if (G.wounded && !G.wounded.done && Math.abs(P.x - G.wounded.x) < 52)
+      G.prompt = { x: G.wounded.x, y: GY - 66,
+        text: fa ? 'E — نزدیک شو' : 'E — Approach' };
+    else if (npcNear) G.prompt = { x: npcNear.x, y: GY - 84,
+        text: fa ? 'E — گفت‌وگو' : 'E — Talk' };
+    else if (shrineNear && !npcNear) G.prompt = { x: shrineNear.x, y: GY - 92,
+        text: fa ? 'E — زیارتگاه' : 'E — Shrine' };
+    else if (inGateZone()) G.prompt = {
+        x: (d.gate ? d.gate.x + 56 : d.exit.x), y: GY - 196,
+        text: G.gateOpen
+          ? (fa ? 'E — ورود به منطقه بعد' : 'E — Enter the next region')
+          : (fa ? 'E — دروازه بسته است' : 'E — The gate is sealed'),
+        locked: !G.gateOpen };
+    else G.prompt = null;
     if (P.intBuf > 0 && d) {
-      const npc = npcs.find(n => Math.abs(P.x - n.x) < 46 &&
-        !(n.id === 'wounded-knight' && G.wounded && !G.wounded.done));
-      if (npc) { P.intBuf = 0; G.ui.talkNpc?.(npc.id); }
-      else if (d.exit && Math.abs(P.x - d.exit.x) < 60) {
+      if (finisherAvailable(G.boss, P.x)) { P.intBuf = 0; tryFinisher(); }
+      else if (sealNear) { P.intBuf = 0;
+        const r = unsealGate(G.progress, sealNear);
+        if (r.ok) { sealNear.open = true; sfx.shrine();
+          burst(sealNear.x, GY - 70, 34, '#f0d48a', 160, 0.9, -50, 2);
+          const [rk, rv] = String(sealNear.reward || '').split(':');
+          if (rk === 'souls') { P.souls += +rv || 0; toast('+' + (+rv || 0)); }
+          else if (rk === 'item' && ITEMS[rv] && G.progress) {
+            G.progress.items[rv] = (G.progress.items[rv] || 0) + 1;
+            questEvent({ type: 'collect', item: rv, count: 1 });
+            toast(ITEMS[rv].name[G.lang]); }
+          else toast(fa ? 'مهر شکست' : 'Seal broken');
+          saveProgress();
+        } else toast(fa ? 'مهر مقدس را نداری — از نگهبان دروازه بگیرش'
+          : 'You lack the Holy Seal — take it from the Gate Guardian'); }
+      else if (npcNear && !(G.wounded && !G.wounded.done &&
+          Math.abs(P.x - G.wounded.x) < 52)) {
+        P.intBuf = 0; G.ui.talkNpc?.(npcNear.id); }
+      else if (shrineNear && !inGateZone()) {
+        P.intBuf = 0; G.ui.openShrine?.(shrineNear); }
+      else if (inGateZone()) {
         P.intBuf = 0;
-        if (gateOpen()) transition(d.exit.to);
-        else toast(G.lang === 'fa' ? 'دروازه بسته است — نگهبان یا توانایی لازم است'
-          : 'The gate is sealed — a guardian or ability is required'); }
-      else if (d.gate && Math.abs(P.x - d.gate.x) < 60 && !gateOpen()) {
-        P.intBuf = 0;
-        toast(d.gate.kind === 'dash'
-          ? (G.lang === 'fa' ? 'شکاف تاریک — به گام سایه نیاز داری (اسقف سپید)' : 'A dark rift — you need Shadow Dash (Pale Bishop)')
-          : (G.lang === 'fa' ? 'مهر مقدس این در را بسته است' : 'A holy seal bars this door')); } }
+        if (G.gateOpen) {
+          if (d.gate?.kind === 'seal') unsealGate(G.progress, d.gate);
+          transition(d.exit.to);
+        } else { toast(gateLockedMsg()); } } }
+    // Walking through an open gate also transitions: never stuck guessing.
+    if (d?.exit && G.gateOpen && P.x > d.exit.x + 24 && !transitioning)
+      transition(d.exit.to);
     // tutorial stages
     const pr = G.progress;
     if (pr && pr.tutorial < TUTORIAL.length && G.region === 'frostfall') {
       const step = TUTORIAL[pr.tutorial];
       if (step.done()) { pr.tutorial++; }
       else if (!step._shown) { step._shown = true; toast(step[G.lang]); } }
-    G.projectiles = G.projectiles.filter(p => { p.t += dt;
-      p.x += p.vx * dt; p.y += p.vy * dt; if (!p.ground) p.vy += 90 * dt;
-      if (rndFx() < .65) burst(p.x, p.y, 1, p.kind === 'holy' ? '#ffe9a8' : '#b060ff', 8, 0.28, 0, 2);
+    // Projectiles (audit3 #2): ownerTeam decides targets — player shots
+    // hit enemies/boss, enemy shots only the hero, never each other.
+    G.projectiles = G.projectiles.filter(p => {
+      normalizeProjectile(p);
+      if (rndFx() < .65) burst(p.x, p.y, 1,
+        p.kind === 'holy' ? '#ffe9a8' : p.friendly ? '#ffd98a' : '#b060ff',
+        8, 0.28, 0, 2);
+      if (!stepProjectile(p, dt)) return false;
       if (!p.ground && pointHitsPlatform(p.x, p.y)) {
         burst(p.x, p.y, 10, '#b060ff', 90, 0.4, 60, 2); return false; }
+      if (p.friendly) {
+        const hit = resolveProjectileHit(p, [...G.enemies, G.boss]);
+        if (hit) { hitEnemy(hit, p.damageType !== 'physical' ? p.damage * 0.6 : p.damage, p.poise || 1,
+          { elementalDamage: p.damageType !== 'physical' ? p.damage * 0.4 : 0,
+            elementalType: p.damageType,
+            statusBuildup: p.status ? { [p.status]: p.buildup } : null });
+          return !!p.pierce; }
+        return true;
+      }
       if (Math.abs(p.x - P.x) < 16 && p.y > P.y && p.y < P.y + 44) {
-        hurtPlayer(p.ground ? 18 : 12, false, p.x - p.vx * 0.02,
-          { status: p.kind === 'holy' ? null : 'curse', buildup: 30 }); return false; }
-      return p.t < 4 && p.y < 440; });
-    const tx = clamp(P.x - W / 2 + P.dir * 46, 0, Math.max(0, WORLD - W));
-    G.cam.x = lerp(G.cam.x, tx, 1 - Math.pow(0.0018, dt));
-    G.cam.y = lerp(G.cam.y, clamp(P.y - 238, -46, 26), 1 - Math.pow(0.004, dt));
+        hurtPlayer(p.damage, false, p.x - p.vx * 0.02,
+          { status: p.status, buildup: p.buildup }); return false; }
+      return true; });
+    tickExtras(dt);
+    // quest reach objectives + state poll, throttled (never soft-lock)
+    G._questT = (G._questT || 0) - dt;
+    if (G._questT <= 0) { G._questT = 0.5;
+      questEvent({ type: 'reach', region: G.region, x: P.x }); }
+    const look = clamp(P.vx * 0.34, -92, 92) + P.dir * 26;
+    const tx = clamp(P.x - W / 2 + look, 0, Math.max(0, WORLD - W));
+    G.cam.x = lerp(G.cam.x, tx, 1 - Math.exp(-5.2 * dt));
+    const ty = clamp(P.y - 238 + clamp(P.vy * 0.045, -22, 30), -46, 26);
+    G.cam.y = lerp(G.cam.y, ty, 1 - Math.exp(-4.2 * dt));
     updateHUD();
   }
   const q = QUALITY[G.S.qual] || QUALITY[1];
@@ -153,15 +255,30 @@ export function update(dt) { G.time += dt;
 export const STEP = 1 / 60; let acc = 0, last = performance.now();
 export function stepSim(dt) { if (G.hitstop > 0) { G.hitstop -= dt; dt *= 0.06; }
   if (G.state === 'menu' || G.state === 'play') update(dt);
-  else { G.time += dt;
+  else { G.time += dt; updateHUD();
     G.snow.forEach(s => { s.y += s.v * dt; s.x -= 18 * dt;
       if (s.y > H + 4) { s.y = -4; s.x = rndFx() * W; } }); } }
+// Render interpolation: sim is fixed 60Hz; on 90/120Hz screens drawing the
+// raw state repeats frames and feels stiff. Snapshot pre-step positions and
+// let render.js blend by G.alpha. Teleports (dx>90) snap instead of sliding.
+function snapshot() {
+  const m = G.prevPos = G.prevPos || new Map();
+  m.clear();
+  m.set(P, { x: P.x, y: P.y });
+  for (const e of G.enemies) m.set(e, { x: e.x, y: e.y });
+  if (G.boss) m.set(G.boss, { x: G.boss.x, y: G.boss.y });
+  G.prevCam = { x: G.cam.x, y: G.cam.y };
+}
 export function startLoop() {
+  let fpsN = 0, fpsT = performance.now();
   function frame(now) { requestAnimationFrame(frame);
     let dtR = Math.min((now - last) / 1000, 0.05); last = now;
+    fpsN++; if (now - fpsT >= 1000) { G.fps = fpsN; fpsN = 0; fpsT = now; }
     latchInputs(); acc += dtR; let n = 0;
+    if (acc >= STEP) snapshot();
     while (acc >= STEP && n < 4) { stepSim(STEP); acc -= STEP; n++; }
     if (n === 4) acc = 0;
+    G.alpha = clamp(acc / STEP, 0, 1);
     G.trauma = Math.max(0, G.trauma - dtR * 1.8);
     draw(); }
   requestAnimationFrame(frame);

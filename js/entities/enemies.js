@@ -5,6 +5,21 @@ import { collide } from '../engine/physics.js';
 import { hurtPlayer,tickStatus } from './player.js';
 import { plats } from '../world/level.js';
 import { updateBoss } from './boss.js';
+import { makeEnemyProjectile } from '../systems/progression.js';
+import { scalingFor } from '../systems/difficulty.js';
+import { factionEffects } from '../systems/morality.js';
+// Distinct attack profiles (audit3 #22): thorn = root snare + vine whip,
+// ember = lobbed ember bomb + flame jet + heat aura, brute = overhead
+// slam + shoulder charge. No shared FSM numbers between them.
+export const ENEMY_ATTACKS = {
+  thorn: { windup: 0.7, whipRange: 96, whipDmg: 16, snareDmg: 10,
+    status: 'bleed', buildup: 45, recover: 0.9, cd: 1.5, speed: 58 },
+  ember: { windup: 0.75, jetRange: 110, jetDmg: 15, bombDmg: 18,
+    status: 'burn', buildup: 50, recover: 1.0, cd: 1.8, speed: 48,
+    auraRange: 64 },
+  brute: { windup: 0.85, slamDmg: 24, chargeDmg: 20, recover: 1.05,
+    cd: 1.6, speed: 52, chargeSpeed: 390 },
+};
 // Enemy FSMs (game-ai): perceive -> decide -> act. Husk swordsman, cultist
 // caster, wraith flyer (swoop), brute armored (overhead slam, high poise).
 // Stagger interrupts any state; separation stops stacking.
@@ -37,7 +52,7 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
   if(e.state==='windup'){e.st+=dt;e.vx=0;
     if(e.st>=0.55){setSt('active');sfx.swing()}}
   else if(e.state==='active'){e.st+=dt;e.vx=e.dir*185;
-    if(!e.hitDone&&(P.x-e.x)*e.dir>0&&(P.x-e.x)*e.dir<52&&dy<56){e.hitDone=true;hurtPlayer(e.elite?19:14,false,e.x)}
+    if(!e.hitDone&&(P.x-e.x)*e.dir>0&&(P.x-e.x)*e.dir<52&&dy<56){e.hitDone=true;hurtPlayer(Math.round((e.elite?19:14)*scalingFor(G.S,G.progress).enemyDamageMul),false,e.x)}
     if(e.st>=0.14){setSt('recover');e.cd=0.9+rnd()*0.5}}
   else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2600*dt);
     if(e.st>=0.7)setSt('idle')}
@@ -54,10 +69,13 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
       const tof=Math.abs(dx)/350; // audit2 #9: lead the target
       const tx=P.x+clamp(P.vx,-260,260)*tof*0.75;
       const ty=P.y+18+clamp(P.vy,-400,400)*tof*0.4;
-      G.projectiles.push({x:e.x+e.dir*18,y:e.y+14,
+      G.projectiles.push(makeEnemyProjectile({x:e.x+e.dir*18,y:e.y+14,
        vx:(tx-(e.x+e.dir*18))/Math.max(tof,0.2),
-       vy:clamp((ty-(e.y+14))/Math.max(tof,0.2)-45*tof,-220,220),t:0,
-       kind:e.type==='acolyte'?'holy':'curse'})}}
+       vy:clamp((ty-(e.y+14))/Math.max(tof,0.2)-45*tof,-220,220),
+       kind:e.type==='acolyte'?'holy':'curse', source:e.type,
+       damage:Math.round(12*scalingFor(G.S,G.progress).enemyDamageMul),
+       damageType:e.type==='acolyte'?'holy':'curse',
+       status:e.type==='acolyte'?null:'curse',buildup:30}))}}
   else if(e.state==='recover'){e.st+=dt;if(e.st>=1.1){setSt('idle');e.cd=2.2}}
   else if(adx>110&&adx<470&&dy<130&&e.cd<=0&&perceives(e,480)){
     setSt('windup');sfx.telegraph();G.combatT=3}}
@@ -68,7 +86,7 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
     if(e.st>=0.6){setSt('active');sfx.swing();
       e.vx=Math.sign(dx)*430;e.vy=clamp((P.y+16-e.y)*2.4,-60,340)}}
   else if(e.state==='active'){e.st+=dt;
-    if(!e.hitDone&&adx<34&&dy<48){e.hitDone=true;hurtPlayer(13,false,e.x,{status:e.type==='shade'?'corruption':null,buildup:35})}
+    if(!e.hitDone&&adx<34&&dy<48){e.hitDone=true;hurtPlayer(Math.round(13*scalingFor(G.S,G.progress).enemyDamageMul),false,e.x,{status:e.type==='shade'?'corruption':null,buildup:35})}
     if(e.st>=0.55){setSt('recover');e.cd=1.4+rnd()}}
   else if(e.state==='recover'){e.st+=dt;
     e.vx=approach(e.vx,Math.sign(e.home-e.x)*130,700*dt);
@@ -80,19 +98,59 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
     if(adx<300&&dy<190&&e.cd<=0){setSt('windup');sfx.telegraph();G.combatT=3}}
   e.x+=e.vx*dt;e.y+=e.vy*dt;e.onG=false;
   e.x=clamp(e.x,30,(G.regionData?.width||5600)-30);e.y=clamp(e.y,60,300)}
- else if(e.type==='brute'||e.type==='thorn'||e.type==='ember'){
+ else if(e.type==='thorn'||e.type==='ember'||e.type==='brute'){
+  const A=ENEMY_ATTACKS[e.type], sc=scalingFor(G.S,G.progress);
+  const dmg=n=>Math.max(1,Math.round(n*sc.enemyDamageMul));
+  // ember heat aura: standing close builds burn (identity, not shared)
+  if(e.type==='ember'&&adx<A.auraRange&&dy<60&&P.ifr<=0){
+    e.auraT=(e.auraT||0)+dt;
+    if(e.auraT>0.8){e.auraT=0;hurtPlayer(dmg(4),false,e.x,{status:'burn',buildup:22})}}
   if(e.state==='windup'){e.st+=dt;e.vx=0;
-    if(e.st>=0.85){setSt('active');sfx.swing();e.vy=-330;e.vx=e.dir*210}}
+    if(e.st>=A.windup*sc.telegraphMul){setSt('active');sfx.swing();
+      if(e.atkName==='slam'){e.vy=-330;e.vx=e.dir*210}
+      else if(e.atkName==='charge'){e.vx=e.dir*A.chargeSpeed}
+      else if(e.atkName==='snare'){ // thorn root snare: ground projectile
+        G.projectiles.push(makeEnemyProjectile({x:e.x+e.dir*20,y:300,
+          vx:e.dir*300,vy:0,kind:'root',ground:true,source:'thorn',
+          damage:dmg(A.snareDmg),damageType:'physical',
+          status:'bleed',buildup:A.buildup}));sfx.shoot()}
+      else if(e.atkName==='bomb'){ // ember lobbed bomb, led target
+        const tof=Math.max(0.45,adx/330);
+        G.projectiles.push(makeEnemyProjectile({x:e.x+e.dir*16,y:e.y+8,
+          vx:(P.x-(e.x+e.dir*16))/tof,vy:-190,kind:'flame',source:'ember',
+          damage:dmg(A.bombDmg),damageType:'fire',
+          status:'burn',buildup:A.buildup}));sfx.shoot()}
+      else if(e.atkName==='jet'){ // ember flame jet cone
+        if(adx<A.jetRange&&dy<64)hurtPlayer(dmg(A.jetDmg),false,e.x,
+          {status:'burn',buildup:A.buildup});
+        e.hitDone=true}
+      else if(e.atkName==='whip'){ // thorn vine whip, mid range
+        if(adx<A.whipRange&&dy<64)hurtPlayer(dmg(A.whipDmg),false,e.x,
+          {status:'bleed',buildup:A.buildup});
+        e.hitDone=true}}}
   else if(e.state==='active'){e.st+=dt;
-    if(e.onG&&!e.hitDone){e.hitDone=true;sfx.land();
-      G.trauma=Math.min(1,G.trauma+0.4);
-      if(adx<86&&P.onG)hurtPlayer(e.type==='brute'?24:19,false,e.x,{guardBreak:e.type==='brute',status:e.type==='ember'?'burn':e.type==='thorn'?'bleed':null,buildup:40});
-      setSt('recover');e.cd=1.6}}
+    if(e.atkName==='charge'){
+      if(!e.hitDone&&adx<44&&dy<60){e.hitDone=true;
+        hurtPlayer(dmg(A.chargeDmg),false,e.x,{guardBreak:true})}
+      if(e.st>=0.45){setSt('recover');e.cd=A.cd*sc.cooldownMul}}
+    else if(e.atkName==='slam'){
+      if(e.onG&&e.st>0.2&&!e.hitDone){e.hitDone=true;sfx.land();
+        G.trauma=Math.min(1,G.trauma+0.4);
+        if(adx<86&&P.onG)hurtPlayer(dmg(A.slamDmg),false,e.x,{guardBreak:true});
+        setSt('recover');e.cd=A.cd*sc.cooldownMul}}
+    else if(e.st>=0.22){setSt('recover');e.cd=A.cd*sc.cooldownMul}}
   else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2600*dt);
-    if(e.st>=1.05)setSt('idle')}
+    if(e.st>=A.recover)setSt('idle')}
   else{const see=perceives(e,310);
-    if(see&&adx>74){e.dir=Math.sign(dx);e.vx=e.dir*52;G.combatT=Math.max(G.combatT,2)}
-    else if(see&&e.cd<=0){e.dir=Math.sign(dx)||e.dir;setSt('windup');sfx.telegraph()}
+    const aggro=1+(e.type==='shade'||e.type==='acolyte'
+      ?factionEffects(G.progress).abyssAggro:0);
+    if(see&&adx>74){e.dir=Math.sign(dx);e.vx=e.dir*A.speed*aggro;G.combatT=Math.max(G.combatT,2)}
+    else if(see&&e.cd<=0){e.dir=Math.sign(dx)||e.dir;
+      // pick by identity + range, never the same shared attack
+      e.atkName=e.type==='thorn'?(adx>120?'snare':'whip')
+        :e.type==='ember'?(adx>150?'bomb':'jet')
+        :(adx>170?'charge':'slam');
+      setSt('windup');sfx.telegraph()}
     else e.vx=approach(e.vx,0,1400*dt)}
   collide(e,dt);separate(e)}
  else if(e.type==='boss')return updateBoss(e,dt);

@@ -65,10 +65,20 @@ export default {
     { x: 5028, y: 266, w: 92, dx: 72, dy: 0, period: 3.4 },
   ],
   secrets: [
-    { x: 1380, y: 142, w: 150, h: 62, reward: 'relic:void-heart' },
+    { x: 1380, y: 142, w: 150, h: 62, reward: 'relic:void_heart' },
     { x: 4800, y: 136, w: 140, h: 62, reward: 'souls:500' },
   ],
-  gate: { x: 5700, kind: 'boss', boss: 'abyss-sovereign' },
+  // Exploration rooms (audit3 #23): map/journal/fast-travel units.
+  rooms: [
+    { id: 'void-shore', name: { fa: 'ساحل مغاک', en: 'Void Shore' }, x0: 0, x1: 1500, kind: 'start', connections: ['rift-fields'] },
+    { id: 'rift-fields', name: { fa: 'میدان‌های شکاف', en: 'Rift Fields' }, x0: 1500, x1: 3100, kind: 'hall', connections: ['void-shore', 'mirror-depths'] },
+    { id: 'mirror-depths', name: { fa: 'ژرفای آینه', en: 'Mirror Depths' }, x0: 3100, x1: 4500, kind: 'branch', connections: ['rift-fields', 'sovereign-throne'] },
+    { id: 'sovereign-throne', name: { fa: 'تخت فرمانروا', en: 'Sovereign Throne' }, x0: 4500, x1: 6000, kind: 'boss', connections: ['mirror-depths'] },
+  ],
+  gate: { id: 'abyss-throne-gate', x: 5700, kind: 'boss', boss: 'abyss-sovereign' },
+  sealedGates: [
+    { id: 'abyss-void-seal', x: 3550, kind: 'seal', reward: 'item:soul_shard' },
+  ],
   exit: { x: 5890, to: 'ending' },
   landmarks: [
     { kind: 'void-rift', x: 1500 }, { kind: 'floating-isle', x: 3000 },

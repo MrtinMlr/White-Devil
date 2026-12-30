@@ -17,6 +17,9 @@ export function toggleFS(){if(document.fullscreenElement)document.exitFullscreen
 
 export function initViewport(){
  addEventListener('resize',()=>{fit();checkRotate()});
+ addEventListener('orientationchange',()=>setTimeout(()=>{fit();checkRotate()},120));
+ if(window.visualViewport)visualViewport.addEventListener('resize',fit);
+ document.addEventListener('fullscreenchange',()=>setTimeout(fit,60));
  $('rotateBtn').onclick=()=>{rotateDismissed=true;$('rotate').classList.remove('on');goLandscape()};
  $('rotateSkip').onclick=()=>{rotateDismissed=true;$('rotate').classList.remove('on');fit()};
  $('fsBtn').onclick=toggleFS;
