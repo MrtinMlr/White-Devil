@@ -25,6 +25,10 @@ export let rooms = [], sealedGates = [];
 // v7.1 world slice: named sub-area zones, shortcut doors (open from the far
 // side), destructible walls/crates, ability-gated backtracking chests.
 export let zones = [], shortcuts = [], destructibles = [], backtracks = [];
+// v8 real levels: lever/bell/crank mechanisms (bridge + portcullis),
+// trigger encounters with waves/reinforcements/lock-in, one named
+// mini-boss per region, indestructible interior walls, secret clues.
+export let mechanisms = [], encounters = [], miniboss = null;
 export const T = { run: 262, accelG: 4200, fricG: 3800, turnG: 5600, accelA: 2600,
   fricA: 900, grav: 1900, fallMul: 1.65, apexMul: 0.55, maxFall: 980,
   jumpV: -692, jumpCut: 0.45, coyote: 0.10, buffer: 0.12,
@@ -211,8 +215,11 @@ function mkEnemy(spec) {
     dir: spec.dir || -1, t: rnd() * 9, state: 'idle', st: 0,
     cd: type === 'cult' || type === 'acolyte' ? 1 : 0, hurt: 0, home: spec.x,
     dead: false, hitDone: false, alert: 0, elite: !!spec.elite,
-    souls: Math.round(st.souls * (spec.elite ? 3 : 1) * sc.soulsMul),
-    status: {}, role: spec.role || null, h: st.h, _lastHp: hp,
+    souls: Math.round((spec.souls || st.souls) *
+      (spec.elite && !spec.souls ? 3 : 1) * sc.soulsMul),
+    status: {}, role: spec.role || null, h: spec.h || st.h, _lastHp: hp,
+    homeY: spec.y ?? (GY - st.h), name: spec.name || null,
+    miniboss: !!spec.miniboss, encounterId: spec.encounterId || null,
     // patrol (v7.1): waypoint walk while unalerted; updateWorld drives it,
     // the enemy FSM (enemies.js) takes over the moment it perceives you.
     // spec.patrol = [x1, x2] or {points:[[x,y],...], speed, pause}
@@ -232,7 +239,10 @@ export function applyRegion(data) {
     ? { x: s, lit: false, id: `${data.id}:${s}` }
     : { x: s.x, lit: false, id: s.id || `${data.id}:${s.x}` });
   traps = (data.traps || []).map(t => ({ ...t, t: rnd() * 2 }));
-  movers = (data.movers || []).map(m => ({ ...m, ox: m.x, oy: m.y, ph: rnd() * 6 }));
+  movers = (data.movers || []).map(m => ({ ...m, ox: m.x, oy: m.y,
+    ph: m.ph ?? (m.kind && m.kind !== 'pingpong' ? 0 : rnd() * 6), vx: 0, vy: 0,
+    // v8 mover kinds: pingpong | falling | elevator | activated
+    kind: m.kind || 'pingpong', state: 'idle', t: 0, k: 0, dir: 1 }));
   pickups = (data.pickups || []).map(p => ({ ...p,
     taken: !!G.progress?.pickups.includes(p.id) }));
   npcs = (data.npcs || []).map(n => ({ ...n }));
@@ -262,18 +272,70 @@ export function applyRegion(data) {
         b.barrier.w || 22, b.barrier.h || 140, 1];
       plats.push(b._plat);
     }
-    G._zoneId = zoneAt(P.x)?.id || null; G.zoneCard = null; G.notice = null;
+    // v8 interior walls: solid plats rendered as stone wall (the
+    // destructible-wall visual) but indestructible — building shells,
+    // crypt walls, arena pillars. {x,y,w,h} top-left like plats.
+    for (const w of data.walls || []) {
+      const d = { id: w.id || `wall:${w.x}:${w.y}`, kind: 'wall',
+        x: w.x + w.w / 2, y: w.y + w.h, w: w.w, h: w.h, hp: 999,
+        maxhp: 999, broken: false, indestructible: true, _hitAt: -9,
+        name: w.name || null };
+      d._plat = [w.x, w.y, w.w, w.h, 1]; plats.push(d._plat);
+      destructibles.push(d);
+    }
+    // v8 mechanisms: lever/bell/crank/rune/plate. Open state persists in
+    // extras.shortcuts as 'mech:<id>' (validateExtras preserves that
+    // id-list; a new extras field would be dropped on reload). A closed
+    // mechanism's barrier (portcullis) is a solid plat; opening removes
+    // it and/or adds its bridge plat. Grouped mechanisms (3 bells)
+    // release their shared barrier/bridge only when all are open.
+    mechanisms = (data.mechanisms || []).map(m => ({ ...m,
+      open: ex.shortcuts.includes('mech:' + m.id) }));
+    for (const m of mechanisms) {
+      const group = m.group
+        ? mechanisms.filter(o => o.group === m.group) : [m];
+      m._released = group.every(o => o.open);
+      if (m.barrier && !m._released)
+        m._barrierWall = barrierWall(m.barrier.x, m.barrier.y,
+          m.barrier.w, m.barrier.h);
+      if (m.bridge && m._released) {
+        m._bridgePlat = [m.bridge.x, m.bridge.y, m.bridge.w,
+          m.bridge.h ?? 14, m.bridge.oneway ? 0 : 1];
+        plats.push(m._bridgePlat);
+      }
+    }
+    // v8 encounters: trigger volumes with waves. Enemies respawn on
+    // rest like the rest of the region; the reward pays once
+    // (extras.broken 'encounter:<id>').
+    encounters = (data.encounters || []).map(e => ({ ...e,
+      state: 'idle', wave: 0, alive: [], _barriers: [],
+      rewarded: ex.broken.includes('encounter:' + e.id) }));
+    miniboss = data.miniboss && !ex.broken.includes(
+      'miniboss:' + data.miniboss.id)
+      ? { ...data.miniboss, state: 'idle', alive: null, addsDone: false,
+          _barriers: [] }
+      : null;
+    G._zoneId = zoneAt(P.x, P.y)?.id || null; G.zoneCard = null; G.notice = null;
     G.worldPrompt = null; clearDecals();
   }
   G.enemies = (data.enemies || []).map(mkEnemy);
+  if (miniboss) { // named elite; lock-in + adds driven by updateWorld
+    miniboss.alive = mkEnemy({ type: miniboss.type, x: miniboss.x,
+      y: miniboss.y, hp: miniboss.hp, poise: miniboss.poise,
+      souls: miniboss.souls, elite: false, miniboss: true, // hp authored, no elite mul
+      name: miniboss.name, dir: miniboss.dir || -1 });
+    G.enemies.push(miniboss.alive);
+  }
   if (data.training) { // training arena dummy: invulnerable, stats tracked
     G.training = G.training || { hits:0,total:0,last:0,max:0,combo:0,maxCombo:0,staggers:0,poise:5,lastAt:-9 };
-    G.enemies.push({ type:'dummy', x:data.training.x, y:GY-48, vx:0, vy:0,
+    G.enemies.push({ type:'dummy', x:data.training.x,
+      y:(data.training.y ?? GY)-48, vx:0, vy:0,
       hp:1e9, maxhp:1e9, poise:5, maxPoise:5, dir:-1, t:0, state:'idle', st:0,
       cd:0, hurt:0, home:data.training.x, dead:false, hitDone:false, alert:0,
       elite:false, souls:0, status:{} });
   }
-  G.enemies.forEach(e => { if (e.type === 'wraith' || e.type === 'shade') e.y = Math.min(e.y, GY - 110); });
+  // flyers keep their authored hover height (homeY): basement shades and
+  // canopy wraiths are placed by data, not clamped to the GY corridor.
   const bossId = data.gate?.boss || data.boss?.id ||
     (data.id==='cathedral' ? 'pale-bishop' : null);
   const bdef = BOSS_DEFS[bossId] || {};
@@ -293,6 +355,7 @@ export function applyRegion(data) {
       maxPoise: data.boss?.poise || bdef.poise || 12, dir: -1, t: 0, state: 'sleep', st: 0,
       cd: 0, hurt: 0, awake: false, phase: 1, dead: false, hitDone: false,
       roared: false, home: bx, arena: data.boss?.arena || [bx - 340, bx + 280],
+      arenaHome: data.boss?.arena || [bx - 340, bx + 280],
       status: {}, souls: Math.round((data.boss?.souls || bdef.souls || 600) *
         scalingFor(G.S, G.progress).soulsMul),
       // audit3 #4/#5/#6 per-boss mechanics state
@@ -333,13 +396,13 @@ export async function loadRegion(id, spawnX, opts = {}) {
     applyRegion(data);
     const sx = spawnX ?? data.spawn?.x ?? 170;
     P.x = P.safeX = sx; P.y = data.spawn?.y ?? GY - 42;
-    if (G.progress) markRoomVisited(G.progress, id, sx, data);
+    if (G.progress) markRoomVisited(G.progress, id, sx, data, P.y);
     if (P.spawnRegion !== id) { P.spawn = sx; P.spawnRegion = id; }
     G.cam.x = clamp(P.x - 320, 0, Math.max(0, WORLD - 640)); G.cam.y = 0;
     resetPlayerTransientState('respawn'); P.ifr = Math.max(P.ifr, 0.6);
     setMusicIntensity(0);
     setMoralityMusic(P.mor);
-    G._zoneId = zoneAt(P.x)?.id || null;
+    G._zoneId = zoneAt(P.x, P.y)?.id || null;
     // Region-entry cinematic: pan to a landmark and back, skippable.
     // Same-region reloads (shrine rest / respawn) never replay it.
     if (!sameRegion && !opts.noCinematic && G.state !== 'menu')
@@ -360,10 +423,19 @@ export function reset(full) {
 export function mkEnemies() { resetEnemies(); }
 
 // ------------------------------------------------ rooms + map (audit3 #23)
-export const roomAt = (data, x) =>
-  (data?.rooms || rooms).find(r => x >= r.x0 && x < r.x1) || null;
-export function markRoomVisited(progress, regionId, x, data = G.regionData) {
-  const room = roomAt(data, x);
+// v8: rooms are spatial 2D bounds {x0,x1,y0,y1} (y = player-top band);
+// stacked rooms (roof / hall / basement) share x and split by y. Rooms
+// without y bounds match any height (legacy data + map coverage rule).
+export const roomAt = (data, x, y = null) => {
+  const list = data?.rooms || rooms;
+  const inX = list.filter(r => x >= r.x0 && x < r.x1);
+  if (y === null) return inX[0] || null;
+  return inX.find(r => r.y0 !== undefined && y >= r.y0 && y < r.y1) ||
+    inX.find(r => r.y0 === undefined) || inX[0] || null;
+};
+export function markRoomVisited(progress, regionId, x, data = G.regionData,
+    y = null) {
+  const room = roomAt(data, x, y);
   if (!progress || !room) return null;
   progress.roomsVisited = progress.roomsVisited || [];
   const id = `${regionId}:${room.id}`;
@@ -404,7 +476,12 @@ export function fastTravelDestinations(progress) {
 }
 
 // ------------------------------------------------ zones (v7.1 sub-areas)
-export const zoneAt = x => zones.find(z => x >= z.x0 && x < z.x1) || null;
+export const zoneAt = (x, y = null) => {
+  const inX = zones.filter(z => x >= z.x0 && x < z.x1);
+  if (y === null) return inX[0] || null;
+  return inX.find(z => z.y0 !== undefined && y >= z.y0 && y < z.y1) ||
+    inX.find(z => z.y0 === undefined) || inX[0] || null;
+};
 function enterZone(z) {
   G._zoneId = z.id;
   const ex = extrasState(), key = `${G.region}:${z.id}`;
@@ -412,7 +489,7 @@ function enterZone(z) {
   G.zoneCard = { name: z.name?.[G.lang] || z.id,
     sub: z.epithet?.[G.lang] || '', accent: G.regionData?.palette?.accent,
     t: 0, dur: 3.4 };
-  markRoomVisited(G.progress, G.region, P.x);
+  markRoomVisited(G.progress, G.region, P.x, G.regionData, P.y);
 }
 
 // ------------------------------------------------ rewards / loot
@@ -455,7 +532,7 @@ function breakDestructible(d) {
   sfx.soul?.(); saveProgress();
 }
 function hitDestructible(d, dmg) {
-  if (d.broken || G.time - d._hitAt < 0.26) return;
+  if (d.broken || d.indestructible || G.time - d._hitAt < 0.26) return;
   d._hitAt = G.time; d.hp -= dmg;
   burst(d.x, d.y - d.h / 2, 12, d.kind === 'wall' ? '#c8d2e0' : '#e0b878',
     150, 0.55, 260, 2);
@@ -463,7 +540,7 @@ function hitDestructible(d, dmg) {
   addShake(0.14);
   if (d.hp <= 0) breakDestructible(d);
   else G.floaters.push({ x: d.x, y: d.y - d.h - 10,
-    txt: '✦'.repeat(d.hp), t: 0, col: '#e8c877' });
+    txt: '✦'.repeat(Math.min(d.hp, 5)), t: 0, col: '#e8c877' });
 }
 
 // ------------------------------------------------ shortcuts + backtracking
@@ -487,16 +564,18 @@ function useShortcut(sc, atFar) {
       sc.name?.[G.lang] || '', '#f2d38a', 3.4);
     saveProgress(); return;
   }
-  // travel through the opened door
+  // travel through the opened door (v8: ends may sit on different
+  // floors — nearY/farY are floor lines, default GY)
   const destX = atFar ? sc.nearX : sc.farX;
+  const destY = (atFar ? sc.nearY : sc.farY) ?? GY;
   burst(P.x, P.y + 24, 26, '#f2d38a', 150, 0.8, -40, 2);
-  P.x = P.safeX = destX; P.y = GY - 42; P.vx = P.vy = 0;
+  P.x = P.safeX = destX; P.y = destY - 42; P.vx = P.vy = 0;
   P.dir = atFar ? 1 : -1; P.ifr = Math.max(P.ifr, 0.8);
   G.cam.x = clamp(P.x - 320, 0, Math.max(0, WORLD - 640)); G.cam.y = 0;
   doorCD = 0.9;
   burst(P.x, P.y + 24, 26, '#f2d38a', 150, 0.8, -40, 2);
   sfx.shrine?.();
-  const z = zoneAt(P.x); if (z && z.id !== G._zoneId) enterZone(z);
+  const z = zoneAt(P.x, P.y); if (z && z.id !== G._zoneId) enterZone(z);
   saveProgress();
 }
 function useBacktrack(b) {
@@ -523,6 +602,238 @@ function useBacktrack(b) {
     b.name?.[G.lang] || '', col, 3.4);
   saveProgress();
 }
+
+// ------------------------------------------------ mechanisms (v8)
+// Environmental puzzles: pull the lever / ring the bell / turn the crank
+// / step the rune — a bridge rises or a portcullis opens somewhere the
+// player can see or was blocked by. Grouped mechanisms release together.
+const MECH_VERB = {
+  lever: { fa: 'E — اهرم را بکش', en: 'E — Pull the lever' },
+  bell: { fa: 'E — زنگ را بنواز', en: 'E — Ring the bell' },
+  crank: { fa: 'E — چرخ را بچرخان', en: 'E — Turn the crank' },
+  rune: { fa: 'E — رون را بیدار کن', en: 'E — Wake the rune' },
+  plate: { fa: 'E — صفحه را فشار بده', en: 'E — Press the plate' },
+};
+export function mechanismReleased(m, list = mechanisms) {
+  const group = m.group ? list.filter(o => o.group === m.group) : [m];
+  return group.every(o => o.open);
+}
+function releaseMechanism(m) {
+  if (m._released) return;
+  m._released = true;
+  if (m._barrierWall) { m._barrierWall.broken = true;
+    removePlat(m._barrierWall._plat); m._barrierWall = null; }
+  if (m.bridge && !m._bridgePlat) {
+    m._bridgePlat = [m.bridge.x, m.bridge.y, m.bridge.w,
+      m.bridge.h ?? 14, m.bridge.oneway ? 0 : 1];
+    plats.push(m._bridgePlat);
+    burst(m.bridge.x + m.bridge.w / 2, m.bridge.y - 10, 42, '#f2d38a',
+      200, 1.1, -60, 3);
+  }
+  if (m.barrier)
+    burst(m.barrier.x + m.barrier.w / 2, m.barrier.y + m.barrier.h / 2,
+      42, '#c8d2e0', 210, 1.0, 200, 3);
+}
+function useMechanism(m) {
+  if (m.open) return;
+  m.open = true;
+  const ex = extrasState();
+  if (!ex.shortcuts.includes('mech:' + m.id))
+    ex.shortcuts.push('mech:' + m.id);
+  burst(m.x, m.y - 44, 36, G.regionData?.palette?.accent || '#f2d38a',
+    190, 1.0, -70, 3);
+  addShake(0.4); playSpatial('clang', m.x, m.y - 40); sfx.shrine?.();
+  const group = m.group
+    ? mechanisms.filter(o => o.group === m.group) : [m];
+  const done = group.filter(o => o.open).length;
+  if (mechanismReleased(m)) {
+    for (const o of group) releaseMechanism(o);
+    showNotice(m.releaseName?.[G.lang] ||
+      (fa() ? 'راه باز شد' : 'THE WAY OPENS'),
+      m.name?.[G.lang] || '', '#f2d38a', 3.6);
+    if (m.reward) grantReward(m.reward);
+  } else {
+    showNotice(m.name?.[G.lang] || '',
+      (fa() ? `${done} از ${group.length}` : `${done} of ${group.length}`) +
+        (m.hint ? ' · ' + m.hint[G.lang] : ''), '#e8c877', 3.2);
+  }
+  saveProgress();
+}
+
+// ------------------------------------------------ encounters (v8)
+// Trigger volumes: entering spawns a wave (reinforcements follow when a
+// wave falls), optionally sealing the arena until cleared. Set pieces
+// are encounters with a name card + shake. Pacing is authored in data:
+// quiet/explore zones hold none, heavy zones hold lock-ins.
+// A barrier plat alone renders as a thin slab (render depth rule), so
+// barriers also register as indestructible stone-wall visuals.
+function barrierWall(x, y, w, h) {
+  const d = { id: `barrier:${x}:${y}`, kind: 'wall', x: x + w / 2,
+    y: y + h, w, h, hp: 999, maxhp: 999, broken: false,
+    indestructible: true, _hitAt: -9, name: null };
+  d._plat = [x, y, w, h, 1]; plats.push(d._plat);
+  destructibles.push(d);
+  return d;
+}
+function dropBarriers(list) {
+  for (const d of list) { d.broken = true; removePlat(d._plat); }
+  list.length = 0;
+}
+function lockBarriers(x0, x1, floorY) {
+  const out = [];
+  for (const x of [x0, x1]) {
+    out.push(barrierWall(x, floorY - 190, 18, 190));
+    burst(x + 9, floorY - 90, 26, '#c8d2e0', 170, 0.9, 160, 3);
+  }
+  return out;
+}
+function spawnWave(enc, specs) {
+  enc.alive = (specs || []).map(spec => {
+    const e = mkEnemy({ ...spec, encounterId: enc.id });
+    e.alert = 1;
+    G.enemies.push(e);
+    burst(e.x, e.y + 20, 30, G.regionData?.palette?.accent || '#e8c877',
+      180, 0.9, -60, 3);
+    return e;
+  });
+  playSpatial('telegraph', P.x, P.y);
+  G.combatT = Math.max(G.combatT || 0, 3);
+}
+function tickEncounters() {
+  for (const enc of encounters) {
+    if (enc.state === 'idle') {
+      const inX = P.x > enc.x0 && P.x < enc.x1;
+      const inY = enc.y0 === undefined ||
+        (P.y > enc.y0 && P.y < (enc.y1 ?? 9999));
+      if (inX && inY && !P.dead) {
+        enc.state = 'active'; enc.wave = 0;
+        if (enc.lock)
+          enc._barriers = lockBarriers(enc.lock[0], enc.lock[1],
+            enc.lockY ?? GY);
+        if (enc.name) showNotice(enc.name[G.lang] || '',
+          enc.sub?.[G.lang] || '',
+          G.regionData?.palette?.accent || '#e8c877', 3.2);
+        if (enc.setpiece) addShake(0.55);
+        spawnWave(enc, enc.waves[0]);
+      }
+    } else if (enc.state === 'active') {
+      if (enc.alive.every(e => e.dead || e.hp <= 0)) {
+        enc.wave++;
+        if (enc.wave < enc.waves.length) {
+          spawnWave(enc, enc.waves[enc.wave]);
+          showNotice(fa() ? 'نیروی کمکی آمد!' : 'REINFORCEMENTS!',
+            enc.name?.[G.lang] || '', '#e0483a', 2.4);
+        } else {
+          enc.state = 'done';
+          dropBarriers(enc._barriers);
+          if (!enc.rewarded && enc.reward) {
+            enc.rewarded = true;
+            const ex = extrasState();
+            if (!ex.broken.includes('encounter:' + enc.id))
+              ex.broken.push('encounter:' + enc.id);
+            const label = grantReward(enc.reward, enc.bonusSouls || 0);
+            showNotice(label || (fa() ? 'پاک شد' : 'CLEARED'),
+              enc.name?.[G.lang] || '', '#f2d38a', 3.2);
+            sfx.shrine?.(); saveProgress();
+          }
+        }
+      }
+    }
+  }
+}
+function tickMiniboss() {
+  const mb = miniboss;
+  if (!mb || !mb.alive) return;
+  const e = mb.alive;
+  if (mb.state === 'idle') {
+    const [a0, a1] = mb.arena || [mb.x - 320, mb.x + 320];
+    if (P.x > a0 + 30 && P.x < a1 - 30 &&
+        (mb.y0 === undefined || (P.y > mb.y0 && P.y < (mb.y1 ?? 9999))) &&
+        !P.dead) {
+      mb.state = 'active';
+      mb._barriers = lockBarriers(a0, a1, mb.lockY ?? GY);
+      showNotice(mb.name?.[G.lang] || '',
+        mb.sub?.[G.lang] || (fa() ? 'مینی‌باس' : 'MINI-BOSS'),
+        '#e0483a', 3.6);
+      addShake(0.6); playSpatial('boss', e.x, e.y + 24, { range: 900 });
+      e.alert = 1; G.combatT = Math.max(G.combatT || 0, 4);
+    }
+  } else if (mb.state === 'active') {
+    if (!mb.addsDone && mb.adds && e.hp < e.maxhp * 0.5 && !e.dead) {
+      mb.addsDone = true;
+      for (const spec of mb.adds) {
+        const add = mkEnemy({ ...spec, encounterId: mb.id });
+        add.alert = 1; G.enemies.push(add);
+        burst(add.x, add.y + 20, 28, '#e0483a', 180, 0.9, -60, 3);
+      }
+      showNotice(fa() ? 'یارانش آمدند!' : 'HIS KIN ANSWER!',
+        mb.name?.[G.lang] || '', '#e0483a', 2.4);
+    }
+    if (e.dead || e.hp <= 0) {
+      mb.state = 'done';
+      dropBarriers(mb._barriers);
+      const ex = extrasState();
+      if (!ex.broken.includes('miniboss:' + mb.id))
+        ex.broken.push('miniboss:' + mb.id);
+      const label = grantReward(mb.reward, mb.bonusSouls || 0);
+      showNotice((fa() ? 'مینی‌باس افتاد' : 'MINI-BOSS FELLED') +
+        (label ? ' · ' + label : ''), mb.name?.[G.lang] || '',
+        '#f2d38a', 4.0);
+      addShake(0.5); sfx.shrine?.(); saveProgress();
+    }
+  }
+}
+// Secret clues: standing at the clue point whispers where to look —
+// secrets are found by reading the world, not by hugging every wall.
+const _clueCD = new Map();
+function tickSecretClues(dt) {
+  for (const s of secrets) {
+    if (s.found || !s.clue) continue;
+    const cd = (_clueCD.get(s.id || s.x) || 0) - dt;
+    _clueCD.set(s.id || s.x, cd);
+    if (cd <= 0 && Math.abs(P.x - s.clue.x) < 54 &&
+        Math.abs(P.y + 42 - s.clue.y) < 90) {
+      _clueCD.set(s.id || s.x, 14);
+      G.floaters.push({ x: s.clue.x, y: s.clue.y - 96,
+        txt: s.clue.text[G.lang], t: 0, col: '#bfe0ff' });
+      burst(s.clue.x, s.clue.y - 60, 16, '#bfe0ff', 110, 0.8, -50, 2);
+    }
+  }
+}
+
+// ------------------------------------------------ tutorial (v8)
+// Teach-by-doing: every step completes ONLY by performing the action in
+// the world (the old final step had done:()=>false and never completed;
+// _shown flags lived on module objects and leaked across new games).
+// Definitions live here (pure predicates over P/G) so tests can prove
+// each step completable; loop.js drives toasts + per-run reset.
+export const TUTORIAL_STEPS = [
+  { id: 'move', fa: 'حرکت: ←→ یا آنالوگ — تا زیارتگاه برو',
+    en: 'Move: ←→ or stick — walk to the shrine',
+    done: (p) => Math.abs(p.vx) > 120 },
+  { id: 'jump', fa: 'پرش: Space — از شکاف یخ بپر',
+    en: 'Jump: Space — leap the ice gap',
+    done: (p) => !p.onG && p.vy < -200 },
+  { id: 'attack', fa: 'حمله: J — روی آدمک تمرین یا دشمن بزن',
+    en: 'Attack: J — strike the training dummy or a foe',
+    done: (p) => p.atkT !== undefined },
+  { id: 'heavy', fa: 'ضربه سنگین: پایین+J — گارد را می‌شکند',
+    en: 'Heavy: down+J — it breaks guard',
+    done: (p) => p.atkT !== undefined && p.atkKind === 'heavy' },
+  { id: 'roll', fa: 'غلت: K — از میان ضربه‌ها رد شو',
+    en: 'Roll: K — through attacks',
+    done: (p) => p.rollT !== undefined },
+  { id: 'block', fa: 'دفاع: L — لحظه آخر بزن تا دفع کنی',
+    en: 'Block: L — tap late to parry',
+    done: (p) => p.block > 0 },
+  { id: 'heal', fa: 'درمان: Q — فلاسک جان را برمی‌گرداند',
+    en: 'Heal: Q — the flask restores you',
+    done: (p) => p.healT > 0 },
+  { id: 'interact', fa: 'تعامل: E — زیارتگاه را روشن کن یا با کسی حرف بزن',
+    en: 'Interact: E — light a shrine or speak to someone',
+    done: (p, g) => (g.progress?.shrinesLit?.length || 0) > 0 ||
+      !!g.progress?.choice || !!g._talkedNpc },
+];
 
 // ------------------------------------------------ challenge reward (v7.1)
 // Called from updateWorld the frame the boss is seen dead (player.js owns
@@ -679,7 +990,7 @@ export function updateWorld(dt) {
   }
 
   // zone entry toast (hysteresis: must be 20px inside the new zone)
-  const z = zoneAt(P.x);
+  const z = zoneAt(P.x, P.y);
   if (z && z.id !== G._zoneId && P.x > z.x0 + 20 && P.x < z.x1 - 20 &&
       !P.dead) enterZone(z);
   else if (z && !G._zoneId) G._zoneId = z.id;
@@ -738,18 +1049,38 @@ export function updateWorld(dt) {
         P.y < d.y) hitDestructible(d, d.kind === 'crate' ? 99 : 2);
   }
 
-  // interactables: shortcut doors + backtracking chests (E / tap prompt)
+  // v8 world systems tick
+  tickEncounters(); tickMiniboss(); tickSecretClues(dt);
+  // mechanism idle sparkle so levers/bells read as usable objects
+  for (const m of mechanisms) if (!m.open &&
+      Math.abs(P.x - m.x) < 420 && Math.random() < dt * 6)
+    burst(m.x + (Math.random() - 0.5) * 22, m.y - 30 - Math.random() * 34,
+      1, G.regionData?.palette?.accent || '#f2d38a', 26, 0.7, -34, 2);
+
+  // interactables: mechanisms + shortcut doors + backtracking chests
   G.worldPrompt = null;
+  const nearMech = mechanisms.find(m => !m.open &&
+    Math.abs(P.x - m.x) < 52 && Math.abs(P.y + 42 - m.y) < 84);
+  if (nearMech) {
+    G.worldPrompt = { x: nearMech.x, y: nearMech.y - 118, locked: false,
+      text: (MECH_VERB[nearMech.kind] || MECH_VERB.lever)[G.lang] +
+        (nearMech.name ? ' · ' + nearMech.name[G.lang] : '') };
+    if (P.intBuf > 0) { P.intBuf = 0; useMechanism(nearMech); }
+  }
   let near = null;
   for (const sc of shortcuts) {
-    if (Math.abs(P.x - sc.nearX) < 46) near = { sc, atFar: false, x: sc.nearX };
-    else if (Math.abs(P.x - sc.farX) < 46) near = { sc, atFar: true, x: sc.farX };
+    if (Math.abs(P.x - sc.nearX) < 46 &&
+        Math.abs(P.y + 42 - (sc.nearY ?? GY)) < 90)
+      near = { sc, atFar: false, x: sc.nearX, y: sc.nearY ?? GY };
+    else if (Math.abs(P.x - sc.farX) < 46 &&
+        Math.abs(P.y + 42 - (sc.farY ?? GY)) < 90)
+      near = { sc, atFar: true, x: sc.farX, y: sc.farY ?? GY };
   }
   let nearChest = null;
   for (const b of backtracks) if (!b.opened &&
       Math.abs(P.x - b.x) < 58 && Math.abs(P.y + 42 - b.y) < 76)
     nearChest = b;
-  if (nearChest) {
+  if (!nearMech && nearChest) {
     const need = nearChest.kind === 'dash' ? 'shadow-dash' : 'holy-seal';
     const has = !!G.progress?.abilities?.includes(need);
     G.worldPrompt = { x: nearChest.x, y: nearChest.y - 92, locked: !has,
@@ -758,9 +1089,9 @@ export function updateWorld(dt) {
             ? (fa() ? 'شکاف تاریک — گام سایه لازم است' : 'Dark rift — needs Shadow Dash')
             : (fa() ? 'مُهر مقدس لازم است' : 'Needs the Holy Seal')) };
     if (P.intBuf > 0) { P.intBuf = 0; useBacktrack(nearChest); }
-  } else if (near && doorCD <= 0) {
+  } else if (!nearMech && near && doorCD <= 0) {
     const { sc, atFar } = near;
-    G.worldPrompt = { x: near.x, y: GY - 168, locked: !sc.open && !atFar,
+    G.worldPrompt = { x: near.x, y: near.y - 168, locked: !sc.open && !atFar,
       text: sc.open ? (fa() ? 'E — گذر از میان‌بر' : 'E — Take the shortcut')
         : atFar ? (fa() ? 'E — باز کردن میان‌بر' : 'E — Open the shortcut')
         : (fa() ? 'میان‌بر — از سوی دیگر باز می‌شود' : 'Shortcut — opens from the other side') };

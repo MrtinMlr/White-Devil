@@ -304,7 +304,7 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
     pr.items[d.item]=(pr.items[d.item]||0)+n;
     questEvent({type:'collect',item:d.item,count:n});
     if(ITEMS[d.item])toast(ITEMS[d.item].name[G.lang]+' ×'+n)}
-  if(pr&&e.type!=='boss')for(const d of rollDrops(e.type,G.region))
+  if(pr&&e.type!=='boss')for(const d of rollDrops(e.type,G.region).items)
     {pr.items[d.item]=(pr.items[d.item]||0)+d.count;
      questEvent({type:'collect',item:d.item,count:d.count});
      if(ITEMS[d.item])toast(ITEMS[d.item].name[G.lang]+' ×'+d.count)}

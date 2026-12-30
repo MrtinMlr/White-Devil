@@ -3,19 +3,30 @@
 // game stays light. REGION_META is the only always-resident data (map/menu).
 //
 // Coordinate conventions (all regions, matching js/world/level.js):
-//   canvas 640x360, ground top GY=318, player height 42 (spawn y = 276).
-//   plats   {x,y,w,h,oneway?} top-left; ground h=120 solid, ledges h=12
-//           oneway at y 196-260. Ground gaps <=120px, ledge rises <=72px.
-//   enemies {type,x,y,elite?} y = TOP of body: ground walkers 278, brute
-//           268, wraith hover 198; ledge enemies y = ledgeY - 40.
-//           types: husk, cultist (level.js internal name: 'cult'), brute,
-//           wraith + new acolyte, thorn, ember, shade (coordinator FSMs).
-//   shrines [x,...] ground-line centres. npcs {id,x} on the ground line.
+//   canvas 640x360, GY=318 is the main floor line, player height 42.
+//   v8 levels are vertical: floors from y~80 (roofs) to y=438
+//   (basements; pit death at y>470). Jump: height ~127, range ~180;
+//   authored rises <=104, main-path gaps <=150 (tests/levels.test.mjs).
+//   plats   {x,y,w,h,oneway?,solid?} top-left; solid unless oneway.
+//           Stacked 18px bands render as strata cliffs (render depth).
+//   walls   {x,y,w,h} indestructible stone (building shells, pillars).
+//   enemies {type,x,y,elite?,hp?,poise?,souls?,patrol?} y = TOP of body.
+//   shrines [x,...] on GY (registry-pinned). npcs {id,x} on GY.
 //   pickups {id,kind,x,y} y = centre; kind: souls|flask|key|shard|consumable.
-//   traps   {kind,x,y,w} y = surface line it sits on, drawn upward.
-//   movers  {x,y,w,dx,dy,period} top-left start; ping-pongs by (dx,dy)
-//           over `period` seconds (one full there-and-back cycle).
-//   secrets {x,y,w,h,reward} hidden alcove rect; reward 'relic:<id>'|'souls:<n>'.
+//   traps   {kind,x,y,w,period?,offset?,activeDur?,warnDur?} rhythm data.
+//   movers  {kind,x,y,w,dx,dy,period} kind: pingpong|falling|elevator|
+//           activated (+activatedBy mechanism id).
+//   mechanisms {id,kind:lever|bell|crank|rune|plate,x,y(floor),name,
+//           group?,bridge?{x,y,w,h,oneway?},barrier?{x,y,w,h},reward?}
+//           grouped mechanisms release together (Three Bells).
+//   encounters {id,name,x0,x1,y0?,y1?,waves:[[spec]],lock?,lockY?,
+//           reward?,setpiece?} trigger volumes, reinforcements, lock-in.
+//   miniboss {id,type,x,y,hp,poise,souls,arena:[x0,x1],lockY,adds,reward}
+//   secrets {id,x,y,w,h,reward,clue:{x,y,text}} alcove + world clue.
+//   rooms/zones {x0,x1,y0?,y1?,kind} spatial 2D bounds; kind = pacing
+//           (quiet|explore|fight|rest|heavy|puzzle|risk|boss).
+//   shortcuts {nearX,farX,nearY?,farY?,kind} opens from the far side.
+//   boss    {x,arena:[x0,x1]} bespoke arena bounds (home = x).
 //   gate    {x,kind:'boss'|'seal'|'dash',boss?} blocks exit until cleared.
 //   exit    {x,to} next region id, or 'ending' after the Abyss.
 //   landmarks {kind,x} / decor {kind,x,y} y = base line it stands on.

@@ -1,7 +1,7 @@
 import { G, P, resetPlayerTransientState } from '../core/state.js';
 import { $, clamp, W, Bus } from '../core/utils.js';
 import { I18N, applyLang } from '../core/i18n.js';
-import { audio, sfx, AudioSys, setVolumes } from '../audio.js';
+import { audio, sfx, AudioSys, setVolumes, playDialogue } from '../audio.js';
 import { WORLD, GY, shrines, reset, loadRegion, ENEMY_STATS } from '../world/level.js';
 import { burst, addShake } from '../systems/particles.js';
 import { toast, setBossName } from './hud.js';
@@ -186,6 +186,157 @@ const hero = (title, sub) =>
 const tierBadge = level => { const t = weaponTier(level);
   return `<span class="wd-tier" style="color:${t.color};box-shadow:0 0 12px ${t.glow}">${esc(t.name[L()])} +${level}</span>`; };
 const soulsTxt = n => `✦ ${n} ${T('روح', 'souls')}`;
+
+// ================= v8 slice C: pixel-art icons + graphical panels ========
+// Hand-drawn 12x12 pixel maps (Blasphemous-style item art), rendered as
+// crisp SVG rects. Every weapon / relic / item / skill type gets its own
+// distinct silhouette + palette. Palette chars:
+// k outline w white g gold G dark-gold r red R dark-red b blue B navy
+// p purple P dark-purple s silver S gray n brown N dark-brown e green
+// E dark-green o orange y yellow c cyan f flesh t teal
+const PX = {
+  flask: '....gggg..../...gkkkkg.../....krrk..../...krwwrk.../..krwrrrk.../..krrrrrrk../.krrrrrrrrk./.krRrrrrRrk./.krRrrrrRrk./..kRRRRRRk../...kRRRRk.../............',
+  tonic: '....ssss..../...skkkks.../....keek..../...kewwek.../..keeeeek.../..keeeeek.../.keeeeeeeek./.keEeeeeEek./.keEeeeeEek./..kEEEEEEk../...kEEEk..../............',
+  salt: '............/.....ww...../....wwww..../...wwwwww.../..wwwwwwww../.wwwwwwwwww./wwwwwwwwwwww/ssssssssssss/SSSSSSSSSSSS/............/............/............',
+  knife: '.........kk./........kssk/.......ksssk/......ksssk./.....ksssk../....kssk..../...knnk...../..knnnk...../.knnnk....../knnk......../kk........../............',
+  firebomb: '.....kk...../....knnk..../...knnnnk.../..koooooo k./.kooyyyyook./kooywwyyyook/kooyyyyyyook/.kooooooo ok/..kRRRRRRk../...kRRRRk.../............/............',
+  frostbomb: '.....kk...../....knnk..../...knnnnk.../..kcccccck../.kccwwwwcck./kccwwccwwcck/kcccccccccck/.kbbbbbbbbk./..kBBBBBBk../...kBBBk..../............/............',
+  shard: '.....ww...../....wccw..../...wccccw.../..wccwwccw../.wccccccccw./wcccbbbbcccw/.wccbbbbccw./..wcbbbbcw../...wbbbbw.../....wbbw..../.....ww...../............',
+  key: '...gggg...../..g....g..../.g..gg..g.../.g.g..g.g.../..g....g..../...gggg...../....gg....../....gg.g..../....gggg..../....gg....../....gg.g..../....gggg....',
+  iron: '............/..ssssssss../.swwwwwwws../swssssssssws/ssssSSSSssSS/.SSSSSSSSSS./..SSSSSSSS../............/............/............/............/............',
+  ash: '............/.....SS...../....SSSS..../...SSSSSS.../..SSSSSSSS../.SSSSSSSSSS./SSSSSSSSSSSS/kkkkkkkkkkkk/............/............/............/............',
+  crystal: '.....cc...../....cccc..../...ccwwcc.../..ccwwwwcc../.ccwccccwcc./cccccbbccccc/.cccbbbbccc./..ccbbbbcc../...cbbbbc.../....cbbc..../.....cc...../............',
+  emberheart: '...kk..kk.../..krrkkrrk../.kroorrorrk./krooyyyoork/kroywwyyork/.kroyyyork../..krooork.../...krrrk..../....krk...../.....k....../............/............',
+  soul: '.....pp...../....pppp..../...ppwwpp.../..ppwwwwpp../.ppwppppwpp./pppppppppppp/.pppppppppp./..pp.pp.pp../...p.pp.p.../....p..p..../............/............',
+  sigil: '.....gg...../....gYYg..../...gYYYYg.../..gYggggYg../.gYg....gYg./gYg..gg..gYg/gYg..gg..gYg/.gYg....gYg./..gYggggYg../...gYYYYg.../....gYYg..../.....gg.....',
+  lantern: '.....gg...../....g..g..../...gggggg.../..gk....kg../..gk.yy.kg../..gk.yyykg../..gk.yy.kg../..gk....kg../...gggggg.../....gggg..../............/............',
+  oathblade: '.....ss...../....swws..../....swws..../....swws..../....swws..../....swws..../..gggggggg../....gnng..../....gnng..../....gggg..../.....gg...../............',
+  doll: '....ffff..../...ffffff.../...fkffkf.../...ffffff.../....ffff..../...pppppp.../..pppppppp../..pp.pp.pp../..pp.pp.pp../...pppppp.../...pp..pp.../............',
+  seal: '....gggg..../..gg....gg../.g..rrrr..g./.g.rrrrrr.g./g.rrwrrwrr.g/g.rrrrrrrr.g/g.rrrrrrrr.g/.g.rrrrrr.g./.g..rrrr..g./..gg....gg../....gggg..../............',
+  halo: '............/...gggggg.../..gYYYYYYg../.gY......Yg./gY........Yg/gY........Yg/.gY......Yg./..gYYYYYYg../...gggggg.../............/............/............',
+  horn: '..........rr/.........rrr/........rrrr/.......rrrr./......rrrr../.....rrr..../....rrr...../...rrr....../..rrr......./.rrr......../rrr........./rr..........',
+  heart: '...kk..kk.../..krrkkrrk../.krrrrrrrrk./krrwwrrrrrrk/krrwrrrrrrrk/.krrrrrrrrk./..krrrrrrk../...krrrrk.../....krrk..../.....kk...../............/............',
+  shield: '..gggggggg../.gssssssssg./.gssbbbbssg./.gsbbbbbbsg./.gsbbwwbbsg./.gsbbbbbbsg./..gsbbbbsg../..ggsbbsgg../...ggssgg.../....gggg..../.....gg...../............',
+  boots: '............/..nn....nn../..nn....nn../..nn....nn../..nn....nn../..nnn...nnn./..nnnn..nnnn/.nnnnn.nnnnn/nnnnnnnnnnnn/NNNNNNNNNNNN/............/............',
+  chalice: '.gggggggggg./.g........g./.g.rrrrrr.g./..grrrrrrg../...grrrrg.../....gggg..../.....gg...../.....gg...../....gggg..../...gggggg.../............/............',
+  bell: '.....gg...../....gggg..../....gggg..../...gggggg.../...gYYYYg.../..ggYYYYgg../..gggggggg../.gggggggggg./gggggggggggg/....gggg..../.....gg...../............',
+  charm: '.....gg...../....gYYg..../...gYYYYg.../..gYYggYYg../.gYYg..gYYg./gYYg....gYYg/gYYg....gYYg/.gYYg..gYYg./..gYYggYYg../...gYYYYg.../....gYYg..../.....gg.....',
+  rosary: '.....gg...../...gg..gg.../..g......g../.g..rrrr..g./.g.rrrrrr.g./g..rrrrrr..g/g...rrrr...g/.g...rr...g./..g..gg..g../...g.gg.g.../....gggg..../.....gg.....',
+  rose: '...kk..kk.../..krrkkrrk../.krrrrrrrrk./krrwwrrrrrrk/.krrrrrrrrk./..krrrrrrk../....keek..../.e..keek..e./..ee.keek.ee/...e.keek.../....keek..../.....kk.....',
+  core: '.....oo...../....oooo..../...ooyyoo.../..ooywwyoo../.ooywwwwyoo./ooywyyyywyoo/.ooyyyyyyoo./..ooyyyoo.../...ooooo..../....ooo...../.....o....../............',
+  voidheart: '...kk..kk.../..kppkkppk../.kppppppppk./kppwwppppppk/kppwpppppppk/.kppppppppk./..kppppppk../...kppppk.../....kppk..../.....kk...../............/............',
+  mark: '.....rr...../....rrrr..../....rrrr..../....rrrr..../..rrrrrrrr../.rrrrrrrrrr./..rrrrrrrr../....rrrr..../....rrrr..../....rrrr..../.....rr...../............',
+  pact: '..rr....rr../.rrrr..rrrr./.rrrrrrrrrr./..rrrrrrrr../...rrrrrr.../..rr.rr.rr../.rr..rr..rr./rr...rr...rr/.....rr...../.....rr...../....rrrr..../............',
+  sword: '.........ss./........swws/.......swws./......swws../.....swws.../....swws..../...gggs...../..gggg....../.gnng......./gnng......../gg........../............',
+  greatsword: '.........sss/........ssws/.......ssws./......ssws../.....ssws.../....ssws..../...gggs...../..ggggg...../.gnng......./gnng......../gg........../............',
+  daggers: 'ss........ss/sws......sws/.sws....sws./..sws..sws../...swssws.../....gggg..../...gnnng..../..gnn..nng../.gnn....nng./gg........gg/............/............',
+  fists: '.ffff..ffff./ffffffffff f/ffffffffffff/fkffkfkffkff/ffffffffffff/.ffffffffff./..ffffffff../...ffffff.../....ffff..../............/............/............',
+  wind: '............/..cccccc..../.c......cc../c....cccccc./.....c....c./..cccccc..../.c......cc../c....cccc.../.....c......//............/............',
+  claw: '..ww..ww..ww/..ww..ww..ww/...w...w...w/...w...w...w/....w..w..w./....w..w..w./.....www..../......w...../............/............/............/............',
+  drop: '.....rr...../....rrrr..../....rrrr..../...rrrrrr.../...rwwrrr.../..rrwwrrrr../..rrrrrrrr../..rrrrrrrr../...rrrrrr.../....rrrr..../............/............',
+  swirl: '....pppp..../..pp....pp../.p..pppp..p./.p.p....p.p./p.p..pp..p.p/p.p..pp..p.p/.p.p....p.p./.p..pppp..p./..pp....pp../....pppp..../............/............',
+  flame: '.....oo...../....oooo..../....oyyo..../...oyyyyo.../..oyywwyyo../..oywwwwyo../.oyywwwwyyo./.oyyyyyyyyo./..oyyyyyyo../...oooooo.../............/............',
+  eye: '............/...gggggg.../..g......g../.g..rrrr..g./g..rwwwwr..g/g..rwkkrw..g/.g..rrrr..g./..g......g../...gggggg.../............/............/............',
+  star: '.....gg...../.....gg...../....gggg..../gggggggggggg/.gggggggggg./..gggggggg../...gg..gg.../..gg....gg../.gg......gg./............/............/............',
+  scroll: '..nnnnnnnn../.nwwwwwwwwn./.nwkkkkkkn../.nwwwwwwwwn./.nwkkkkwwn../.nwwwwwwwwn./.nwkkkkkkn../.nwwwwwwwwn./..nnnnnnnn../............/............/............',
+  trophy: '.gggggggggg./g.gggggggg.g/g.g.rrrr.g.g/.ggrrrrrrgg./..grrrrrrg../...gggggg.../.....gg...../....gggg..../...gggggg.../............/............/............',
+  banner: '....nn....../...nrrrrrr../...nrrrrrrr./...nrrwwrrr./...nrrrrrr../...nrrrrr.../...nrr......//...nn......./...nn......./............/............',
+  book: '............/..nnn..nnn../.nwwwnnwwwn./.nwwwnnwwwn./.nwknnnnkn../.nwwwnnwwwn./.nwwwnnwwwn./..nnn..nnn../............/............/............/............',
+  hammer: '...ssssss.../..ssssssss../..ss....ss../...ssssss.../.....nn...../.....nn...../.....nn...../.....nn...../....nnnn..../............/............/............',
+  gem: '.....cc...../....cccc..../...ccwwcc.../..ccwwwwcc../.cccccccccc./..cbbbbbbc../...cbbbbc.../....cbbc..../.....cc...../............/............/............',
+  chest: '............/.nnnnnnnnnn./nNNNNNNNNNNn/nnnnnggnnnnn/nnnnnggnnnnn/nNNNNNNNNNNn/.nnnnnnnnnn./............/............/............/............/............',
+  question: '....pppp..../..pp....pp../..p......p../.......pp.../......pp..../.....pp...../.....pp...../............/.....pp...../.....pp...../............/............',
+  salt2: '............/.....ww...../....wwww..../...wwwwww.../..wwwwwwww../.wwwwwwwwww./wwwwwwwwwwww/ssssssssssss/............/............/............/............',
+};
+const PX_PAL = { k: '#140a10', w: '#fff6e0', g: '#c9a44a', G: '#7a5c1c',
+  Y: '#f0d48a', r: '#d42a2a', R: '#7d0f14', b: '#3a6ad4', B: '#1c2c5c',
+  p: '#9a5ae0', P: '#4a2a72', s: '#d8dee8', S: '#7c8694', n: '#8a5a34',
+  N: '#4c2f18', e: '#4fae72', E: '#1e5c3a', o: '#f08a2a', y: '#ffd94a',
+  c: '#8ad8f0', f: '#f0c8a8', t: '#3aa898' };
+const pxCache = {};
+function pxIcon(name, cls = 'wd-px') {
+  const map = PX[name] || PX.star;
+  if (!pxCache[name]) {
+    const rows = map.split('/');
+    let rects = '';
+    rows.forEach((row, y) => {
+      let x = 0;
+      while (x < row.length) {
+        const ch = row[x];
+        if (ch === '.' || ch === ' ' || !PX_PAL[ch]) { x++; continue; }
+        let x2 = x;
+        while (x2 < row.length && row[x2] === ch) x2++;
+        rects += `<rect x="${x}" y="${y}" width="${x2 - x}" height="1" fill="${PX_PAL[ch]}"/>`;
+        x = x2;
+      }
+    });
+    pxCache[name] = rects;
+  }
+  return `<svg class="${cls}" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">${pxCache[name]}</svg>`;
+}
+const ITEM_ICON = { holy_blood_flask: 'flask', stamina_tonic: 'tonic',
+  cleansing_salt: 'salt', throwing_knife: 'knife', firebomb: 'firebomb',
+  frost_bomb: 'frostbomb', soul_shard: 'shard', gate_key: 'key',
+  shrine_key: 'key', pale_iron: 'iron', grave_ash: 'ash',
+  frost_crystal: 'crystal', ember_heart: 'emberheart',
+  gate_guardian_soul: 'soul', ember_sigil: 'sigil', grave_salt: 'salt',
+  pilgrim_lantern: 'lantern', oathblade: 'oathblade', cloth_doll: 'doll',
+  bishops_seal: 'seal', ashen_warden_soul: 'soul',
+  abyss_sovereign_soul: 'soul', nameless_saint_soul: 'soul' };
+const RELIC_ICON = { halo_shard: 'halo', horn_fragment: 'horn',
+  saints_heart: 'heart', iron_vow: 'shield', pilgrim_boots: 'boots',
+  blood_chalice: 'chalice', soul_lantern: 'lantern', frost_seal: 'crystal',
+  ember_seal: 'emberheart', grave_bell: 'bell', quickstep_charm: 'charm',
+  frost_heart: 'crystal', golden_rosary: 'rosary', blood_rose: 'rose',
+  ember_core: 'core', void_heart: 'voidheart', executioners_mark: 'mark',
+  glass_halo: 'halo', hungry_horn: 'horn', lead_boots: 'boots',
+  blood_pact: 'pact', echo_bell: 'bell' };
+const WEAPON_ICON = { none: 'fists', greatsword: 'greatsword',
+  longsword: 'sword', daggers: 'daggers' };
+const SKILL_ICON = { holy_radiant_edge: 'sword', holy_mending: 'flask',
+  holy_aegis: 'shield', holy_dawn_step: 'wind', holy_absolution: 'halo',
+  holy_seraph: 'star', abyss_hunger: 'claw', abyss_blood_rite: 'drop',
+  abyss_shadow_step: 'swirl', abyss_devour: 'flame',
+  abyss_corrupt_touch: 'voidheart', abyss_white_devil: 'horn',
+  human_vigor: 'heart', human_endurance: 'wind', human_footwork: 'boots',
+  human_opportunist: 'eye', human_parry_master: 'shield',
+  human_undying: 'flask' };
+const iconForItem = id => pxIcon(ITEM_ICON[id] || 'star');
+const iconForRelic = id => pxIcon(RELIC_ICON[id] || 'rosary');
+const iconForWeapon = id => pxIcon(WEAPON_ICON[id] || 'sword');
+// Ornate icon tab bar (reference): bag / abilities / journal / map.
+const WD_TABS = [
+  ['bag', 'i-rosary', 'Bag', 'کیف'], ['skills', 'i-skill', 'Abilities', 'توانایی‌ها'],
+  ['journal', 'i-book', 'Journal', 'ژورنال'], ['map', 'i-map', 'Map', 'نقشه']];
+function ensureTabs(panelId, active) {
+  const card = document.querySelector('#' + panelId + ' .card');
+  if (!card) return;
+  let bar = card.querySelector('.wd-tabs');
+  if (!bar) {
+    bar = document.createElement('nav'); bar.className = 'wd-tabs';
+    card.prepend(bar);
+  }
+  bar.innerHTML = WD_TABS.map(([name, ico, en, faName]) =>
+    `<button type="button" class="wd-tab ${name === active ? 'on' : ''}"
+      data-tab="${name}" aria-label="${fa() ? faName : en}">
+      <svg aria-hidden="true"><use href="#${ico}"/></svg>
+      <span class="wd-tabLbl">${fa() ? faName : en}</span></button>`).join('');
+  bar.querySelectorAll('[data-tab]').forEach(b =>
+    b.onclick = () => openPanel(b.dataset.tab));
+}
+function keepScroll(bodyId, render) {
+  const el = $(bodyId), top = el ? el.scrollTop : 0;
+  render();
+  if (el) el.scrollTop = top;
+}
+export function syncLangBits() {
+  document.querySelectorAll('.setSec [data-en]').forEach(el =>
+    el.textContent = fa() ? el.dataset.fa : el.dataset.en);
+  const fs = $('fsBtn');
+  if (fs && !document.fullscreenElement)
+    fs.textContent = fa() ? 'ورود' : 'Enter';
+}
+
 function itemName(id) { return ITEMS[id]?.name[L()] || id; }
 function costTxt(cost, items) {
   return Object.entries(cost || {}).map(([id, n]) =>
@@ -455,6 +606,7 @@ export function show(id) {
   $('hud').classList.toggle('hidden', !inGame);
   $('hudR').classList.toggle('hidden', !inGame);
   $('pauseBtn').classList.toggle('hidden', G.state !== 'play');
+  G.ui.panelOpen = !!id?.endsWith('Panel');
   $('continueBtn').disabled = !hasSave();
   updateTouch();
 }
@@ -627,12 +779,16 @@ async function respawn() {
 // ---------- panels ----------
 export function openPanel(name) {
   if (G.state !== 'play' && G.state !== 'pause') return;
-  panelReturn = G.state; G.state = 'pause'; releaseAll();
+  // Tab switching inside an open panel keeps the original return state.
+  if (!G.ui.panelOpen) panelReturn = G.state;
+  G.state = 'pause'; releaseAll();
   ({ map: renderMap, bag: renderBag, skills: renderSkills,
      journal: renderJournal }[name] || (() => {}))();
   show(name + 'Panel');
+  const body = $(name + 'Body'); if (body) body.scrollTop = 0;
 }
 function closePanel() {
+  G.ui.panelOpen = false;
   if (panelReturn === 'menu') { G.state = 'menu'; show('menu'); return; }
   G.state = panelReturn === 'pause' ? 'pause' : 'play';
   show(G.state === 'pause' ? 'pause' : null); }
@@ -640,97 +796,321 @@ const REGION_NAMES = { frostfall: ['گذرگاه یخبندان', 'Frostfall Pas
   cathedral: ['کلیسای توخالی', 'Hollow Cathedral'],
   crimson: ['جنگل سرخ', 'Crimson Forest'], ashen: ['قلعه خاکستر', 'Ashen Fortress'],
   abyss: ['مغاک', 'The Abyss'] };
+let mapZoom = 1, mapSel = null, mapDataCache = null;
+const MAP_ANCHOR = { frostfall: [1, 54], cathedral: [15, 12],
+  crimson: [34, 52], ashen: [52, 10], abyss: [68, 48] };
+const MAP_TINT = { frostfall: '#2e3d55', cathedral: '#3d3a2e',
+  crimson: '#452428', ashen: '#45301e', abyss: '#33244a' };
+function mapRoomPos(regionId, i) {
+  const [ax, ay] = MAP_ANCHOR[regionId] || [0, 40];
+  const row = Math.floor(i / 4), col = row % 2 ? 3 - (i % 4) : i % 4;
+  return [ax + col * 7.6, ay + row * 18, 7.1, 16.5];
+}
+const MAP_PAINT = `<svg class="wd-mapPaint" viewBox="0 0 800 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs><linearGradient id="wdSky" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#3a1420"/><stop offset=".45" stop-color="#5c2418"/>
+<stop offset=".72" stop-color="#2c1214"/><stop offset="1" stop-color="#140a0e"/></linearGradient></defs>
+<rect width="800" height="360" fill="url(#wdSky)"/>
+<circle cx="648" cy="58" r="30" fill="#e8c9a0" opacity=".8"/>
+<circle cx="648" cy="58" r="46" fill="#e8c9a0" opacity=".14"/>
+<path d="M0 210 L90 110 L160 185 L250 84 L340 180 L430 96 L520 190 L610 104 L700 186 L800 120 L800 360 L0 360Z" fill="#33161c"/>
+<path d="M0 262 L120 168 L220 244 L330 150 L450 250 L560 162 L670 248 L800 176 L800 360 L0 360Z" fill="#221014"/>
+<path d="M596 250 l10-86 8 26 10-52 9 34 8-22 11 100Z" fill="#180b10"/>
+<path d="M120 300 l8-58 7 18 8-34 7 24 6-14 9 64Z" fill="#150a0e"/>
+<path d="M0 322 Q200 296 400 318 T800 310 L800 360 L0 360Z" fill="#10070b"/>
+<g fill="#f0d48a" opacity=".75"><circle cx="622" cy="196" r="2.4"/><circle cx="640" cy="216" r="2"/><circle cx="150" cy="262" r="2"/></g>
+</svg>`;
+async function loadMapData() {
+  if (mapDataCache) return mapDataCache;
+  try {
+    const m = await import('../world/regions/index.js');
+    const all = await Promise.all(m.REGION_ORDER.map(id => m.loadRegion(id)));
+    mapDataCache = Object.fromEntries(all.map(r => [r.id, r]));
+  } catch (e) { mapDataCache = {}; }
+  return mapDataCache;
+}
 function renderMap() {
+  ensureTabs('mapPanel', 'map');
   const pr = G.progress;
-  const reveal = factionEffects(pr).mapReveal;
-  const disc = reveal ? ['frostfall','cathedral','crimson','ashen','abyss']
-    : (pr?.discovered || ['frostfall']);
   const order = ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss'];
-  const fa = L() === 'fa';
-  $('mapBody').innerHTML =
-    '<div class="mapPath" dir="ltr">' + order.map((id, i) => {
+  if (!mapSel) mapSel = G.region;
+  const draw = data => {
+    const reveal = factionEffects(pr).mapReveal;
+    const disc = reveal ? order : (pr?.discovered || ['frostfall']);
+    const comp = completionBreakdown(pr, extras());
+    const roomsTotal = order.reduce((n, id) =>
+      n + (data[id]?.rooms?.length || 4), 0);
+    const roomsSeen = (pr.roomsVisited || []).length;
+    const relicsHave = pr.relicsOwned.length;
+    const relicsTotal = Object.keys(RELICS).length;
+    const bossOf = { frostfall: 'frost-guardian', cathedral: 'hollow-bishop',
+      crimson: 'crimson-witch', ashen: 'ashen-warden', abyss: 'abyss-sovereign' };
+    const curRooms = data[G.region]?.rooms || [];
+    const curRoomIdx = Math.max(0, curRooms.findIndex(r =>
+      P.x >= r.x0 && P.x < r.x1));
+    let playerMark = '';
+    const roomsHtml = order.map(id => {
       const known = disc.includes(id);
-      const lit = pr.shrinesLit.filter(x => x.startsWith(id)).length;
-      const cur = id === G.region;
-      return `${i ? '<div class="mapLink' + (known ? ' lit' : '') + '"></div>' : ''}
-      <div class="mapNode ${cur ? 'cur' : ''} ${known ? '' : 'lock'}">
-        <div class="mapGem">${cur ? '◆' : known ? '◇' : '?'}</div>
-        <b>${known ? REGION_NAMES[id][fa ? 0 : 1] : '؟؟؟'}</b>
-        <span>${known ? (fa ? `زیارتگاه روشن: ${lit}` : `Lit shrines: ${lit}`) : (fa ? 'کشف نشده' : 'Undiscovered')}</span>
-        ${cur ? `<span class="mapHere">${fa ? 'اینجایی' : 'You are here'}</span>`
-          : fastTravelTarget(pr, id) ? `<button data-travel="${id}">${fa ? 'سفر سریع' : 'Fast travel'}</button>`
-          : known ? `<span class="mapDim">${fa ? 'زیارتگاه روشن لازم است' : 'Needs a lit shrine'}</span>` : ''}
-      </div>`; }).join('') + '</div>' +
-    `<p class="panelHint">${fa
+      const region = data[id];
+      const rooms = region?.rooms?.length ? region.rooms
+        : [0, 1, 2, 3].map(i => ({ id: 'r' + i, kind: ['start', 'branch', 'shrine', 'boss'][i], x0: i * 1200, x1: (i + 1) * 1200 }));
+      return rooms.map((room, i) => {
+        const [x, y, w, h] = mapRoomPos(id, i);
+        const visited = (pr.roomsVisited || []).includes(`${id}:${room.id}`);
+        const cur = id === G.region && i === curRoomIdx;
+        if (cur) playerMark = `<div class="wd-playerMark" style="left:${x + w / 2}%;top:${y}%"></div>`;
+        const shrineHere = (region?.shrines || [])
+          .some(sx => { const x0 = typeof sx === 'number' ? sx : sx.x;
+            return x0 >= room.x0 && x0 < room.x1; });
+        const litHere = (pr.shrinesLit || []).some(s =>
+          s.startsWith(id + ':') && +s.split(':')[1] >= room.x0 &&
+          +s.split(':')[1] < room.x1);
+        const bossHere = room.kind === 'boss';
+        const bossDead = pr.bossesDead.includes(bossOf[id]);
+        const secretHere = (region?.secrets || []).some(s =>
+          s.x >= room.x0 && s.x < room.x1);
+        const npcHere = (region?.npcs || []).some(n =>
+          n.x >= room.x0 && n.x < room.x1);
+        const ico = !known ? ''
+          : bossHere ? `<svg class="wd-roomIco" style="color:${bossDead ? '#f0d48a' : '#ff8a7a'}"><use href="#i-skull"/></svg>`
+          : shrineHere ? `<svg class="wd-roomIco" style="color:${litHere ? '#ffe9a8' : '#8d8065'}"><use href="#i-flame"/></svg>`
+          : secretHere && !visited ? `<span class="wd-roomIco" style="display:flex;align-items:center;justify-content:center;font-family:var(--serif);color:#c9a0ff">?</span>`
+          : npcHere ? `<svg class="wd-roomIco" style="color:#e8c9a0"><use href="#i-bag"/></svg>` : '';
+        return `<button type="button" data-mapregion="${id}"
+          class="wd-room ${known ? '' : 'undisc'} ${known && !visited ? 'unvisited' : ''} ${cur ? 'cur' : ''}"
+          style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"
+          aria-label="${known ? esc(REGION_NAMES[id][fa() ? 0 : 1]) : '?'}">${ico}</button>`;
+      }).join('');
+    }).join('');
+    const sel = mapSel, selKnown = disc.includes(sel);
+    const selRooms = data[sel]?.rooms || [];
+    const selSeen = selRooms.filter(r =>
+      (pr.roomsVisited || []).includes(`${sel}:${r.id}`)).length;
+    const selLit = pr.shrinesLit.filter(x => x.startsWith(sel)).length;
+    const selBossDead = pr.bossesDead.includes(bossOf[sel]);
+    const travel = fastTravelTarget(pr, sel);
+    const legend = [
+      ['i-flame', '#ffe9a8', 'Shrine', 'زیارتگاه'],
+      ['i-skull', '#ff8a7a', 'Guardian', 'نگهبان'],
+      ['i-bag', '#e8c9a0', 'Merchant', 'سوداگر'],
+      ['i-map', '#c9a0ff', 'Secret ?', 'راز ؟'],
+      ['i-halo', '#7fe8f0', 'You', 'تو']].map(([ico, col, en, faName]) =>
+      `<span><svg style="color:${col}"><use href="#${ico}"/></svg>${fa() ? faName : en}</span>`).join('');
+    $('mapBody').innerHTML = `
+    <div class="wd-mapWrap">
+      <div class="wd-mapTop">
+        <span class="wd-pct"><svg><use href="#i-map"/></svg>${Math.round(comp.pct)}%</span>
+        <span class="wd-pct"><svg><use href="#i-rosary"/></svg>${relicsHave}/${relicsTotal}</span>
+        <span class="wd-pct" style="font-size:16px;color:#c8b490">${roomsSeen}/${roomsTotal} ${fa() ? 'اتاق' : 'rooms'}</span>
+      </div>
+      <div class="wd-mapStage">${MAP_PAINT}
+        <div class="wd-mapWorld" id="wdMapWorld"
+          style="transform:scale(${mapZoom});transform-origin:${mapZoom > 1 ? '50% 55%' : '50% 50%'}">
+          ${roomsHtml}${playerMark}
+        </div>
+        <div class="wd-mapCtl">
+          <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+          <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+          <button type="button" data-zoom="center" aria-label="Recenter">✳</button>
+        </div>
+      </div>
+      <div class="wd-mapLegend">${legend}</div>
+    </div>
+    <div class="wd-lore wd-mapDetail">
+      <h4>${selKnown ? esc(REGION_NAMES[sel][fa() ? 0 : 1]) : '؟؟؟'}
+        ${sel === G.region ? chip(fa() ? 'اینجایی' : 'You are here', 'good') : ''}
+        ${selBossDead ? chip('♛ ' + (fa() ? 'نگهبان شکست خورده' : 'Guardian defeated'), 'good') : ''}</h4>
+      <p>${selKnown
+        ? (fa() ? `اتاق‌های دیده‌شده ${selSeen}/${selRooms.length || 4} · زیارتگاه روشن ${selLit}`
+                : `Rooms explored ${selSeen}/${selRooms.length || 4} · lit shrines ${selLit}`)
+        : (fa() ? 'این سرزمین هنوز کشف نشده است.' : 'This land is still undiscovered.')}
+      </p>
+      <div class="wd-actions">
+        ${sel !== G.region && travel
+          ? `<button type="button" class="wd-act gold" data-travel="${sel}">${fa() ? 'سفر سریع' : 'Fast travel'}</button>`
+          : sel !== G.region && selKnown
+            ? `<span style="color:#a99c7d;font-family:var(--fa)">${fa() ? 'برای سفر سریع زیارتگاه روشن لازم است' : 'Fast travel needs a lit shrine'}</span>` : ''}
+      </div>
+    </div>
+    <p class="panelHint">${fa()
       ? 'دروازه هر منطقه با شکست نگهبانش باز می‌شود و با نور طلایی می‌درخشد. نزدیکش E بزن.'
       : 'Each gate opens when its guardian falls and glows gold. Press E beside it.'}</p>`;
-  $('mapBody').querySelectorAll('[data-travel]').forEach(b =>
-    b.onclick = async () => { const t = fastTravelTarget(G.progress, b.dataset.travel);
-      if (!t) { toast(L() === 'fa' ? 'زیارتگاه روشنی آنجا نیست' : 'No lit shrine there'); return; }
-      G.state = 'play'; showLoading(t.region, 40);
-      await loadRegion(t.region, t.x); show(null); saveProgress(); });
+    $('mapBody').querySelectorAll('[data-mapregion]').forEach(b =>
+      b.onclick = () => { mapSel = b.dataset.mapregion; renderMap(); });
+    $('mapBody').querySelectorAll('[data-zoom]').forEach(b =>
+      b.onclick = () => {
+        if (b.dataset.zoom === 'in') mapZoom = Math.min(2.2, mapZoom + 0.45);
+        else if (b.dataset.zoom === 'out') mapZoom = Math.max(1, mapZoom - 0.45);
+        else { mapZoom = 1; mapSel = G.region; }
+        renderMap();
+      });
+    $('mapBody').querySelectorAll('[data-travel]').forEach(b =>
+      b.onclick = async () => { const t = fastTravelTarget(G.progress, b.dataset.travel);
+        if (!t) { toast(fa() ? 'زیارتگاه روشنی آنجا نیست' : 'No lit shrine there'); return; }
+        G.state = 'play'; showLoading(t.region, 40);
+        await loadRegion(t.region, t.x); show(null); saveProgress(); });
+  };
+  draw(mapDataCache || {});
+  if (!mapDataCache) loadMapData().then(data => {
+    if (!$('mapPanel').classList.contains('hidden')) draw(data);
+  });
 }
+let bagSel = { weapon: null, relic: null, item: null };
+let bagView = 'relics';
 function renderBag() {
+  ensureTabs('bagPanel', 'bag');
   const pr = G.progress; if (!pr) return;
+  const body = $('bagBody'), keepTop = body ? body.scrollTop : 0;
   const st = stats();
-  const weapons = Object.values(WEAPONS).map(w => {
-    const owned = w.id === 'none' || pr.weaponsOwned.includes(w.id); // fists: always equipable, never bought
-    const ws = weaponStateOf(pr, w.id);
-    return `<div class="cell ${pr.weapon === w.id ? 'sel' : ''}"><b>${w.name[L()]}${ws.level ? ' +' + ws.level : ''}${ws.infusion ? ' · ' + INFUSIONS[ws.infusion].name[L()] : ''}</b>
-      ${w.desc[L()]}<br>${owned
-        ? `<button data-weapon="${w.id}" ${pr.weapon === w.id ? 'disabled' : ''}>${L() === 'fa' ? 'تجهیز' : 'Equip'}</button>`
-        : `<button data-buyweapon="${w.id}">${L() === 'fa' ? 'خرید' : 'Buy'} 900</button>`}</div>`; }).join('');
-  const relics = Object.values(RELICS).sort((a, b) =>
-    (pr.relicsOwned.includes(b.id) ? 1 : 0) - (pr.relicsOwned.includes(a.id) ? 1 : 0)).map(r => {
+  if (!bagSel.weapon || !WEAPONS[bagSel.weapon]) bagSel.weapon = pr.weapon;
+  const relicList = Object.values(RELICS).sort((a, b) =>
+    (pr.relicsOwned.includes(b.id) ? 1 : 0) - (pr.relicsOwned.includes(a.id) ? 1 : 0));
+  if (!bagSel.relic || !RELICS[bagSel.relic])
+    bagSel.relic = (relicList.find(r => pr.relicsOwned.includes(r.id)) || relicList[0]).id;
+  const itemEntries = Object.entries(pr.items).filter(([, n]) => n > 0);
+  if (!bagSel.item || !pr.items[bagSel.item])
+    bagSel.item = itemEntries[0]?.[0] || null;
+  // ---- weapons: icon slots + detail
+  const wSel = WEAPONS[bagSel.weapon];
+  const wOwned = wSel.id === 'none' || pr.weaponsOwned.includes(wSel.id);
+  const wState = weaponStateOf(pr, wSel.id);
+  const { socks } = socketRowHtml(pr, wSel.id);
+  const weaponSlots = Object.values(WEAPONS).map(w => {
+    const owned = w.id === 'none' || pr.weaponsOwned.includes(w.id);
+    return `<button type="button" data-selweapon="${w.id}"
+      class="wd-slot ${bagSel.weapon === w.id ? 'sel' : ''} ${owned ? '' : 'dim'}"
+      aria-label="${esc(w.name[L()])}">${iconForWeapon(w.id)}
+      ${pr.weapon === w.id ? '<span class="wd-eq">◆</span>' : ''}
+      ${!owned ? '<span class="wd-cost">✦ 900</span>' : ''}</button>`;
+  }).join('');
+  const weaponDetail = `<div class="wd-lore"><h4>${esc(wSel.name[L()])}
+      ${wState.level ? tierBadge(wState.level) : ''}
+      ${wState.infusion ? chip(INFUSIONS[wState.infusion].name[L()]) : ''}
+      ${pr.weapon === wSel.id ? chip(fa() ? 'تجهیز شده' : 'Equipped', 'good') : ''}</h4>
+    <p>${esc(wSel.desc[L()])}</p>
+    <div style="margin-top:6px">${socks}</div>
+    <div class="wd-actions">${wOwned
+      ? `<button type="button" class="wd-act gold" data-weapon="${wSel.id}" ${pr.weapon === wSel.id ? 'disabled' : ''}>${fa() ? 'تجهیز' : 'Equip'}</button>`
+      : `<button type="button" class="wd-act gold" data-buyweapon="${wSel.id}">${fa() ? 'خرید' : 'Buy'} · ✦ 900</button>`}
+    </div></div>`;
+  // ---- relics (rosary): equip column + grid + lore
+  const cap = st.relicSlots, used = st.relicSlotsUsed;
+  const equipSlots = [];
+  for (let i = 0; i < Math.max(cap, 2); i++) {
+    const rid = pr.relics[i];
+    equipSlots.push(rid
+      ? `<button type="button" data-selrelic="${rid}" class="wd-slot ${bagSel.relic === rid ? 'sel' : ''}" aria-label="${esc(RELICS[rid].name[L()])}">${iconForRelic(rid)}<span class="wd-eq">◆</span></button>`
+      : `<div class="wd-slot empty" aria-hidden="true"></div>`);
+  }
+  const relicGrid = relicList.map(r => {
     const owned = pr.relicsOwned.includes(r.id), eq = pr.relics.includes(r.id);
-    return `<div class="cell ${eq ? 'sel' : ''} ${owned ? '' : 'dim'}"><b>${r.name[L()]} <small>(${r.slotCost})</small></b>
-      ${r.desc[L()]}<br>${owned
-        ? `<button data-relic="${r.id}">${eq ? (L() === 'fa' ? 'بردار' : 'Unequip') : (L() === 'fa' ? 'تجهیز' : 'Equip')}</button>`
-        : `<span>${L() === 'fa' ? 'پیدا نشده' : 'Not found'}</span>`}</div>`; }).join('');
+    return `<button type="button" data-selrelic="${r.id}"
+      class="wd-slot ${bagSel.relic === r.id ? 'sel' : ''} ${owned ? '' : 'dim'}"
+      aria-label="${esc(r.name[L()])}">${iconForRelic(r.id)}
+      ${eq ? '<span class="wd-eq">◆</span>' : ''}
+      <span class="wd-cost">${'◆'.repeat(r.slotCost)}</span></button>`;
+  }).join('');
+  const rSel = RELICS[bagSel.relic];
+  const rOwned = pr.relicsOwned.includes(rSel.id), rEq = pr.relics.includes(rSel.id);
+  const relicDetail = `<div class="wd-lore"><h4>${esc(rSel.name[L()])}
+      ${chip((fa() ? 'هزینه اسلات ' : 'Slot cost ') + rSel.slotCost)}
+      ${rEq ? chip(fa() ? 'پوشیده شده' : 'Worn', 'good') : ''}
+      ${!rOwned ? chip(fa() ? 'پیدا نشده' : 'Not found yet', 'dim') : ''}</h4>
+    <p>${esc(rSel.desc[L()])}</p>
+    <div class="wd-actions">${rOwned
+      ? `<button type="button" class="wd-act gold" data-relic="${rSel.id}">${rEq ? (fa() ? 'بردار' : 'Unequip') : (fa() ? 'تجهیز' : 'Equip')}</button>` : ''}
+    </div></div>`;
+  // ---- items (quest items): icon grid + lore
   const sellMul = factionEffects(pr).sellPriceMul;
-  const items = Object.entries(pr.items).filter(([, n]) => n > 0).map(([id, n]) => {
+  const padCount = Math.max(16, Math.ceil(itemEntries.length / 8) * 8);
+  const itemGrid = itemEntries.map(([id, n]) =>
+    `<button type="button" data-selitem="${id}"
+      class="wd-slot ${bagSel.item === id ? 'sel' : ''}"
+      aria-label="${esc(ITEMS[id]?.name[L()] || id)}">${iconForItem(id)}
+      <span class="wd-count">×${n}</span></button>`).join('') +
+    '<div class="wd-slot empty" aria-hidden="true"></div>'
+      .repeat(Math.max(0, padCount - itemEntries.length));
+  let itemDetail = '';
+  if (bagSel.item && ITEMS[bagSel.item]) {
+    const id = bagSel.item, it = ITEMS[id], n = pr.items[id];
     const sp = sellPrice(id, { priceMul: sellMul });
-    const soulChoices = BOSS_SOUL_CHOICES[id] &&
-      !extras().bossSoulChoices[id]
+    const soulChoices = BOSS_SOUL_CHOICES[id] && !extras().bossSoulChoices[id]
       ? BOSS_SOUL_CHOICES[id].map(c =>
-        `<button data-soulchoice="${id}:${c.id}">${c.name[L()]}</button>`).join(' ')
+        `<button type="button" class="wd-act" data-soulchoice="${id}:${c.id}">${esc(c.name[L()])}</button>`).join('')
       : '';
-    return `<div class="cell"><b>${ITEMS[id]?.name[L()] || id} ×${n}</b>${ITEMS[id]?.desc[L()] || ''}
-     ${ITEMS[id]?.effect ? `<br><button data-use="${id}">${L() === 'fa' ? 'مصرف' : 'Use'}</button>` : ''}
-     ${sp ? `<button data-sell="${id}">${L() === 'fa' ? 'فروش' : 'Sell'} ${sp}</button>` : ''}
-     ${soulChoices ? '<br>' + soulChoices : ''}</div>`; }).join('')
-    || `<div class="cell">${L() === 'fa' ? 'خالی است' : 'Empty'}</div>`;
-  $('bagBody').innerHTML =
-    `<div class="statBar"><span>✦ ${P.souls}</span><span>${L() === 'fa' ? 'جان' : 'HP'} ${P.maxhp}</span><span>${L() === 'fa' ? 'استقامت' : 'ST'} ${P.maxSt}</span><span>${L() === 'fa' ? 'اسلات یادگار' : 'Relic slots'} ${st.relicSlotsUsed}/${st.relicSlots}</span></div>
-     <h3 class="secHead">${L() === 'fa' ? 'سلاح‌ها' : 'Weapons'}</h3><div class="grid">${weapons}</div>
-     <h3 class="secHead">${L() === 'fa' ? 'یادگارها' : 'Relics'}</h3><div class="grid">${relics}</div>
-     <h3 class="secHead">${L() === 'fa' ? 'آیتم‌ها' : 'Items'}</h3><div class="grid">${items}</div>`;
-  $('bagBody').querySelectorAll('[data-weapon]').forEach(b => b.onclick = () => {
+    itemDetail = `<div class="wd-lore"><h4>${esc(it.name[L()])}
+        ${chip('×' + n)}${it.kind === 'bossSoul' ? chip('♛ ' + (fa() ? 'روح باس' : 'Boss soul')) : ''}</h4>
+      <p>${esc(it.desc[L()])}</p>
+      <div class="wd-actions">
+        ${it.effect ? `<button type="button" class="wd-act gold" data-use="${id}">${fa() ? 'مصرف' : 'Use'}</button>` : ''}
+        ${sp ? `<button type="button" class="wd-act" data-sell="${id}">${fa() ? 'فروش' : 'Sell'} · ✦ ${sp}</button>` : ''}
+        ${soulChoices}</div></div>`;
+  } else {
+    itemDetail = `<div class="wd-lore"><h4>${fa() ? 'کیف خالی است' : 'The bag is empty'}</h4>
+      <p>${fa() ? 'در راه، چیزهایی برای برداشتن پیدا می‌کنی.' : 'The road will provide things worth carrying.'}</p></div>`;
+  }
+  const subTabs = [['relics', 'i-rosary', 'Rosary', 'تسبیح'],
+    ['items', 'i-key', 'Quest Items', 'آیتم‌ها'],
+    ['weapons', 'i-sword', 'Weapons', 'سلاح‌ها'],
+    ['sets', 'i-skill', 'Sets & Craft', 'مجموعه و ساخت']]
+    .map(([v, ico, en, faName]) =>
+      `<button type="button" data-bagview="${v}"
+        class="wd-subtab ${bagView === v ? 'on' : ''}">
+        <svg aria-hidden="true"><use href="#${ico}"/></svg>
+        <span>${fa() ? faName : en}</span></button>`).join('');
+  const section = bagView === 'weapons'
+    ? `<div class="wd-slotgrid" style="grid-template-columns:repeat(4,minmax(64px,96px))">${weaponSlots}</div>${weaponDetail}`
+    : bagView === 'items'
+    ? `<div class="wd-slotgrid" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))">${itemGrid}</div>${itemDetail}`
+    : bagView === 'sets' ? '<div id="bagSets"></div>'
+    : `<div class="wd-rosary">
+       <div class="wd-equipcol"><h5>${fa() ? 'پوشیده' : 'Worn'} ${used}/${cap}</h5>
+         <div class="wd-slotgrid">${equipSlots.join('')}</div>
+         <div class="wd-slotpips">${Array.from({ length: cap }, (_, i) =>
+           `<i class="${i < used ? 'on' : ''}"></i>`).join('')}</div></div>
+       <div class="wd-slotgrid" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))">${relicGrid}</div>
+     </div>${relicDetail}`;
+  body.innerHTML =
+    `<div class="statBar"><span>✦ ${P.souls}</span>
+     <span>${fa() ? 'جان' : 'HP'} ${P.maxhp}</span>
+     <span>${fa() ? 'استقامت' : 'ST'} ${P.maxSt}</span>
+     <span>${fa() ? 'اسلات یادگار' : 'Relic slots'} ${used}/${cap}</span></div>
+     <nav class="wd-subtabs">${subTabs}</nav>${section}`;
+  body.querySelectorAll('[data-bagview]').forEach(b => b.onclick = () => {
+    bagView = b.dataset.bagview; renderBag();
+    const bb = $('bagBody'); if (bb) bb.scrollTop = 0; });
+  body.querySelectorAll('[data-selweapon]').forEach(b => b.onclick = () => {
+    bagSel.weapon = b.dataset.selweapon; renderBag(); });
+  body.querySelectorAll('[data-selrelic]').forEach(b => b.onclick = () => {
+    bagSel.relic = b.dataset.selrelic; renderBag(); });
+  body.querySelectorAll('[data-selitem]').forEach(b => b.onclick = () => {
+    bagSel.item = b.dataset.selitem; renderBag(); });
+  body.querySelectorAll('[data-weapon]').forEach(b => b.onclick = () => {
     pr.weapon = b.dataset.weapon; applyStats(); renderBag(); saveProgress(); });
-  $('bagBody').querySelectorAll('[data-buyweapon]').forEach(b => b.onclick = () => {
-    if (P.souls < 900) { toast(L() === 'fa' ? 'روح کافی نیست' : 'Not enough souls'); return; }
+  body.querySelectorAll('[data-buyweapon]').forEach(b => b.onclick = () => {
+    if (P.souls < 900) { toast(fa() ? 'روح کافی نیست' : 'Not enough souls'); return; }
     P.souls -= 900; pr.weaponsOwned.push(b.dataset.buyweapon);
     pr.weapon = b.dataset.buyweapon; applyStats(); renderBag(); saveProgress(); });
-  $('bagBody').querySelectorAll('[data-relic]').forEach(b => b.onclick = () => {
+  body.querySelectorAll('[data-relic]').forEach(b => b.onclick = () => {
     const id = b.dataset.relic;
     if (pr.relics.includes(id)) pr.relics = pr.relics.filter(r => r !== id);
     else { const r = equipRelic(pr.relics, id, stats().relicSlots);
-      if (!r.ok) { toast(L() === 'fa' ? 'اسلات کافی نیست' : 'Not enough slots'); return; }
+      if (!r.ok) { toast(fa() ? 'اسلات کافی نیست' : 'Not enough slots'); return; }
       pr.relics = r.equipped; }
     applyStats(); renderBag(); saveProgress(); });
-  $('bagBody').querySelectorAll('[data-use]').forEach(b => b.onclick = () => {
+  body.querySelectorAll('[data-use]').forEach(b => b.onclick = () => {
     useItem(b.dataset.use); renderBag(); });
-  $('bagBody').querySelectorAll('[data-sell]').forEach(b => b.onclick = () => {
+  body.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => {
     const r = sellItem(pr, b.dataset.sell, 1,
       { souls: P.souls, priceMul: factionEffects(pr).sellPriceMul });
     if (r.ok) { P.souls += r.soulsDelta; sfx.soul();
       toast('+' + r.soulsDelta); checkAchievements(); }
     renderBag(); saveProgress(); });
-  $('bagBody').querySelectorAll('[data-soulchoice]').forEach(b => b.onclick = () => {
+  body.querySelectorAll('[data-soulchoice]').forEach(b => b.onclick = () => {
     const [soulId, choiceId] = b.dataset.soulchoice.split(':');
     const ex = extras();
     const r = bossSoulChoice(soulId, choiceId, pr.items, ex.bossSoulChoices);
-    if (!r.ok) { toast(L() === 'fa' ? 'ممکن نیست' : 'Not possible'); return; }
+    if (!r.ok) { toast(fa() ? 'ممکن نیست' : 'Not possible'); return; }
     pr.items = r.items; ex.bossSoulChoices = r.chosen;
     if (r.gain.souls) P.souls += r.gain.souls;
     if (r.gain.relic && RELICS[r.gain.relic] &&
@@ -742,9 +1122,10 @@ function renderBag() {
       pr.skills.push(r.gain.skill); toast(SKILL_BY_ID[r.gain.skill].name[L()]); }
     if (r.gain.focusMaxBonus) { ex.focusMaxBonus =
       (ex.focusMaxBonus || 0) + r.gain.focusMaxBonus;
-      toast(L() === 'fa' ? 'تمرکز بیشتر شد' : 'Focus deepened'); }
+      toast(fa() ? 'تمرکز بیشتر شد' : 'Focus deepened'); }
     applyStats(); checkAchievements(); renderBag(); saveProgress(); });
-  renderBagExtras(pr);
+  if (bagView === 'sets') renderBagExtras(pr);
+  if (body) body.scrollTop = keepTop;
 }
 export function useItem(id) {
   const pr = G.progress, it = ITEMS[id];
@@ -767,26 +1148,80 @@ export function cycleWeapon() {
   pr.weapon = owned[(i + 1) % owned.length];
   applyStats(); toast(WEAPONS[pr.weapon].name[L()]); saveProgress();
 }
+let skillSel = null;
 function renderSkills() {
+  ensureTabs('skillsPanel', 'skills');
   const pr = G.progress; if (!pr) return;
-  const treeNames = { holy: L() === 'fa' ? 'مقدس' : 'Holy',
-    abyssal: L() === 'fa' ? 'مغاکی' : 'Abyssal', human: L() === 'fa' ? 'انسانی' : 'Human' };
-  $('skillsBody').innerHTML =
-    `<div class="statBar"><span>✦ ${P.souls}</span></div><div class="skillCols">` +
-    Object.entries(SKILLS).map(([tree, nodes]) =>
-      `<div class="skillCol tree-${tree}"><h3 class="secHead">${treeNames[tree]}</h3>` + nodes.map(n => {
-        const owned = pr.skills.includes(n.id);
-        const ok = canUnlock(n.id, pr.skills, P.souls);
-        return `<div class="cell ${owned ? 'sel' : ''}"><b>${n.name[L()]}</b>${n.desc[L()]}
-          <br>${owned ? '✓' : `<button data-skill="${n.id}" ${ok ? '' : 'disabled'}>${n.cost} روح</button>`}</div>`;
-      }).join('') + '</div>').join('') + '</div>';
-  $('skillsBody').querySelectorAll('[data-skill]').forEach(b => b.onclick = () => {
-    const n = SKILL_BY_ID[b.dataset.skill];
-    if (!canUnlock(n.id, pr.skills, P.souls)) return;
-    P.souls -= n.cost; pr.skills.push(n.id); applyStats();
-    toast(n.name[L()]); renderSkills(); saveProgress(); });
+  const body = $('skillsBody'), keepTop = body ? body.scrollTop : 0;
+  const treeNames = { holy: fa() ? 'مقدس' : 'Holy',
+    abyssal: fa() ? 'مغاکی' : 'Abyssal', human: fa() ? 'انسانی' : 'Human' };
+  const treeColors = { holy: '#ffe9a8', abyssal: '#c9a0ff', human: '#a8d8b8' };
+  if (!skillSel || !SKILL_BY_ID[skillSel]) {
+    const firstAvail = Object.values(SKILLS).flat()
+      .find(n => canUnlock(n.id, pr.skills, P.souls));
+    skillSel = firstAvail?.id || 'holy_radiant_edge';
+  }
+  const rows = Object.entries(SKILLS).map(([tree, nodes]) => {
+    const ownedCount = nodes.filter(n => pr.skills.includes(n.id)).length;
+    const chain = nodes.map((n, i) => {
+      const owned = pr.skills.includes(n.id);
+      const avail = !owned && canUnlock(n.id, pr.skills, P.souls);
+      const linkLit = i > 0 && pr.skills.includes(nodes[i - 1].id);
+      return `${i ? `<div class="wd-link ${linkLit ? 'lit' : ''}"></div>` : ''}
+      <button type="button" data-selskill="${n.id}"
+        class="wd-node ${n.tier === 4 ? 'cap' : ''} ${owned ? 'owned' : avail ? 'avail' : 'locked'} ${skillSel === n.id ? 'sel' : ''}"
+        style="${owned || avail ? `border-color:${treeColors[tree]}` : ''}"
+        aria-label="${esc(n.name[L()])}">
+        ${owned || avail ? pxIcon(SKILL_ICON[n.id] || 'star')
+          : `<span class="wd-nodeCost">${n.cost}</span>`}
+        ${!owned && !avail ? '<span class="wd-lock">🔒</span>' : ''}
+        ${avail ? `<span style="position:absolute;bottom:-16px;left:50%;transform:translateX(-50%) rotate(-45deg);font-family:var(--serif);font-size:11px;color:#ffe9a8;text-shadow:0 1px 3px #000;white-space:nowrap">✦${n.cost}</span>` : ''}
+      </button>`;
+    }).join('');
+    return `<div class="wd-treeRow">
+      <div class="wd-treeName" style="color:${treeColors[tree]}">
+        <span class="wd-treeBadge">${ownedCount}/${nodes.length}</span>
+        <b>${treeNames[tree]}</b></div>
+      <div class="wd-chain">${chain}</div></div>`;
+  }).join('');
+  const n = SKILL_BY_ID[skillSel];
+  const owned = pr.skills.includes(n.id);
+  const avail = !owned && canUnlock(n.id, pr.skills, P.souls);
+  const reqNames = (n.requires || []).map(id =>
+    SKILL_BY_ID[id]?.name[L()] || id).join(' · ');
+  const detail = `<div class="wd-abilityDetail">
+    <h4>${esc(n.name[L()])}</h4>
+    <div style="margin-top:8px">${chip(treeNames[n.tree])}
+      ${chip((fa() ? 'رده ' : 'Tier ') + n.tier)}
+      ${owned ? chip('✓ ' + (fa() ? 'آموخته شده' : 'Learned'), 'good')
+        : chip('✦ ' + n.cost + ' ' + (fa() ? 'روح' : 'souls'))}</div>
+    <p>${esc(n.desc[L()])}</p>
+    <div class="wd-inputPrompt">${owned
+      ? (fa() ? 'این توان در خون توست.' : 'This power is in your blood.')
+      : avail
+        ? `${fa() ? 'برای آموختن بزن' : 'Press'} <span class="wd-keycap">✦</span> ${fa() ? 'و روح خرج کن' : 'to learn it'}`
+        : `🔒 ${fa() ? 'اول باید بیاموزی:' : 'First learn:'} ${esc(reqNames)}`}</div>
+    ${avail ? `<div class="wd-actions" style="display:flex;justify-content:center;margin-top:14px">
+      <button type="button" class="wd-act gold" data-skill="${n.id}">${fa() ? 'بیاموز' : 'Unlock'} · ✦ ${n.cost}</button></div>` : ''}
+    <div class="wd-altarNote">${fa()
+      ? 'روح‌ها را خرج کن و قوی‌تر شو؛ زیارتگاه‌ها جانت را برمی‌گردانند.'
+      : 'Spend souls to grow stronger; shrines restore you.'}</div>
+  </div>`;
+  body.innerHTML =
+    `<div class="statBar"><span>✦ ${P.souls} ${fa() ? 'روح' : 'souls'}</span>
+     <span>${fa() ? 'آموخته' : 'Learned'} ${pr.skills.length}/${Object.keys(SKILL_BY_ID).length}</span></div>
+     <div class="wd-abilities"><div>${rows}</div>${detail}</div>`;
+  body.querySelectorAll('[data-selskill]').forEach(b => b.onclick = () => {
+    skillSel = b.dataset.selskill; renderSkills(); });
+  body.querySelectorAll('[data-skill]').forEach(b => b.onclick = () => {
+    const node = SKILL_BY_ID[b.dataset.skill];
+    if (!canUnlock(node.id, pr.skills, P.souls)) return;
+    P.souls -= node.cost; pr.skills.push(node.id); applyStats();
+    toast(node.name[L()]); sfx.shrine(); renderSkills(); saveProgress(); });
+  if (body) body.scrollTop = keepTop;
 }
 function renderJournal() {
+  ensureTabs('journalPanel', 'journal');
   const pr = G.progress; if (!pr) return;
   const fa = L() === 'fa', ex = extras();
   discoverSecretsToast();
@@ -806,31 +1241,41 @@ function renderJournal() {
         ? `<br><button data-claim="${q.id}">${fa ? 'دریافت پاداش' : 'Claim reward'} (${q.reward?.souls || 0} ${fa ? 'روح' : 'souls'})</button>` : '';
     const doneOutcome = st.status === 'claimed' && pr.questOutcomes?.[q.id]
       ? q.outcomes?.find(o => o.id === pr.questOutcomes[q.id]) : null;
-    return `<div class="cell ${st.status === 'ready' ? 'sel' : ''}"><b>${q.secret ? '✦ ' : ''}${q.title?.[L()] || q.name?.[L()] || q.id}</b>
+    return `<div class="cell ${st.status === 'ready' ? 'sel' : ''}">${pxIcon('scroll','wd-cellIco')}<b>${q.secret ? '✦ ' : ''}${q.title?.[L()] || q.name?.[L()] || q.id}</b>
       ${q.desc?.[L()] || ''}<br>${stateTxt}
       ${st.status === 'active' && stageDef?.title ? '<br>' + stageDef.title[L()] : ''}
       ${doneOutcome ? `<br>${chip('◆ ' + doneOutcome.title[L()])}` : ''}
       ${outcomeBtns}</div>`; }).join('');
   const decisions = pr.decisions.map(d =>
-    `<div class="cell"><b>${d.id}</b>${d.choice} · ${d.region}</div>`).join('')
+    `<div class="cell">${pxIcon('sigil','wd-cellIco')}<b>${d.id}</b>${d.choice} · ${d.region}</div>`).join('')
     || `<div class="cell">${fa ? 'هنوز تصمیمی ثبت نشده' : 'No decisions yet'}</div>`;
   const factions = FACTIONS.map(f =>
-    `<div class="cell"><b>${f.name[L()]}</b>${pr.factions[f.id === 'order_of_light' ? 'light' : f.id === 'abyss_court' ? 'abyss' : 'forsaken'] ?? 0}</div>`).join('');
+    `<div class="cell">${pxIcon('banner','wd-cellIco')}<b>${f.name[L()]}</b>${pr.factions[f.id === 'order_of_light' ? 'light' : f.id === 'abyss_court' ? 'abyss' : 'forsaken'] ?? 0}</div>`).join('');
   const cc = codexCompletion(pr);
   const codex = visibleCodex(pr).map(c =>
-    `<div class="cell ${c.discovered ? '' : 'dim'}"><b>${c.title?.[L()] || c.name?.[L()] || ''}</b>${c.text?.[L()] || c.desc?.[L()] || ''}</div>`).join('');
+    `<div class="cell ${c.discovered ? '' : 'dim'}">${pxIcon('book','wd-cellIco')}<b>${c.title?.[L()] || c.name?.[L()] || ''}</b>${c.text?.[L()] || c.desc?.[L()] || ''}</div>`).join('');
   const ach = ACHIEVEMENTS.map(a => {
     const got = ex.achievements.includes(a.id);
-    return `<div class="cell ${got ? 'sel' : 'dim'}"><b>${got || !a.hidden ? a.name[L()] : '؟؟؟'}</b>${got || !a.hidden ? a.desc[L()] : (fa ? 'راز…' : 'Hidden…')}</div>`;
+    return `<div class="cell ${got ? 'sel' : 'dim'}">${pxIcon(got ? 'trophy' : 'question','wd-cellIco')}<b>${got || !a.hidden ? a.name[L()] : '؟؟؟'}</b>${got || !a.hidden ? a.desc[L()] : (fa ? 'راز…' : 'Hidden…')}</div>`;
   }).join('');
   const comp = completionBreakdown(pr, ex);
   const ds = deathStatsSummary(ex.deathStats);
   const secretMissing = secretEndingCheck({ ...pr, mor: P.mor }, ex).missing.length;
+  const ringC = 2 * Math.PI * 44;
   $('journalBody').innerHTML =
-    `<div class="statBar"><span>${fa ? 'تکمیل بازی' : 'Completion'} ${comp.pct}%</span>
+    `<div class="wd-ringWrap"><div class="wd-ring">
+       <svg width="104" height="104" viewBox="0 0 104 104">
+         <circle cx="52" cy="52" r="44" fill="none" stroke="rgba(154,98,56,.35)" stroke-width="7"/>
+         <circle cx="52" cy="52" r="44" fill="none" stroke="url(#wdRingGrad)" stroke-width="7"
+           stroke-linecap="round" stroke-dasharray="${ringC}"
+           stroke-dashoffset="${ringC * (1 - Math.min(100, comp.pct) / 100)}"/>
+         <defs><linearGradient id="wdRingGrad"><stop offset="0" stop-color="#8a6d2f"/>
+         <stop offset="1" stop-color="#ffe9a8"/></linearGradient></defs></svg>
+       <b>${Math.round(comp.pct)}%</b></div>
+     <div class="statBar" style="margin:0"><span>${fa ? 'تکمیل بازی' : 'Completion'} ${comp.pct}%</span>
      <span>${fa ? 'مرگ‌ها' : 'Deaths'} ${ds.deaths}</span>
      <span>Codex ${cc.found}/${cc.total}</span>
-     <span>${fa ? 'دستاوردها' : 'Achievements'} ${ex.achievements.length}/${ACHIEVEMENTS.length}</span></div>
+     <span>${fa ? 'دستاوردها' : 'Achievements'} ${ex.achievements.length}/${ACHIEVEMENTS.length}</span></div></div>
      <h3 class="secHead">${fa ? 'مأموریت‌ها' : 'Quests'}</h3><div class="grid">${quests}</div>
      <h3 class="secHead">${fa ? 'دستاوردها' : 'Achievements'}</h3><div class="grid">${ach}</div>
      <h3 class="secHead">${fa ? 'تصمیم‌ها' : 'Decisions'}</h3><div class="grid">${decisions}</div>
@@ -859,6 +1304,7 @@ export function talkNpc(regionNpcId) {
   injectWd71Style();
   const id = REGION_NPC_MAP[regionNpcId] || regionNpcId;
   curNpc = NPCS.find(n => n.id === id) || NPCS[2];
+  playDialogue(curNpc.id, 'greet');
   G.state = 'dialogue'; releaseAll();
   // talking builds trust + advances talk objectives (audit3 #3/#16)
   if (G.progress) { recordNpcTalk(G.progress, curNpc.id);
@@ -889,6 +1335,7 @@ function showNode(nodeId) {
   const node = curNpc.dialogue.find(n => n.id === nodeId) || curNpc.dialogue[0];
   $('npcName').textContent = curNpc.name[L()];
   $('npcTxt').textContent = node.text[L()];
+  playDialogue(curNpc.id);
   const nav = $('npcChoices'); nav.innerHTML = '';
   (node.choices || [{ text: { fa: 'خداحافظ', en: 'Farewell' }, next: null }]).forEach(ch => {
     const b = document.createElement('button'); b.className = 'mi';
@@ -925,6 +1372,7 @@ function applyEffect(effect) {
   }
 }
 export function openShop(npcId) {
+  ensureTabs('shopPanel', null);
   const pr = G.progress; if (!pr) return;
   G.state = 'pause'; panelReturn = 'play';
   const smith = npcId === 'blacksmith', fa = L() === 'fa';
@@ -938,18 +1386,18 @@ export function openShop(npcId) {
     const cost = upgradeCost(ws.level);
     const upPrice = cost ? Math.round(cost.souls * priceMul) : null;
     body += `<h3 class="secHead">${fa ? 'ارتقای سلاح' : 'Upgrade weapon'}</h3><div class="grid">
-      <div class="cell"><b>${WEAPONS[pr.weapon].name[L()]} +${ws.level}</b>
+      <div class="cell">${pxIcon('hammer','wd-cellIco')}<b>${WEAPONS[pr.weapon].name[L()]} +${ws.level}</b>
       ${cost ? `${upPrice} ${fa ? 'روح' : 'souls'} + ${ITEMS[cost.material].name[L()]} ×${cost.materialCount} (${pr.items[cost.material] || 0})`
              : (fa ? 'حداکثر سطح' : 'Max level')}
       ${cost ? `<br><button data-upgrade="1">${fa ? 'ارتقا' : 'Upgrade'}</button>` : ''}</div></div>
       <h3 class="secHead">${fa ? 'آغشته‌سازی' : 'Infusion'}</h3><div class="grid">` +
       Object.values(INFUSIONS).map(inf =>
-        `<div class="cell ${ws.infusion === inf.id ? 'sel' : ''}"><b>${inf.name[L()]}</b>
+        `<div class="cell ${ws.infusion === inf.id ? 'sel' : ''}">${pxIcon('flame','wd-cellIco')}<b>${inf.name[L()]}</b>
          ${Math.round(inf.souls * priceMul)} ${fa ? 'روح' : 'souls'} + ${ITEMS[inf.material].name[L()]} ×${inf.materialCount} (${pr.items[inf.material] || 0})
          <br><button data-infuse="${inf.id}" ${ws.infusion === inf.id ? 'disabled' : ''}>${fa ? 'آغشته کن' : 'Infuse'}</button></div>`).join('') +
       `</div><h3 class="secHead">${fa ? 'ساخت' : 'Craft'}</h3><div class="grid">` +
       Object.values(CRAFT_RECIPES).map(r =>
-        `<div class="cell"><b>${ITEMS[r.out].name[L()]}</b>
+        `<div class="cell">${iconForItem(r.out).replace('wd-px','wd-cellIco')}<b>${ITEMS[r.out].name[L()]}</b>
          ${Object.entries(r.materials).map(([m, n]) =>
            `${ITEMS[m].name[L()]} ×${n} (${pr.items[m] || 0})`).join(' + ')}
          ${r.souls ? ' + ' + Math.round(r.souls * priceMul) + (fa ? ' روح' : ' souls') : ''}
@@ -957,7 +1405,7 @@ export function openShop(npcId) {
       `</div><h3 class="secHead">${fa ? 'توان‌ها' : 'Attributes'}</h3><div class="grid">` +
       [['str', 'قدرت', 'Strength'], ['vit', 'توان', 'Vitality'],
        ['end', 'استقامت', 'Endurance'], ['arc', 'راز', 'Arcana']]
-        .map(([k, f, e]) => `<div class="cell"><b>${fa ? f : e} +1</b>
+        .map(([k, f, e]) => `<div class="cell">${pxIcon({str:'sword',vit:'heart',end:'wind',arc:'star'}[k],'wd-cellIco')}<b>${fa ? f : e} +1</b>
           ${shopPrice(pr, 300)} ${fa ? 'روح' : 'souls'} (${pr.attrs[k] || 0})
           <br><button data-attr="${k}">${fa ? 'خرید' : 'Buy'}</button></div>`).join('') +
       '</div>';
@@ -971,7 +1419,7 @@ export function openShop(npcId) {
     body += `<h3 class="secHead">${fa ? 'خرید' : 'Buy'}</h3><div class="grid">` +
       ids.filter(g => ITEMS[g.id]).map(g => {
         const price = shopPrice(pr, g.price);
-        return `<div class="cell"><b>${ITEMS[g.id].name[L()]}</b>${ITEMS[g.id].desc[L()]}
+        return `<div class="cell">${iconForItem(g.id).replace('wd-px','wd-cellIco')}<b>${ITEMS[g.id].name[L()]}</b>${ITEMS[g.id].desc[L()]}
           ${g.tag && g.tag !== 'base' ? '<br>' + chip('◆ ' + ({ trusted: T('جنس مورد اعتماد', 'Trusted stock'), holy: T('نور', 'Holy'), abyssal: T('مغاک', 'Abyssal'), spoils: T('غنیمت باس', 'Boss spoils'), story: T('قصه', 'Story') }[g.tag] || g.tag)) : ''}
           <br>${price} ${fa ? 'روح' : 'souls'}
           <br><button data-buy="${g.id}" data-price="${price}">${fa ? 'خرید' : 'Buy'}</button></div>`;
@@ -982,7 +1430,7 @@ export function openShop(npcId) {
   body += `<h3 class="secHead">${fa ? 'فروش' : 'Sell'}</h3><div class="grid">` +
     (sellables.length ? sellables.map(({ id, count }) => {
       const sp = sellPrice(id, { priceMul: fx.sellPriceMul });
-      return `<div class="cell"><b>${ITEMS[id].name[L()]} ×${count}</b>${sp} ${fa ? 'روح' : 'souls'}
+      return `<div class="cell">${iconForItem(id).replace('wd-px','wd-cellIco')}<b>${ITEMS[id].name[L()]} ×${count}</b>${sp} ${fa ? 'روح' : 'souls'}
         <br><button data-sellshop="${id}">${fa ? 'فروش' : 'Sell'}</button></div>`;
     }).join('') : `<div class="cell">${fa ? 'چیزی برای فروش نیست' : 'Nothing to sell'}</div>`) +
     '</div>';
@@ -1040,6 +1488,7 @@ export function openShop(npcId) {
 }
 // ---------- shrine panel (rest / upgrade / fast travel entry) ----------
 export function openShrine(shrine) {
+  ensureTabs('shrinePanel', null);
   const pr = G.progress; if (!pr) return;
   G.state = 'pause'; panelReturn = 'play';
   const fa = L() === 'fa';
@@ -1048,17 +1497,17 @@ export function openShrine(shrine) {
     .filter(d => d.t && d.id !== G.region);
   $('shrineBody').innerHTML =
     `<p class="tagline">${fa ? 'زیارتگاه — روح' : 'Shrine — souls'}: ${P.souls}</p>
-     <div class="grid">
-      <div class="cell"><b>${fa ? 'استراحت' : 'Rest'}</b>
-        ${fa ? 'جان و فلاسک پر می‌شود؛ دشمنان برمی‌گردند.' : 'Restore health and flasks; enemies return.'}
-        <br><button data-shrine="rest">${fa ? 'استراحت' : 'Rest'}</button></div>
-      <div class="cell"><b>${fa ? 'مهارت‌ها' : 'Skills'}</b>
-        ${fa ? 'روح‌ها را خرج کن و قوی‌تر شو.' : 'Spend souls, grow stronger.'}
-        <br><button data-shrine="skills">${fa ? 'باز کن' : 'Open'}</button></div>
-      <div class="cell"><b>${fa ? 'نقشه و سفر سریع' : 'Map & fast travel'}</b>
-        ${dests.length ? dests.map(d => REGION_NAMES[d.id][fa ? 0 : 1]).join(' · ')
-          : (fa ? 'هنوز زیارتگاه دیگری روشن نیست.' : 'No other lit shrine yet.')}
-        <br><button data-shrine="map">${fa ? 'باز کن' : 'Open'}</button></div>
+     <div class="wd-tileRow">
+      <button type="button" class="wd-tile" data-shrine="rest">
+        <svg><use href="#i-flame"/></svg><b>${fa ? 'استراحت' : 'Rest'}</b>
+        <span>${fa ? 'جان و فلاسک پر می‌شود؛ دشمنان برمی‌گردند.' : 'Restore health and flasks; enemies return.'}</span></button>
+      <button type="button" class="wd-tile" data-shrine="skills">
+        <svg><use href="#i-skill"/></svg><b>${fa ? 'توانایی‌ها' : 'Abilities'}</b>
+        <span>${fa ? 'روح‌ها را خرج کن و قوی‌تر شو.' : 'Spend souls, grow stronger.'}</span></button>
+      <button type="button" class="wd-tile" data-shrine="map">
+        <svg><use href="#i-map"/></svg><b>${fa ? 'نقشه و سفر سریع' : 'Map & fast travel'}</b>
+        <span>${dests.length ? dests.map(d => REGION_NAMES[d.id][fa ? 0 : 1]).join(' · ')
+          : (fa ? 'هنوز زیارتگاه دیگری روشن نیست.' : 'No other lit shrine yet.')}</span></button>
      </div>`;
   $('shrineBody').querySelectorAll('[data-shrine]').forEach(b => b.onclick = async () => {
     if (b.dataset.shrine === 'rest') {
@@ -1077,8 +1526,8 @@ export function openShrine(shrine) {
 // ---------- slots ----------
 function renderSlots() {
   $('slotsBody').innerHTML = slotInfo().map((s, i) =>
-    `<div class="cell" style="margin-bottom:8px"><b>${L() === 'fa' ? 'ذخیره' : 'Slot'} ${i + 1}${G.slot === i ? ' ●' : ''}</b>
-     ${s ? `${REGION_NAMES[s.region]?.[L() === 'fa' ? 0 : 1] || s.region} · روح ${s.souls} · مرگ ${s.deaths}` : (L() === 'fa' ? 'خالی' : 'Empty')}
+    `<div class="cell ${G.slot === i ? 'sel' : ''}" style="margin-bottom:9px">${pxIcon(s ? 'flame' : 'question','wd-cellIco')}<b>${L() === 'fa' ? 'ذخیره' : 'Slot'} ${i + 1}${G.slot === i ? ' ◆' : ''}</b>
+     ${s ? `${REGION_NAMES[s.region]?.[L() === 'fa' ? 0 : 1] || s.region} · ✦ ${s.souls} · ☠ ${s.deaths}` : (L() === 'fa' ? 'خالی — سفری تازه' : 'Empty — a fresh road')}
      <br><button data-slot="${i}">${L() === 'fa' ? 'انتخاب' : 'Select'}</button>
      ${s ? `<button data-delslot="${i}">${L() === 'fa' ? 'حذف' : 'Delete'}</button>` : ''}</div>`).join('');
   $('slotsBody').querySelectorAll('[data-slot]').forEach(b => b.onclick = () => {
@@ -1105,7 +1554,7 @@ export function bind() {
   applyTouchVars();
 }
 export function initMenu() {
-  injectWd71Style();
+  injectWd71Style(); syncLangBits();
   G.slot = clamp(+store.get('wd-slot') || 0, 0, 2);
   bind();
   $('flasks').innerHTML = '<div class="flask"></div>'.repeat(3);
@@ -1130,7 +1579,7 @@ export function initMenu() {
   $('storyOk').onclick = () => { G.state = 'play'; show(null); };
   document.querySelectorAll('[data-close]').forEach(b => b.onclick = closePanel);
   $('langBtn').onclick = () => { G.lang = G.lang === 'fa' ? 'en' : 'fa';
-    saveLang(); applyLang(); audio(); sfx.ui(); };
+    saveLang(); applyLang(); syncLangBits(); audio(); sfx.ui(); };
   $('spareBtn').onclick = () => { G.wounded.done = true;
     recordDecision('wounded_man', 'spare', MORALITY.spare, 'light', 15);
     if (G.progress) G.progress.choice = true;
@@ -1189,7 +1638,7 @@ export function initMenu() {
   $('sBtnOp').oninput = e => { G.S.btnOp = +e.target.value;
     $('sBtnOpVal').textContent = G.S.btnOp; applyTouchVars(); saveSettings(); };
   const sdEl=$('sDead'); if(sdEl) sdEl.oninput=e=>{G.S.deadzone=+e.target.value;$('sDeadVal').textContent=G.S.deadzone;saveSettings();};
-  $('sLang').onchange = e => { G.lang = e.target.value; saveLang(); applyLang(); };
+  $('sLang').onchange = e => { G.lang = e.target.value; saveLang(); applyLang(); syncLangBits(); };
   document.querySelectorAll('.mi,.goldBtn').forEach(b =>
     b.addEventListener('click', () => { audio(); sfx.ui(); }));
 }
@@ -1198,7 +1647,7 @@ export function initMenu() {
 function craftCards(station, pr) {
   return RECIPES.filter(r => r.station === station).map(r => {
     const chk = canCraft(r.id, pr.items, P.souls);
-    return `<div class="cell ${chk.ok ? '' : 'dim'}"><b>⚒ ${esc(itemName(r.out))} ×${r.outCount}</b>
+    return `<div class="cell ${chk.ok ? '' : 'dim'}">${iconForItem(r.out).replace('wd-px','wd-cellIco')}<b>⚒ ${esc(itemName(r.out))} ×${r.outCount}</b>
       ${esc(costTxt(r.cost, pr.items))}${r.souls ? ' + ' + soulsTxt(r.souls) : ''}
       <br><button data-craftx="${r.id}" ${chk.ok ? '' : 'disabled'}>${T('بساز', 'Craft')}</button></div>`;
   }).join('');
@@ -1228,7 +1677,7 @@ function socketRowHtml(pr, weaponId) {
     chip(T('با ارتقای +۲ اولین خانه باز می‌شود', 'First socket opens at +2'), 'dim') };
 }
 function renderBagExtras(pr) {
-  const ex = extras(), body = $('bagBody');
+  const ex = extras(), body = $('bagSets') || $('bagBody');
   const ws = weaponStateOf(pr, pr.weapon);
   const { sum, socks } = socketRowHtml(pr, pr.weapon);
   const stance = ex.stance === 'aggressive' ? 'aggressive' : 'balanced';
@@ -1250,10 +1699,7 @@ function renderBagExtras(pr) {
     .filter(d => pr.discovered.includes(d.region)).map(d =>
     `<div class="wd-split"><span><b>${esc(REGION_NAMES[d.region][fa() ? 0 : 1])}</b>
      · ${esc(itemName(d.item))}</span><span class="gold">${Math.round(d.chance * 100)}%</span></div>`).join('');
-  body.insertAdjacentHTML('afterbegin',
-    hero(T('تجهیزات و مجموعه‌ها', 'Gear & Sets'),
-      T('گوهرها در زیارتگاه نشانده می‌شوند؛ مجموعه‌های یادگار با پوشیدن تکه‌ها فعال می‌شوند.',
-        'Gems are socketed at shrines; relic sets awaken as you wear their pieces.')));
+
   body.insertAdjacentHTML('beforeend',
     secHead('⚔', T('حالت جنگی و سلاح', 'Stance & Weapon')) +
     `<div class="grid"><div class="cell"><b>${esc(WEAPONS[pr.weapon].name[L()])} ${tierBadge(ws.level)}</b>
@@ -1319,7 +1765,7 @@ function renderJournalExtras(pr) {
       <span>${t ? formatTime(t) : '—'}${best
         ? ` <span class="gold">(${T('بهترین', 'best')} ${formatTime(best)})</span>` : ''}</span></div>`;
   }).join('');
-  body.insertAdjacentHTML('afterbegin',
+  body.insertAdjacentHTML('beforeend',
     hero(T('آزمون‌ها، میدان و اسپیدران', 'Trials, Arena & Speedrun'),
       T('چالش‌ها و میدان روح و یادگار می‌دهند؛ اسپیدران با زمان بازی سنجیده می‌شود، نه زمان منو.',
         'Challenges and the arena pay souls and relics; the speedrun clock counts play time, never menu time.')) +

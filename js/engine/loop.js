@@ -1,7 +1,8 @@
 import { G, P, QUALITY } from '../core/state.js';
 import { W, H, clamp, lerp, rnd, rndFx } from '../core/utils.js';
 import { WORLD, GY, traps, movers, pickups, secrets, npcs, shrines,
-  sealedGates, loadRegion } from '../world/level.js';
+  sealedGates, loadRegion, updateWorld, mechanisms,
+  TUTORIAL_STEPS } from '../world/level.js';
 import { updatePlayer, hurtPlayer, hitEnemy, tryFinisher } from '../entities/player.js';
 import { finisherAvailable } from '../entities/boss.js';
 import { pointHitsPlatform } from './physics.js';
@@ -20,14 +21,34 @@ import { questEvent, questPoll, tickExtras, recordEchoOutcome,
 // Fixed 60Hz simulation: two-tier AI (audit2 #6), traps, pickups, secrets,
 // soul echo, region transitions with lazy loading, staged tutorial.
 let transitioning = false;
-const TUTORIAL = [
-  { fa: 'حرکت: ←→ یا آنالوگ', en: 'Move: ←→ or stick', done: () => Math.abs(P.vx) > 120 },
-  { fa: 'پرش: Space', en: 'Jump: Space', done: () => !P.onG },
-  { fa: 'حمله: J — پایین+J ضربه سنگین', en: 'Attack: J — down+J heavy', done: () => P.atkT !== undefined },
-  { fa: 'غلت: K — از میان ضربه‌ها رد شو', en: 'Roll: K — through attacks', done: () => P.rollT !== undefined },
-  { fa: 'دفاع: L — لحظه آخر بزن تا دفع کنی', en: 'Block: L — tap late to parry', done: () => P.block > 0 },
-  { fa: 'تعامل: E — زیارتگاه، مردم، دروازه', en: 'Interact: E — shrines, people, gates', done: () => false },
-];
+// Tutorial (v8): teach-by-doing steps from level.js; shown-state is
+// per progress object + step index, so a new game (fresh progress or
+// tutorial reset to 0) re-teaches instead of inheriting _shown flags
+// from module objects. An unfinished step re-toasts every 30s.
+let _tutProgress = null, _tutShownStep = -1, _tutTimer = 0;
+function tickTutorial(dt) {
+  const pr = G.progress;
+  if (!pr || G.region !== 'frostfall' ||
+      pr.tutorial >= TUTORIAL_STEPS.length) return;
+  if (_tutProgress !== pr || pr.tutorial < _tutShownStep) {
+    _tutProgress = pr; _tutShownStep = -1; _tutTimer = 0;
+  }
+  const step = TUTORIAL_STEPS[pr.tutorial];
+  if (step.done(P, G)) {
+    pr.tutorial++; _tutShownStep = -1; _tutTimer = 0;
+    if (pr.tutorial >= TUTORIAL_STEPS.length) {
+      toast(G.lang === 'fa' ? 'آموزش کامل شد — راه باز است'
+        : 'Tutorial complete — the road is yours');
+      saveProgress();
+    }
+    return;
+  }
+  _tutTimer -= dt;
+  if (_tutShownStep !== pr.tutorial || _tutTimer <= 0) {
+    _tutShownStep = pr.tutorial; _tutTimer = 30;
+    toast(step[G.lang]);
+  }
+}
 export function gateOpen() {
   const d = G.regionData; if (!d || !d.gate) return true;
   const st = gateState(d.gate, G.progress, !!G.bossDead);
@@ -110,15 +131,52 @@ export function update(dt) { G.time += dt;
     if (G.combatT > 0) { G.combatT -= dt;
       if (!G.boss || !G.boss.awake || G.bossDead)
         setMusicIntensity(G.combatT > 0 ? 1 : 0); }
-    // movers ping-pong
-    movers.forEach(m => { const ph = (G.time / (m.period || 3) + (m.ph || 0)) % 2;
-      const k = ph < 1 ? ph : 2 - ph, px = m.x, py = m.y;
-      m.x = m.ox + (m.dx || 0) * k; m.y = m.oy + (m.dy || 0) * k;
+    // movers (v8 kinds): pingpong | falling (crumbles underfoot, then
+    // reforms) | elevator (vertical, pauses at both ends, carries) |
+    // activated (still until its mechanism opens, then ping-pongs)
+    movers.forEach(m => { const px = m.x, py = m.y;
+      const standing = P.onG && Math.abs(P.y + 42 - m.y) < 6 &&
+        P.x > m.x - 8 && P.x < m.x + m.w + 8;
+      if (m.kind === 'falling') {
+        m.t = (m.t || 0) + dt;
+        if (m.state === 'idle' && standing) { m.state = 'shake'; m.t = 0; }
+        else if (m.state === 'shake') {
+          m.x = m.ox + Math.sin(G.time * 46) * 1.6;
+          if (m.t > 0.55) { m.state = 'fall'; m.t = 0; m.fallV = 0; }
+        } else if (m.state === 'fall') {
+          m.fallV = (m.fallV || 0) + 1500 * dt; m.y += m.fallV * dt;
+          if (m.t > 2.6) { m.state = 'idle'; m.x = m.ox; m.y = m.oy; }
+        } else { m.x = m.ox; m.y = m.oy; }
+      } else if (m.kind === 'elevator') {
+        // k 0..1 along (dx,dy); waits at ends, reverses on arrival;
+        // only travels while ridden or returning empty to the bottom
+        const speed = 1 / (m.period || 4);
+        m.wait = Math.max(0, (m.wait || 0) - dt);
+        if (m.wait <= 0 && (standing || m.k > 0)) {
+          m.k = clamp((m.k || 0) + (m.dir || 1) * speed * dt, 0, 1);
+          if ((m.k >= 1 && m.dir > 0) || (m.k <= 0 && m.dir < 0)) {
+            m.dir = -(m.dir || 1); m.wait = m.pause ?? 1.1;
+          }
+        }
+        m.x = m.ox + (m.dx || 0) * m.k; m.y = m.oy + (m.dy || 0) * m.k;
+      } else {
+        const live = m.kind !== 'activated' ||
+          mechanisms.some(mech => mech.id === m.activatedBy && mech.open);
+        if (live) m.t = (m.t || 0) + dt;
+        const ph = ((m.t || 0) / (m.period || 3) + (m.ph || 0)) % 2;
+        const k = ph < 1 ? ph : 2 - ph;
+        m.x = m.ox + (m.dx || 0) * k; m.y = m.oy + (m.dy || 0) * k;
+      }
       m.vx = (m.x - px) / dt; m.vy = (m.y - py) / dt; });
-    // traps: telegraphed cycles
+    // traps: telegraphed cycles, per-region rhythm (period/offset/
+    // active/warn authored in region data; defaults = old 2.4s cycle)
     traps.forEach(t => { t.t += dt;
-      const cyc = t.t % 2.4, active = cyc > 1.4;
-      t.active = active; t.warn = cyc > 1.0 && cyc <= 1.4;
+      const period = t.period || 2.4, activeDur = t.activeDur || 1.0,
+        warnDur = t.warnDur || 0.4;
+      const cyc = (t.t + (t.offset || 0)) % period;
+      const active = cyc > period - activeDur;
+      t.active = active;
+      t.warn = !active && cyc > period - activeDur - warnDur;
       if (active && P.onG && P.x > t.x && P.x < t.x + t.w &&
           Math.abs(P.y + 42 - t.y) < 16 && P.ifr <= 0)
         hurtPlayer(16, false, t.x + t.w / 2, { status: 'bleed', buildup: 30 }); });
@@ -161,6 +219,7 @@ export function update(dt) { G.time += dt;
       G.echo = null; if (G.progress) G.progress.echo = null;
       recordEchoOutcome(true); checkAchievements();
       sfx.soul(); saveProgress(); }
+    updateWorld(dt); // mechanisms/encounters/miniboss/zones (v8)
     // NPC / gate interaction + on-screen prompt (DOM pill, tap = interact)
     const d = G.regionData;
     G.gateOpen = gateOpen();
@@ -211,7 +270,7 @@ export function update(dt) { G.time += dt;
           : 'You lack the Holy Seal — take it from the Gate Guardian'); }
       else if (npcNear && !(G.wounded && !G.wounded.done &&
           Math.abs(P.x - G.wounded.x) < 52)) {
-        P.intBuf = 0; G.ui.talkNpc?.(npcNear.id); }
+        P.intBuf = 0; G._talkedNpc = true; G.ui.talkNpc?.(npcNear.id); }
       else if (shrineNear && !inGateZone()) {
         P.intBuf = 0; G.ui.openShrine?.(shrineNear); }
       else if (inGateZone()) {
@@ -223,12 +282,7 @@ export function update(dt) { G.time += dt;
     // Walking through an open gate also transitions: never stuck guessing.
     if (d?.exit && G.gateOpen && P.x > d.exit.x + 24 && !transitioning)
       transition(d.exit.to);
-    // tutorial stages
-    const pr = G.progress;
-    if (pr && pr.tutorial < TUTORIAL.length && G.region === 'frostfall') {
-      const step = TUTORIAL[pr.tutorial];
-      if (step.done()) { pr.tutorial++; }
-      else if (!step._shown) { step._shown = true; toast(step[G.lang]); } }
+    tickTutorial(dt);
     // Projectiles (audit3 #2): ownerTeam decides targets — player shots
     // hit enemies/boss, enemy shots only the hero, never each other.
     { const list = G.projectiles; let w = 0;
@@ -246,7 +300,7 @@ export function update(dt) { G.time += dt;
     const look = clamp(P.vx * 0.34, -92, 92) + P.dir * 26;
     const tx = clamp(P.x - W / 2 + look, 0, Math.max(0, WORLD - W));
     G.cam.x = lerp(G.cam.x, tx, 1 - Math.exp(-5.2 * dt));
-    const ty = clamp(P.y - 238 + clamp(P.vy * 0.045, -22, 30), -46, 26);
+    const ty = clamp(P.y - 238 + clamp(P.vy * 0.045, -22, 30), -252, 176);
     G.cam.y = lerp(G.cam.y, ty, 1 - Math.exp(-4.2 * dt));
     G._hudT = (G._hudT || 0) - dt; // DOM HUD at 30Hz, not per sim step
     if (G._hudT <= 0) { G._hudT = 1 / 30; updateHUD(); }

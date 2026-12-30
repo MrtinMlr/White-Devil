@@ -28,7 +28,7 @@ export function initInput() {
     const k = e.key.toLowerCase(); if (e.repeat) return;
     if (G.ui.captureKey) { G.ui.captureKey(k); return; }
     if (!G.keys[k]) G.pressed[k] = true; G.keys[k] = true;
-    if (k === 'f' && G.state !== 'menu') toggleFS();
+    if (k === 'f') toggleFS(); // v8: fullscreen+landscape from any screen
     if (k === '`' && DEBUG) G.debug = !G.debug; // audit4 #18
     if (k === 'escape') { if (G.state === 'play') G.ui.pause?.();
       else if (G.state === 'pause' || G.ui.panelOpen) G.ui.resume?.(); }

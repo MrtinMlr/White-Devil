@@ -1,4 +1,4 @@
-# شیطان سپید | White Devil — v7.2 FULL
+# شیطان سپید | White Devil — v8 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the
@@ -90,4 +90,4 @@ live stats board (last/max/total damage, combo, staggers).
 Art is procedural pixel work baked at runtime, not hand-painted sprite
 sheets; character animation is articulated rather than frame-by-frame.
 Balance is tuned by headless QA, not yet by a full human playthrough.
-Known open items live in `AUDIT4-2026-12-30.md` (v7.2 stability pass).
+Known open items live in `AUDIT5-2026-12-30.md` (v8 truly-playable pass).

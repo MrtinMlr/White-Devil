@@ -9,7 +9,7 @@ import { WORLD, GY, shrines, reset, loadRegion } from './world/level.js';
 import { hurtPlayer, applyStats } from './entities/player.js';
 import { initMenu, show, startGame, pauseGame, resumeGame, openPanel,
   talkNpc, showLoading, hideLoading, setLoadProgress, storyCard, showEnding,
-  showBossBar, cycleWeapon, openShrine, openShop } from './ui/menu.js';
+  showBossBar, cycleWeapon, openShrine, openShop, syncLangBits } from './ui/menu.js';
 import { defaultProgress } from './systems/save.js';
 import { STEP, stepSim, startLoop } from './engine/loop.js';
 import { draw } from './render.js';
@@ -32,6 +32,25 @@ const Q = new URLSearchParams(location.search);
 if (DEBUG && Q.get('demo')) { // audit4 #18: demo cheats are debug-only
   (async () => {
     G.progress = defaultProgress();
+    if (Q.get('lang')) { G.lang = Q.get('lang'); applyLang(); syncLangBits(); }
+    if (Q.get('rich')) { // v8 QA: a lived-in save for UI screenshots
+      const pr = G.progress;
+      pr.discovered = ['frostfall', 'cathedral', 'crimson'];
+      pr.roomsVisited = ['frostfall:pass-mouth', 'frostfall:training-ledge',
+        'frostfall:bell-shrine', 'cathedral:narthex', 'cathedral:nave'];
+      pr.shrinesLit = ['frostfall:260', 'frostfall:2760', 'cathedral:240'];
+      pr.bossesDead = ['frost-guardian'];
+      pr.relicsOwned = ['halo_shard', 'pilgrim_boots', 'soul_lantern',
+        'blood_rose', 'frost_heart', 'golden_rosary', 'grave_bell'];
+      pr.relics = ['halo_shard', 'pilgrim_boots'];
+      pr.weaponsOwned = ['longsword', 'daggers'];
+      pr.skills = ['holy_radiant_edge', 'holy_mending', 'human_vigor',
+        'abyss_hunger'];
+      pr.items = { holy_blood_flask: 2, stamina_tonic: 3, firebomb: 2,
+        frost_bomb: 1, soul_shard: 4, gate_key: 1, pale_iron: 5,
+        frost_crystal: 2, gate_guardian_soul: 1, pilgrim_lantern: 1,
+        cloth_doll: 1, cleansing_salt: 2, throwing_knife: 6 };
+    }
     if (Q.get('abilities')) G.progress.abilities = Q.get('abilities').split(',');
     if (Q.get('weapon')) { G.progress.weapon = Q.get('weapon');
       if (!G.progress.weaponsOwned.includes(Q.get('weapon')))
@@ -46,9 +65,18 @@ if (DEBUG && Q.get('demo')) { // audit4 #18: demo cheats are debug-only
     if (Q.get('boss') && G.boss) { G.boss.awake = true; G.boss.state = 'idle';
       showBossBar(G.boss); }
     if (Q.get('touch')) $('touch').classList.add('on');
-    if (Q.get('panel')) openPanel(Q.get('panel'));
+    if (Q.get('panel')) {
+      const p = Q.get('panel');
+      if (p === 'shop') openShop('merchant');
+      else if (p === 'smith') openShop('blacksmith');
+      else if (p === 'shrine') openShrine(null);
+      else if (p === 'pause') pauseGame();
+      else openPanel(p);
+    }
     if (Q.get('menu')) { G.state = 'menu'; show('menu'); }
     if (Q.get('settings')) { G.state = 'menu'; show('settings'); }
+    if (Q.get('slots')) { G.state = 'menu';
+      document.getElementById('slotsBtn')?.click(); }
     window.__wdReady = true;
   })();
 } else {

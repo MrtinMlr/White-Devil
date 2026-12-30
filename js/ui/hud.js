@@ -2,6 +2,7 @@ import { G, P } from '../core/state.js';
 import { $, clamp, W, H } from '../core/utils.js';
 import { rankFor, FOCUS_MAX, WEAPON_SKILLS, masteryLevel }
   from '../systems/extras.js';
+import { questObjectiveHud } from '../systems/quests.js';
 // Gothic HUD v7: cached nodes, transform-only bar updates (compositor),
 // interact prompt pill positioned over its world target, tap = interact.
 let C = null; const last = {};
@@ -35,6 +36,12 @@ function cache() { if (C) return C;
       'transition:box-shadow .25s,border-color .25s';
     C.focusWrap.after(chip); C.chip = chip;
   } else C.chip = $('stanceChip');
+  // v8 objective chip (audit5 UX): current quest objective under the bars.
+  if (C.chip && !$('objectiveChip')) {
+    const oc = document.createElement('div'); oc.id = 'objectiveChip';
+    oc.style.display = 'none';
+    C.chip.after(oc); C.objective = oc;
+  } else C.objective = $('objectiveChip');
   if (C.prompt) { C.prompt.setAttribute('role', 'button'); // audit4 a11y
     C.prompt.setAttribute('aria-label', 'Interact');
     C.prompt.addEventListener('pointerdown', e => {
@@ -112,6 +119,17 @@ export function updateHUD() { const c = cache();
       if (last.chip !== chipTxt) { last.chip = chipTxt;
         c.chip.textContent = chipTxt;
         c.chip.style.color = agg && w === 'longsword' ? '#ffb59a' : '#f0d48a'; } } }
+  // Objective chip: refresh at 2Hz (quest scan), only when text changes.
+  if (c.objective && G.time - (last.objAt || 0) > 0.5) {
+    last.objAt = G.time;
+    const q = G.state === 'play'
+      ? questObjectiveHud(G.progress, G.lang)[0] : null;
+    const txt = q ? `✦ <b>${q.title}</b> — ${q.objective}` +
+      (q.need > 1 ? ` (${q.count}/${q.need})` : '') : '';
+    if (last.objective !== txt) { last.objective = txt;
+      c.objective.innerHTML = txt;
+      c.objective.style.display = txt ? '' : 'none'; }
+  }
   const score = G.rank?.score || 0, rk = rankFor(score);
   const rankOn = score >= 40 && G.state === 'play';
   if (last.rankOn !== rankOn) { last.rankOn = rankOn;

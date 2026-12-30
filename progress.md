@@ -195,3 +195,18 @@ Audit4 #9/#12/#13/#14/#15/#16/#18 + a11y/engineering ideas:
 
 ## v7.2 stability & polish (2026-12-30, local, not pushed)
 Martin bugs: lag (tree/ground/vignette baking, frame 15.9->4.3-4.8ms frostfall, 60fps 1%low), tree morph (world-seeded), touch cluster redesign, audio noise/gain/cuts (limiter, voice cap, resync). Audit4 18 bugs fixed incl event challenges, daily mods wired, real unarmed, arena/replay reload, gamepad disconnect, CI both suites, spawn clamp, zoom, debug gate. Tests 39+33.
+
+## v8 truly playable (2026-12-30, local, not pushed)
+Audit5 + Martin: real audio library (143 .ogg assets, 18MB, offline-rendered
+tools/render-audio.py; per-region music explore/combat/boss stems, 3 ambience
+layers/region, per-weapon/enemy/boss SFX, dialogue blips; buses/ducking/
+lazy-load; docs/SUNO-PROMPTS.md upgrade path). Levels redesigned: Frostfall
+flagship (pilgrim house 3 floors+basement, puzzle lever, mini-boss, set
+piece, bespoke arena), other 4 regions distinct geometry/identity, spatial
+rooms, mechanisms, trigger encounters, tutorial teach-by-doing completes+
+resets. Graphical UI like Blasphemous refs: icon tab bar, diamond ability
+tree+detail, rosary equip slots+grid+lore, quest item grid, room map %/icons/
+zoom; fullscreen/landscape restore, settings responsive fit portrait+
+landscape. Fixed pre-existing rollDrops TypeError on every non-boss kill.
+Tests: run 39 + extras 33 + audio 6 + levels 19, all in CI. Headless
+Frostfall playthrough to boss kill + gate open; 60fps.

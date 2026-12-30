@@ -161,7 +161,7 @@ function failChallenge(e, reason) {
   ch.failed = true; ch.failReason = reason;
   showNotice(G.lang === 'fa' ? 'چالش شکست خورد' : 'CHALLENGE FAILED',
     reason, '#c96a6a', 2.8);
-  playSpatial('telegraph', e.x, e.y + 20);
+  sfx.enemyTelegraph('boss',e.x,e.y);
 }
 function tickChallenge(e, dt) {
   const ch = e.challenge;
@@ -191,7 +191,7 @@ function resetBoss(e) { // leash: hero fled / died -> boss sleeps, full reset
   e.heat = 0; e.gravityT = 0; e.arenaShift = 0; e.roared = false;
   e.introDone = false; e.challenge = null; e.poise = e.maxPoise;
   if (e.id === 'frost-guardian') { e.armor = e.maxArmor; e.armorBroken = false; }
-  e.arena = [e.home - 340, e.home + 280];
+  e.arena = e.arenaHome ? [...e.arenaHome] : [e.home - 340, e.home + 280];
   if (typeof document !== 'undefined')
     document.getElementById('bossbar')?.classList.add('hidden');
   setMusicIntensity(0);
@@ -224,8 +224,8 @@ export function updateBoss(e, dt) {
     if (e.st >= 1.9) { setSt('idle'); e.poise = e.maxPoise; e.cd = 0.7 * sc.cooldownMul;
       e.finisherT = 0; } return; }
   const newPhase = e.hp < e.maxhp * 0.35 ? 3 : e.hp < e.maxhp * 0.65 ? 2 : 1;
-  if (newPhase !== e.phase) { e.phase = newPhase;
-    playSpatial('boss', e.x, e.y + 24, { range: 980 }); addShake(0.65);
+  if (newPhase !== e.phase) { e.phase = newPhase; audioEvent('boss.phase.changed', { id: e.id });
+    sfx.boss(e.id); addShake(0.65);
     G.hitstop = Math.max(G.hitstop, 0.12);
     burst(e.x, e.y + 26, 46, e.phase === 3 ? '#ff5a8a' : '#e8c9ff', 230, 1.0, 40, 3);
     if (e.id === 'abyss-sovereign') shiftArena(e);
@@ -273,7 +273,7 @@ export function updateBoss(e, dt) {
           status: 'burn', buildup: 35 });
         playSpatial('land', e.x, GY); addShake(0.4);
         addDecal(e.x + e.dir * 44, GY + 2, 'scorch', 30); }
-      if (e.atkName === 'gravity') { e.gravityT = 1.6; playSpatial('telegraph', e.x, e.y + 20);
+      if (e.atkName === 'gravity') { e.gravityT = 1.6; sfx.enemyTelegraph('boss',e.x,e.y);
         burst(e.x, e.y + 20, 30, '#f0d48a', 160, 0.8, 0, 2); }
       if (e.atkName === 'teleport') {
         burst(e.x, e.y + 26, 24, '#c4a6ff', 170, 0.6, 0, 2);
@@ -343,10 +343,10 @@ export function updateBoss(e, dt) {
 function shiftArena(e) {
   e.arenaShift = (e.arenaShift || 0) + 1;
   const shrink = e.phase === 3 ? 190 : 120;
-  const c = e.home;
+  const base = e.arenaHome || [e.home - 340, e.home + 280];
   e.arena = e.arenaShift % 2
-    ? [c - 340 + shrink, c + 280 - shrink]   // contracted: pressure
-    : [c - 380, c + 320];                    // expanded: breathing room
+    ? [base[0] + shrink, base[1] - shrink]   // contracted: pressure
+    : [base[0] - 40, base[1] + 40];          // expanded: breathing room
   burst(e.x, e.y + 26, 40, '#a678ff', 230, 0.9, 0, 3);
   audioEvent('boss.phase.changed');
 }

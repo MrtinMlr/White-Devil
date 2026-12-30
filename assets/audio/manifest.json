@@ -1,0 +1,1295 @@
+{
+ "version": 1,
+ "generatedBy": "tools/render-audio.py",
+ "count": 143,
+ "totalBytes": 18877720,
+ "assets": {
+  "ambience/abyss-creatures": {
+   "file": "ambience/abyss-creatures.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 174319,
+   "note": ""
+  },
+  "ambience/abyss-tone": {
+   "file": "ambience/abyss-tone.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 198599,
+   "note": ""
+  },
+  "ambience/abyss-wind": {
+   "file": "ambience/abyss-wind.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 152968,
+   "note": ""
+  },
+  "ambience/ashen-creatures": {
+   "file": "ambience/ashen-creatures.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 218388,
+   "note": ""
+  },
+  "ambience/ashen-tone": {
+   "file": "ambience/ashen-tone.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 246030,
+   "note": ""
+  },
+  "ambience/ashen-wind": {
+   "file": "ambience/ashen-wind.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 161050,
+   "note": ""
+  },
+  "ambience/cathedral-creatures": {
+   "file": "ambience/cathedral-creatures.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 170037,
+   "note": ""
+  },
+  "ambience/cathedral-tone": {
+   "file": "ambience/cathedral-tone.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 299937,
+   "note": ""
+  },
+  "ambience/cathedral-wind": {
+   "file": "ambience/cathedral-wind.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 193690,
+   "note": ""
+  },
+  "ambience/crimson-creatures": {
+   "file": "ambience/crimson-creatures.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 260494,
+   "note": ""
+  },
+  "ambience/crimson-tone": {
+   "file": "ambience/crimson-tone.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 167519,
+   "note": ""
+  },
+  "ambience/crimson-wind": {
+   "file": "ambience/crimson-wind.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 156389,
+   "note": ""
+  },
+  "ambience/frostfall-creatures": {
+   "file": "ambience/frostfall-creatures.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 219864,
+   "note": ""
+  },
+  "ambience/frostfall-tone": {
+   "file": "ambience/frostfall-tone.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 181558,
+   "note": ""
+  },
+  "ambience/frostfall-wind": {
+   "file": "ambience/frostfall-wind.ogg",
+   "category": "ambience",
+   "duration": 28.006,
+   "channels": 2,
+   "loop": true,
+   "bytes": 160312,
+   "note": ""
+  },
+  "dialogue/react-accept": {
+   "file": "dialogue/react-accept.ogg",
+   "category": "dialogue",
+   "duration": 1.175,
+   "channels": 1,
+   "loop": false,
+   "bytes": 7188,
+   "note": "NPC reaction: accept"
+  },
+  "dialogue/react-gasp": {
+   "file": "dialogue/react-gasp.ogg",
+   "category": "dialogue",
+   "duration": 1.015,
+   "channels": 1,
+   "loop": false,
+   "bytes": 6367,
+   "note": "NPC reaction: gasp"
+  },
+  "dialogue/react-greet": {
+   "file": "dialogue/react-greet.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8187,
+   "note": "NPC reaction: greet"
+  },
+  "dialogue/react-hurt": {
+   "file": "dialogue/react-hurt.ogg",
+   "category": "dialogue",
+   "duration": 1.175,
+   "channels": 1,
+   "loop": false,
+   "bytes": 7215,
+   "note": "NPC reaction: hurt"
+  },
+  "dialogue/react-laugh": {
+   "file": "dialogue/react-laugh.ogg",
+   "category": "dialogue",
+   "duration": 1.655,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9836,
+   "note": "NPC reaction: laugh"
+  },
+  "dialogue/react-refuse": {
+   "file": "dialogue/react-refuse.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8042,
+   "note": "NPC reaction: refuse"
+  },
+  "dialogue/voice-confessor-1": {
+   "file": "dialogue/voice-confessor-1.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8567,
+   "note": "NPC blip: confessor, soft & veiled v1"
+  },
+  "dialogue/voice-confessor-2": {
+   "file": "dialogue/voice-confessor-2.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8511,
+   "note": "NPC blip: confessor, soft & veiled v2"
+  },
+  "dialogue/voice-confessor-3": {
+   "file": "dialogue/voice-confessor-3.ogg",
+   "category": "dialogue",
+   "duration": 1.495,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9147,
+   "note": "NPC blip: confessor, soft & veiled v3"
+  },
+  "dialogue/voice-knight-1": {
+   "file": "dialogue/voice-knight-1.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8392,
+   "note": "NPC blip: wounded knight, low & weary v1"
+  },
+  "dialogue/voice-knight-2": {
+   "file": "dialogue/voice-knight-2.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8254,
+   "note": "NPC blip: wounded knight, low & weary v2"
+  },
+  "dialogue/voice-knight-3": {
+   "file": "dialogue/voice-knight-3.ogg",
+   "category": "dialogue",
+   "duration": 1.495,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9097,
+   "note": "NPC blip: wounded knight, low & weary v3"
+  },
+  "dialogue/voice-mirror-1": {
+   "file": "dialogue/voice-mirror-1.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 7869,
+   "note": "NPC blip: mirror-self, detuned double v1"
+  },
+  "dialogue/voice-mirror-2": {
+   "file": "dialogue/voice-mirror-2.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8044,
+   "note": "NPC blip: mirror-self, detuned double v2"
+  },
+  "dialogue/voice-mirror-3": {
+   "file": "dialogue/voice-mirror-3.ogg",
+   "category": "dialogue",
+   "duration": 1.495,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8816,
+   "note": "NPC blip: mirror-self, detuned double v3"
+  },
+  "dialogue/voice-pilgrim-1": {
+   "file": "dialogue/voice-pilgrim-1.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8093,
+   "note": "NPC blip: pilgrim, mid & breathy v1"
+  },
+  "dialogue/voice-pilgrim-2": {
+   "file": "dialogue/voice-pilgrim-2.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 7991,
+   "note": "NPC blip: pilgrim, mid & breathy v2"
+  },
+  "dialogue/voice-pilgrim-3": {
+   "file": "dialogue/voice-pilgrim-3.ogg",
+   "category": "dialogue",
+   "duration": 1.495,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8986,
+   "note": "NPC blip: pilgrim, mid & breathy v3"
+  },
+  "dialogue/voice-smith-1": {
+   "file": "dialogue/voice-smith-1.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8529,
+   "note": "NPC blip: smith, gravel-deep v1"
+  },
+  "dialogue/voice-smith-2": {
+   "file": "dialogue/voice-smith-2.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8436,
+   "note": "NPC blip: smith, gravel-deep v2"
+  },
+  "dialogue/voice-smith-3": {
+   "file": "dialogue/voice-smith-3.ogg",
+   "category": "dialogue",
+   "duration": 1.495,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9465,
+   "note": "NPC blip: smith, gravel-deep v3"
+  },
+  "dialogue/voice-witch-1": {
+   "file": "dialogue/voice-witch-1.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8111,
+   "note": "NPC blip: thorn witch, high & nasal v1"
+  },
+  "dialogue/voice-witch-2": {
+   "file": "dialogue/voice-witch-2.ogg",
+   "category": "dialogue",
+   "duration": 1.335,
+   "channels": 1,
+   "loop": false,
+   "bytes": 7922,
+   "note": "NPC blip: thorn witch, high & nasal v2"
+  },
+  "dialogue/voice-witch-3": {
+   "file": "dialogue/voice-witch-3.ogg",
+   "category": "dialogue",
+   "duration": 1.495,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8934,
+   "note": "NPC blip: thorn witch, high & nasal v3"
+  },
+  "music/abyss": {
+   "file": "music/abyss.ogg",
+   "category": "music",
+   "duration": 60.007,
+   "channels": 2,
+   "loop": true,
+   "bytes": 963873,
+   "note": ""
+  },
+  "music/abyss-boss": {
+   "file": "music/abyss-boss.ogg",
+   "category": "music",
+   "duration": 60.007,
+   "channels": 2,
+   "loop": true,
+   "bytes": 752787,
+   "note": ""
+  },
+  "music/abyss-combat": {
+   "file": "music/abyss-combat.ogg",
+   "category": "music",
+   "duration": 60.007,
+   "channels": 2,
+   "loop": true,
+   "bytes": 965597,
+   "note": ""
+  },
+  "music/ashen": {
+   "file": "music/ashen.ogg",
+   "category": "music",
+   "duration": 68.578,
+   "channels": 2,
+   "loop": true,
+   "bytes": 1036446,
+   "note": ""
+  },
+  "music/ashen-boss": {
+   "file": "music/ashen-boss.ogg",
+   "category": "music",
+   "duration": 68.578,
+   "channels": 2,
+   "loop": true,
+   "bytes": 954387,
+   "note": ""
+  },
+  "music/ashen-combat": {
+   "file": "music/ashen-combat.ogg",
+   "category": "music",
+   "duration": 68.578,
+   "channels": 2,
+   "loop": true,
+   "bytes": 1031793,
+   "note": ""
+  },
+  "music/cathedral": {
+   "file": "music/cathedral.ogg",
+   "category": "music",
+   "duration": 68.578,
+   "channels": 2,
+   "loop": true,
+   "bytes": 730028,
+   "note": ""
+  },
+  "music/cathedral-boss": {
+   "file": "music/cathedral-boss.ogg",
+   "category": "music",
+   "duration": 68.578,
+   "channels": 2,
+   "loop": true,
+   "bytes": 895878,
+   "note": ""
+  },
+  "music/cathedral-combat": {
+   "file": "music/cathedral-combat.ogg",
+   "category": "music",
+   "duration": 68.578,
+   "channels": 2,
+   "loop": true,
+   "bytes": 1036162,
+   "note": ""
+  },
+  "music/crimson": {
+   "file": "music/crimson.ogg",
+   "category": "music",
+   "duration": 66.673,
+   "channels": 2,
+   "loop": true,
+   "bytes": 910295,
+   "note": ""
+  },
+  "music/crimson-boss": {
+   "file": "music/crimson-boss.ogg",
+   "category": "music",
+   "duration": 66.673,
+   "channels": 2,
+   "loop": true,
+   "bytes": 852334,
+   "note": ""
+  },
+  "music/crimson-combat": {
+   "file": "music/crimson-combat.ogg",
+   "category": "music",
+   "duration": 66.673,
+   "channels": 2,
+   "loop": true,
+   "bytes": 997872,
+   "note": ""
+  },
+  "music/frostfall": {
+   "file": "music/frostfall.ogg",
+   "category": "music",
+   "duration": 61.942,
+   "channels": 2,
+   "loop": true,
+   "bytes": 994859,
+   "note": ""
+  },
+  "music/frostfall-boss": {
+   "file": "music/frostfall-boss.ogg",
+   "category": "music",
+   "duration": 61.942,
+   "channels": 2,
+   "loop": true,
+   "bytes": 729347,
+   "note": ""
+  },
+  "music/frostfall-combat": {
+   "file": "music/frostfall-combat.ogg",
+   "category": "music",
+   "duration": 61.942,
+   "channels": 2,
+   "loop": true,
+   "bytes": 982215,
+   "note": ""
+  },
+  "music/morality-angel": {
+   "file": "music/morality-angel.ogg",
+   "category": "music",
+   "duration": 32.007,
+   "channels": 2,
+   "loop": true,
+   "bytes": 296607,
+   "note": ""
+  },
+  "music/morality-devil": {
+   "file": "music/morality-devil.ogg",
+   "category": "music",
+   "duration": 32.007,
+   "channels": 2,
+   "loop": true,
+   "bytes": 475884,
+   "note": ""
+  },
+  "sfx/block-1": {
+   "file": "sfx/block-1.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 15268,
+   "note": "shield block"
+  },
+  "sfx/block-2": {
+   "file": "sfx/block-2.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 13173,
+   "note": "shield block"
+  },
+  "sfx/boss-abyss-sovereign": {
+   "file": "sfx/boss-abyss-sovereign.ogg",
+   "category": "sfx",
+   "duration": 4.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 47282,
+   "note": "boss identity: void sub-drop + reversed choir"
+  },
+  "sfx/boss-ashen-warden": {
+   "file": "sfx/boss-ashen-warden.ogg",
+   "category": "sfx",
+   "duration": 4.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 33778,
+   "note": "boss identity: furnace roar + anvil toll"
+  },
+  "sfx/boss-frost-guardian": {
+   "file": "sfx/boss-frost-guardian.ogg",
+   "category": "sfx",
+   "duration": 4.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 33402,
+   "note": "boss identity: ice-crack roar + frozen bell"
+  },
+  "sfx/boss-pale-bishop": {
+   "file": "sfx/boss-pale-bishop.ogg",
+   "category": "sfx",
+   "duration": 4.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 31566,
+   "note": "boss identity: organ cluster + choir stab"
+  },
+  "sfx/boss-phase": {
+   "file": "sfx/boss-phase.ogg",
+   "category": "sfx",
+   "duration": 4.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 47035,
+   "note": "generic boss phase-change sting"
+  },
+  "sfx/clang-1": {
+   "file": "sfx/clang-1.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 14109,
+   "note": "blade on armor"
+  },
+  "sfx/clang-2": {
+   "file": "sfx/clang-2.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 14665,
+   "note": "blade on armor"
+  },
+  "sfx/dash": {
+   "file": "sfx/dash.ogg",
+   "category": "sfx",
+   "duration": 1.4,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9490,
+   "note": "shadow dash"
+  },
+  "sfx/die": {
+   "file": "sfx/die.ogg",
+   "category": "sfx",
+   "duration": 3.6,
+   "channels": 1,
+   "loop": false,
+   "bytes": 37331,
+   "note": "player death toll"
+  },
+  "sfx/enemy-acolyte-attack": {
+   "file": "sfx/enemy-acolyte-attack.ogg",
+   "category": "sfx",
+   "duration": 1.7,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10657,
+   "note": "acolyte attack \u2014 holy chant / radiant bolt"
+  },
+  "sfx/enemy-acolyte-telegraph": {
+   "file": "sfx/enemy-acolyte-telegraph.ogg",
+   "category": "sfx",
+   "duration": 2.15,
+   "channels": 1,
+   "loop": false,
+   "bytes": 16527,
+   "note": "acolyte telegraph \u2014 holy chant / radiant bolt"
+  },
+  "sfx/enemy-brute-attack": {
+   "file": "sfx/enemy-brute-attack.ogg",
+   "category": "sfx",
+   "duration": 2.2,
+   "channels": 1,
+   "loop": false,
+   "bytes": 12182,
+   "note": "brute attack \u2014 deep growl / ground slam"
+  },
+  "sfx/enemy-brute-telegraph": {
+   "file": "sfx/enemy-brute-telegraph.ogg",
+   "category": "sfx",
+   "duration": 2.1,
+   "channels": 1,
+   "loop": false,
+   "bytes": 16630,
+   "note": "brute telegraph \u2014 deep growl / ground slam"
+  },
+  "sfx/enemy-cultist-attack": {
+   "file": "sfx/enemy-cultist-attack.ogg",
+   "category": "sfx",
+   "duration": 1.7,
+   "channels": 1,
+   "loop": false,
+   "bytes": 14239,
+   "note": "cultist attack \u2014 curse chant / curse bolt"
+  },
+  "sfx/enemy-cultist-telegraph": {
+   "file": "sfx/enemy-cultist-telegraph.ogg",
+   "category": "sfx",
+   "duration": 2.15,
+   "channels": 1,
+   "loop": false,
+   "bytes": 14608,
+   "note": "cultist telegraph \u2014 curse chant / curse bolt"
+  },
+  "sfx/enemy-ember-attack": {
+   "file": "sfx/enemy-ember-attack.ogg",
+   "category": "sfx",
+   "duration": 1.85,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10992,
+   "note": "ember attack \u2014 fire gathering / flame jet"
+  },
+  "sfx/enemy-ember-telegraph": {
+   "file": "sfx/enemy-ember-telegraph.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 12577,
+   "note": "ember telegraph \u2014 fire gathering / flame jet"
+  },
+  "sfx/enemy-husk-attack": {
+   "file": "sfx/enemy-husk-attack.ogg",
+   "category": "sfx",
+   "duration": 1.5,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9182,
+   "note": "husk attack \u2014 rotted husk groan / claw swipe"
+  },
+  "sfx/enemy-husk-telegraph": {
+   "file": "sfx/enemy-husk-telegraph.ogg",
+   "category": "sfx",
+   "duration": 1.85,
+   "channels": 1,
+   "loop": false,
+   "bytes": 14154,
+   "note": "husk telegraph \u2014 rotted husk groan / claw swipe"
+  },
+  "sfx/enemy-shade-attack": {
+   "file": "sfx/enemy-shade-attack.ogg",
+   "category": "sfx",
+   "duration": 1.75,
+   "channels": 1,
+   "loop": false,
+   "bytes": 11302,
+   "note": "shade attack \u2014 reversed whisper / void tear"
+  },
+  "sfx/enemy-shade-telegraph": {
+   "file": "sfx/enemy-shade-telegraph.ogg",
+   "category": "sfx",
+   "duration": 2.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 12491,
+   "note": "shade telegraph \u2014 reversed whisper / void tear"
+  },
+  "sfx/enemy-shieldbearer-attack": {
+   "file": "sfx/enemy-shieldbearer-attack.ogg",
+   "category": "sfx",
+   "duration": 2.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 12839,
+   "note": "shieldbearer attack \u2014 armor clank / shield bash"
+  },
+  "sfx/enemy-shieldbearer-telegraph": {
+   "file": "sfx/enemy-shieldbearer-telegraph.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 13619,
+   "note": "shieldbearer telegraph \u2014 armor clank / shield bash"
+  },
+  "sfx/enemy-thorn-attack": {
+   "file": "sfx/enemy-thorn-attack.ogg",
+   "category": "sfx",
+   "duration": 2.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 11877,
+   "note": "thorn attack \u2014 branch creak / root burst"
+  },
+  "sfx/enemy-thorn-telegraph": {
+   "file": "sfx/enemy-thorn-telegraph.ogg",
+   "category": "sfx",
+   "duration": 1.8,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10982,
+   "note": "thorn telegraph \u2014 branch creak / root burst"
+  },
+  "sfx/enemy-wraith-attack": {
+   "file": "sfx/enemy-wraith-attack.ogg",
+   "category": "sfx",
+   "duration": 1.7,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10904,
+   "note": "wraith attack \u2014 breathy shriek / swoop"
+  },
+  "sfx/enemy-wraith-telegraph": {
+   "file": "sfx/enemy-wraith-telegraph.ogg",
+   "category": "sfx",
+   "duration": 1.95,
+   "channels": 1,
+   "loop": false,
+   "bytes": 13631,
+   "note": "wraith telegraph \u2014 breathy shriek / swoop"
+  },
+  "sfx/gate": {
+   "file": "sfx/gate.ogg",
+   "category": "sfx",
+   "duration": 3.8,
+   "channels": 1,
+   "loop": false,
+   "bytes": 41951,
+   "note": "great gate opening"
+  },
+  "sfx/heal": {
+   "file": "sfx/heal.ogg",
+   "category": "sfx",
+   "duration": 2.4,
+   "channels": 1,
+   "loop": false,
+   "bytes": 17307,
+   "note": "flask heal chime"
+  },
+  "sfx/hit-daggers-1": {
+   "file": "sfx/hit-daggers-1.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9459,
+   "note": "daggers flesh hit variation 1"
+  },
+  "sfx/hit-daggers-2": {
+   "file": "sfx/hit-daggers-2.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9500,
+   "note": "daggers flesh hit variation 2"
+  },
+  "sfx/hit-greatsword-1": {
+   "file": "sfx/hit-greatsword-1.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9968,
+   "note": "greatsword flesh hit variation 1"
+  },
+  "sfx/hit-greatsword-2": {
+   "file": "sfx/hit-greatsword-2.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9606,
+   "note": "greatsword flesh hit variation 2"
+  },
+  "sfx/hit-longsword-1": {
+   "file": "sfx/hit-longsword-1.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9614,
+   "note": "longsword flesh hit variation 1"
+  },
+  "sfx/hit-longsword-2": {
+   "file": "sfx/hit-longsword-2.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9569,
+   "note": "longsword flesh hit variation 2"
+  },
+  "sfx/hit-unarmed-1": {
+   "file": "sfx/hit-unarmed-1.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9644,
+   "note": "unarmed flesh hit variation 1"
+  },
+  "sfx/hit-unarmed-2": {
+   "file": "sfx/hit-unarmed-2.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9463,
+   "note": "unarmed flesh hit variation 2"
+  },
+  "sfx/hurt-1": {
+   "file": "sfx/hurt-1.ogg",
+   "category": "sfx",
+   "duration": 1.35,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10275,
+   "note": "player hurt grunt"
+  },
+  "sfx/hurt-2": {
+   "file": "sfx/hurt-2.ogg",
+   "category": "sfx",
+   "duration": 1.35,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10435,
+   "note": "player hurt grunt"
+  },
+  "sfx/jump": {
+   "file": "sfx/jump.ogg",
+   "category": "sfx",
+   "duration": 1.26,
+   "channels": 1,
+   "loop": false,
+   "bytes": 7691,
+   "note": "jump cloth whoosh"
+  },
+  "sfx/kill": {
+   "file": "sfx/kill.ogg",
+   "category": "sfx",
+   "duration": 2.2,
+   "channels": 1,
+   "loop": false,
+   "bytes": 18641,
+   "note": "kill choice / enemy death"
+  },
+  "sfx/land-1": {
+   "file": "sfx/land-1.ogg",
+   "category": "sfx",
+   "duration": 1.4,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8682,
+   "note": "landing thud + snow"
+  },
+  "sfx/land-2": {
+   "file": "sfx/land-2.ogg",
+   "category": "sfx",
+   "duration": 1.4,
+   "channels": 1,
+   "loop": false,
+   "bytes": 8759,
+   "note": "landing thud + snow"
+  },
+  "sfx/parry-1": {
+   "file": "sfx/parry-1.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 16005,
+   "note": "parry: bright clang + sparkle"
+  },
+  "sfx/parry-2": {
+   "file": "sfx/parry-2.ogg",
+   "category": "sfx",
+   "duration": 1.9,
+   "channels": 1,
+   "loop": false,
+   "bytes": 15719,
+   "note": "parry: bright clang + sparkle"
+  },
+  "sfx/pickup": {
+   "file": "sfx/pickup.ogg",
+   "category": "sfx",
+   "duration": 1.7,
+   "channels": 1,
+   "loop": false,
+   "bytes": 14384,
+   "note": "item pickup"
+  },
+  "sfx/roll-1": {
+   "file": "sfx/roll-1.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9891,
+   "note": "dodge roll cloth + snow"
+  },
+  "sfx/roll-2": {
+   "file": "sfx/roll-2.ogg",
+   "category": "sfx",
+   "duration": 1.55,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9828,
+   "note": "dodge roll cloth + snow"
+  },
+  "sfx/shoot": {
+   "file": "sfx/shoot.ogg",
+   "category": "sfx",
+   "duration": 1.6,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10547,
+   "note": "generic projectile fallback"
+  },
+  "sfx/shrine": {
+   "file": "sfx/shrine.ogg",
+   "category": "sfx",
+   "duration": 3.4,
+   "channels": 1,
+   "loop": false,
+   "bytes": 27692,
+   "note": "shrine lit / rest"
+  },
+  "sfx/soul": {
+   "file": "sfx/soul.ogg",
+   "category": "sfx",
+   "duration": 1.8,
+   "channels": 1,
+   "loop": false,
+   "bytes": 13081,
+   "note": "souls gained wisp"
+  },
+  "sfx/spare": {
+   "file": "sfx/spare.ogg",
+   "category": "sfx",
+   "duration": 2.6,
+   "channels": 1,
+   "loop": false,
+   "bytes": 18435,
+   "note": "spare choice"
+  },
+  "sfx/step-ash-1": {
+   "file": "sfx/step-ash-1.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4411,
+   "note": "footstep on ash v1"
+  },
+  "sfx/step-ash-2": {
+   "file": "sfx/step-ash-2.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4428,
+   "note": "footstep on ash v2"
+  },
+  "sfx/step-ash-3": {
+   "file": "sfx/step-ash-3.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4450,
+   "note": "footstep on ash v3"
+  },
+  "sfx/step-leaves-1": {
+   "file": "sfx/step-leaves-1.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4439,
+   "note": "footstep on leaves v1"
+  },
+  "sfx/step-leaves-2": {
+   "file": "sfx/step-leaves-2.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4436,
+   "note": "footstep on leaves v2"
+  },
+  "sfx/step-leaves-3": {
+   "file": "sfx/step-leaves-3.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4458,
+   "note": "footstep on leaves v3"
+  },
+  "sfx/step-snow-1": {
+   "file": "sfx/step-snow-1.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4402,
+   "note": "footstep on snow v1"
+  },
+  "sfx/step-snow-2": {
+   "file": "sfx/step-snow-2.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4474,
+   "note": "footstep on snow v2"
+  },
+  "sfx/step-snow-3": {
+   "file": "sfx/step-snow-3.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4438,
+   "note": "footstep on snow v3"
+  },
+  "sfx/step-stone-1": {
+   "file": "sfx/step-stone-1.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4650,
+   "note": "footstep on stone v1"
+  },
+  "sfx/step-stone-2": {
+   "file": "sfx/step-stone-2.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4743,
+   "note": "footstep on stone v2"
+  },
+  "sfx/step-stone-3": {
+   "file": "sfx/step-stone-3.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4741,
+   "note": "footstep on stone v3"
+  },
+  "sfx/step-wood-1": {
+   "file": "sfx/step-wood-1.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4580,
+   "note": "footstep on wood v1"
+  },
+  "sfx/step-wood-2": {
+   "file": "sfx/step-wood-2.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4623,
+   "note": "footstep on wood v2"
+  },
+  "sfx/step-wood-3": {
+   "file": "sfx/step-wood-3.ogg",
+   "category": "sfx",
+   "duration": 0.865,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4634,
+   "note": "footstep on wood v3"
+  },
+  "sfx/swing-daggers-1": {
+   "file": "sfx/swing-daggers-1.ogg",
+   "category": "sfx",
+   "duration": 1.5,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10159,
+   "note": "daggers swing variation 1"
+  },
+  "sfx/swing-daggers-2": {
+   "file": "sfx/swing-daggers-2.ogg",
+   "category": "sfx",
+   "duration": 1.5,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9987,
+   "note": "daggers swing variation 2"
+  },
+  "sfx/swing-daggers-heavy": {
+   "file": "sfx/swing-daggers-heavy.ogg",
+   "category": "sfx",
+   "duration": 1.57,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10348,
+   "note": "daggers heavy swing"
+  },
+  "sfx/swing-greatsword-1": {
+   "file": "sfx/swing-greatsword-1.ogg",
+   "category": "sfx",
+   "duration": 1.72,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10455,
+   "note": "greatsword swing variation 1"
+  },
+  "sfx/swing-greatsword-2": {
+   "file": "sfx/swing-greatsword-2.ogg",
+   "category": "sfx",
+   "duration": 1.72,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10453,
+   "note": "greatsword swing variation 2"
+  },
+  "sfx/swing-greatsword-heavy": {
+   "file": "sfx/swing-greatsword-heavy.ogg",
+   "category": "sfx",
+   "duration": 1.867,
+   "channels": 1,
+   "loop": false,
+   "bytes": 11396,
+   "note": "greatsword heavy swing"
+  },
+  "sfx/swing-longsword-1": {
+   "file": "sfx/swing-longsword-1.ogg",
+   "category": "sfx",
+   "duration": 1.6,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10514,
+   "note": "longsword swing variation 1"
+  },
+  "sfx/swing-longsword-2": {
+   "file": "sfx/swing-longsword-2.ogg",
+   "category": "sfx",
+   "duration": 1.6,
+   "channels": 1,
+   "loop": false,
+   "bytes": 10629,
+   "note": "longsword swing variation 2"
+  },
+  "sfx/swing-longsword-heavy": {
+   "file": "sfx/swing-longsword-heavy.ogg",
+   "category": "sfx",
+   "duration": 1.705,
+   "channels": 1,
+   "loop": false,
+   "bytes": 11345,
+   "note": "longsword heavy swing"
+  },
+  "sfx/swing-unarmed-1": {
+   "file": "sfx/swing-unarmed-1.ogg",
+   "category": "sfx",
+   "duration": 1.54,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9236,
+   "note": "unarmed swing variation 1"
+  },
+  "sfx/swing-unarmed-2": {
+   "file": "sfx/swing-unarmed-2.ogg",
+   "category": "sfx",
+   "duration": 1.54,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9175,
+   "note": "unarmed swing variation 2"
+  },
+  "sfx/swing-unarmed-heavy": {
+   "file": "sfx/swing-unarmed-heavy.ogg",
+   "category": "sfx",
+   "duration": 1.624,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9591,
+   "note": "unarmed heavy swing"
+  },
+  "sfx/telegraph": {
+   "file": "sfx/telegraph.ogg",
+   "category": "sfx",
+   "duration": 1.6,
+   "channels": 1,
+   "loop": false,
+   "bytes": 11995,
+   "note": "generic enemy telegraph fallback"
+  },
+  "sfx/ui-back": {
+   "file": "sfx/ui-back.ogg",
+   "category": "sfx",
+   "duration": 1.1,
+   "channels": 1,
+   "loop": false,
+   "bytes": 7876,
+   "note": "UI back/cancel"
+  },
+  "sfx/ui-confirm": {
+   "file": "sfx/ui-confirm.ogg",
+   "category": "sfx",
+   "duration": 1.2,
+   "channels": 1,
+   "loop": false,
+   "bytes": 9468,
+   "note": "UI confirm"
+  },
+  "sfx/ui-denied": {
+   "file": "sfx/ui-denied.ogg",
+   "category": "sfx",
+   "duration": 0.95,
+   "channels": 1,
+   "loop": false,
+   "bytes": 6543,
+   "note": "UI denied/error"
+  },
+  "sfx/ui-move": {
+   "file": "sfx/ui-move.ogg",
+   "category": "sfx",
+   "duration": 0.595,
+   "channels": 1,
+   "loop": false,
+   "bytes": 4592,
+   "note": "UI cursor move"
+  },
+  "sfx/unlock": {
+   "file": "sfx/unlock.ogg",
+   "category": "sfx",
+   "duration": 2.0,
+   "channels": 1,
+   "loop": false,
+   "bytes": 15896,
+   "note": "secret / unlock chime"
+  }
+ }
+}
