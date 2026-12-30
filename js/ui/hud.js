@@ -1,6 +1,7 @@
 import { G, P } from '../core/state.js';
 import { $, clamp, W, H } from '../core/utils.js';
-import { rankFor, FOCUS_MAX } from '../systems/extras.js';
+import { rankFor, FOCUS_MAX, WEAPON_SKILLS, masteryLevel }
+  from '../systems/extras.js';
 // Gothic HUD v7: cached nodes, transform-only bar updates (compositor),
 // interact prompt pill positioned over its world target, tap = interact.
 let C = null; const last = {};
@@ -16,8 +17,24 @@ function cache() { if (C) return C;
     bossBar: document.querySelector('#bossbar i'),
     bossName: document.querySelector('#bossbar .nm'),
     status: $('statusRow'), posture: document.querySelector('#posture i'),
-    focus: document.querySelector('#focus i'), rankBox: $('rankBox'),
+    focus: document.querySelector('#focus i'), focusWrap: $('focus'),
+    rankBox: $('rankBox'), bSkill: $('bSkill'), bStance: $('bStance'),
     rankLetter: $('rankLetter'), rankBar: document.querySelector('#rankBar i') };
+  // v7.1 ornate stance/skill chip (created here; index.html is touch-only).
+  // Gothic gold-rimmed pill under the focus bar: ◆ stance · skill [G] cost.
+  if (C.focusWrap && !$('stanceChip')) {
+    const chip = document.createElement('div'); chip.id = 'stanceChip';
+    chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;' +
+      'margin-top:5px;padding:2px 11px 3px;border-radius:999px;' +
+      'border:1px solid rgba(232,200,119,.75);' +
+      'background:linear-gradient(180deg,rgba(38,28,54,.88),rgba(13,10,22,.92));' +
+      'box-shadow:0 2px 9px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,240,200,.28),' +
+      'inset 0 0 0 3px rgba(224,164,88,.10);color:#f0d48a;' +
+      'font:600 11px/1.5 Vazirmatn,system-ui,sans-serif;letter-spacing:.02em;' +
+      'text-shadow:0 1px 3px rgba(0,0,0,.9);white-space:nowrap;' +
+      'transition:box-shadow .25s,border-color .25s';
+    C.focusWrap.after(chip); C.chip = chip;
+  } else C.chip = $('stanceChip');
   if (C.prompt) C.prompt.addEventListener('pointerdown', e => {
     e.preventDefault(); G.pressed.interact = true; });
   return C; }
@@ -42,6 +59,53 @@ export function updateHUD() { const c = cache();
   const ex = G.progress?.extras;
   const fMax = FOCUS_MAX + (ex?.focusMaxBonus || 0);
   setScale(c.focus, 'focus', (ex?.focus || 0) / fMax);
+  // v7.1: weapon-skill readiness — focus bar + touch button glow when the
+  // skill is truly usable (mastery + focus + cooldown), chip names stance.
+  { const w = G.progress?.weapon || 'longsword', sk = WEAPON_SKILLS[w];
+    const fa = G.lang === 'fa', lv = masteryLevel(ex?.mastery?.[w]?.xp || 0);
+    const cd = Math.max(0, P.skillCD || 0);
+    const ready = !!sk && G.state === 'play' && lv >= sk.unlockMastery &&
+      (ex?.focus || 0) >= sk.focusCost && cd <= 0 && !P.dead;
+    const pulse = ready ? (0.65 + 0.35 * Math.sin(G.time * 7)).toFixed(2) : 0;
+    const glowKey = ready ? 'r' + pulse : cd > 0 ? 'cd' : 'off';
+    if (last.glow !== glowKey) { last.glow = glowKey;
+      if (c.focusWrap) { c.focusWrap.style.boxShadow = ready
+          ? `0 0 ${10 + pulse * 14}px rgba(196,166,255,${pulse}),` +
+            '0 0 4px rgba(232,200,119,.9)' : '';
+        c.focusWrap.style.filter = ready
+          ? `brightness(${1.15 + pulse * 0.45})` : ''; }
+      if (c.bSkill) { c.bSkill.style.boxShadow = ready
+          ? `0 0 ${14 + pulse * 18}px rgba(196,166,255,${pulse}),` +
+            'inset 0 0 0 4px rgba(232,200,119,.35),0 3px 11px rgba(0,0,0,.65)'
+          : '';
+        c.bSkill.style.opacity = cd > 0 ? '.45'
+          : (sk && lv < sk.unlockMastery ? '.62' : '');
+        c.bSkill.style.filter = cd > 0 ? 'grayscale(.7)' : ''; }
+      if (c.chip) { c.chip.style.borderColor = ready
+          ? 'rgba(255,233,168,.98)' : 'rgba(232,200,119,.75)';
+        c.chip.style.boxShadow = ready
+          ? `0 0 ${10 + pulse * 12}px rgba(196,166,255,${pulse}),` +
+            'inset 0 1px 0 rgba(255,240,200,.4)' :
+          '0 2px 9px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,240,200,.28),' +
+          'inset 0 0 0 3px rgba(224,164,88,.10)'; } }
+    const agg = ex?.stance === 'aggressive';
+    if (c.bStance && last.stanceBtn !== (agg + w)) { last.stanceBtn = agg + w;
+      c.bStance.style.boxShadow = agg && w === 'longsword'
+        ? '0 0 16px rgba(255,122,80,.85),inset 0 0 0 4px rgba(255,138,106,.35),' +
+          '0 3px 11px rgba(0,0,0,.65)' : '';
+      c.bStance.style.opacity = w === 'longsword' ? '' : '.5'; }
+    if (c.chip && sk) {
+      const stanceTxt = w === 'longsword'
+        ? (fa ? (agg ? 'تهاجمی' : 'متوازن') : (agg ? 'Aggressive' : 'Balanced'))
+        : '';
+      const skillTxt = lv < sk.unlockMastery
+        ? `${sk.name[G.lang]} · ${fa ? 'تسلط' : 'Mastery'} ${lv}/${sk.unlockMastery}`
+        : cd > 0 ? `${sk.name[G.lang]} · ${cd.toFixed(1)}s`
+        : `${sk.name[G.lang]} [G] · ${Math.floor(ex?.focus || 0)}/${sk.focusCost}`;
+      const chipTxt = '◆ ' + (stanceTxt ? stanceTxt + ' · ' : '') + skillTxt;
+      if (last.chip !== chipTxt) { last.chip = chipTxt;
+        c.chip.textContent = chipTxt;
+        c.chip.style.color = agg && w === 'longsword' ? '#ffb59a' : '#f0d48a'; } } }
   const score = G.rank?.score || 0, rk = rankFor(score);
   const rankOn = score >= 40 && G.state === 'play';
   if (last.rankOn !== rankOn) { last.rankOn = rankOn;

@@ -1,4 +1,4 @@
-# شیطان سپید | White Devil — v7 FULL
+# شیطان سپید | White Devil — v7.1 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the
@@ -33,6 +33,17 @@ harder road of staying human. Four endings — and a hidden fifth.
   crafting, merchant stock + selling at faction/trust prices, 35
   achievements, weapon mastery, focus bar, combat rank, death stats,
   completion %, secret fifth ending, NG+ from the ending screen.
+- **v7.1 completion**: weapon skills that spend Focus (G), longsword
+  stances (T), shieldbearer enemies (guard-break or backstab), projectile
+  deflect, boss intros/replay/challenge modifiers, named sub-areas,
+  shortcuts, destructibles, patrols, backtracking caches, cinematic
+  camera, damage decals, per-boss HP-bar identity, spatial audio,
+  morality music layers, sockets + relic sets, crafting, respec, region
+  drops, reactive merchant stock, multi-ending quests, secret quests,
+  returning NPCs with memory, arena waves with ghost, challenge rooms,
+  daily seeded modifiers (numeric effects), speedrun splits.
+- **Language**: English by default, Persian in settings; first run detects
+  the browser language (fa → Persian), settings choice persists.
 - Staged tutorial, accessibility (reduced motion, contrast, text size,
   difficulty), gamepad, key remapping, quality profiles, touch controls.
 

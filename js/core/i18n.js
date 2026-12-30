@@ -4,7 +4,7 @@ import { $ } from './utils.js';
 export const I18N={
 fa:{subtitle:'شیطان سپید',tag:'انسانی که آرام‌آرام شیطان می‌شود… یا فرشته. انتخاب با توست.',
  continue:'ادامه',newGame:'بازی جدید',settings:'تنظیمات',extras:'افزونه‌ها',boss:'نگهبان دروازه',
- keys:'حرکت ←→ / A D • پرش Space • حمله J • غلت K • دفاع L • درمان Q • تعامل E • توقف Esc • تمام‌صفحه F',
+ keys:'حرکت ←→ / A D • پرش Space • حمله J • غلت K • دفاع L • درمان Q • تعامل E • مهارت G • حالت T • گام سایه V • توقف Esc • تمام‌صفحه F',
  footR:'هر انتخاب، یک سرنوشت',music:'موسیقی',sfx:'صدای بازی',shake:'لرزش صفحه',parts:'برف، مه و ذرات',
  touch:'دکمه‌های لمسی',qual:'کیفیت نور',lang:'زبان',full:'تمام‌صفحه',enter:'ورود',back:'بازگشت',
  low:'کم',mid:'متوسط',high:'زیاد',auto:'خودکار',always:'همیشه',off:'خاموش',light:'سبک',
@@ -23,10 +23,11 @@ fa:{subtitle:'شیطان سپید',tag:'انسانی که آرام‌آرام ش
  endDevil:'تو با شاخ و آتش از دروازه گذشتی. شیطان سپید متولد شد…',
  endMid:'تو هنوز انسانی… اما تا کی؟',approach:'E : نزدیک شو',noFlask:'فلاسک خالی است',parry:'دفع حمله!',
  btnSize:'اندازه دکمه‌های لمسی',btnOp:'شفافیت دکمه‌های لمسی',
- stagger:'دشمن گیج شد!',perfectDodge:'جاخالی کامل!',counter:'ضدحمله!'},
+ stagger:'دشمن گیج شد!',perfectDodge:'جاخالی کامل!',counter:'ضدحمله!',
+ mapT:'نقشه جهان',bagT:'کیف و تجهیزات',skillsT:'مهارت‌ها',journalT:'ژورنال و مأموریت‌ها',savesT:'ذخیره‌ها',shrineT:'زیارتگاه',reduced:'کاهش حرکت',contrast:'کنتراست بالا',textSize:'اندازه متن',diff:'سختی',easy:'آسان',normal:'معمولی',hard:'سخت',remap:'تغییر کلید حمله',ngPlus:'بازی تازه+ (NG+)',loading:'در حال آماده‌سازی…',continue2:'ادامه ▾'},
 en:{subtitle:'SHEYTAN-E SEPID',tag:'A man slowly becoming a devil… or an angel. The choice is yours.',
  continue:'Continue',newGame:'New Game',settings:'Settings',extras:'Extras',boss:'GATE GUARDIAN',
- keys:'Move ←→ / A D • Jump Space • Attack J • Roll K • Block L • Heal Q • Interact E • Pause Esc • Fullscreen F',
+ keys:'Move ←→ / A D • Jump Space • Attack J • Roll K • Block L • Heal Q • Interact E • Skill G • Stance T • Shadow Dash V • Pause Esc • Fullscreen F',
  footR:'EVERY CHOICE, A DESTINY',music:'Music',sfx:'Sound FX',shake:'Screen shake',parts:'Snow, fog & particles',
  touch:'Touch buttons',qual:'Light quality',lang:'Language',full:'Fullscreen',enter:'Enter',back:'Back',
  low:'Low',mid:'Medium',high:'High',auto:'Auto',always:'Always',off:'Off',light:'Light',
@@ -45,7 +46,8 @@ en:{subtitle:'SHEYTAN-E SEPID',tag:'A man slowly becoming a devil… or an angel
  endDevil:'You crossed with horns and fire. The White Devil is born…',
  endMid:'Still human… but for how long?',approach:'E : approach',noFlask:'Flask is empty',parry:'Parried!',
  btnSize:'Touch button size',btnOp:'Touch button opacity',
- stagger:'Staggered!',perfectDodge:'Perfect dodge!',counter:'Counter!'}};
+ stagger:'Staggered!',perfectDodge:'Perfect dodge!',counter:'Counter!',
+ mapT:'World Map',bagT:'Bag & Equipment',skillsT:'Skills',journalT:'Journal & Quests',savesT:'Save Slots',shrineT:'Shrine',reduced:'Reduced motion',contrast:'High contrast',textSize:'Text size',diff:'Difficulty',easy:'Easy',normal:'Normal',hard:'Hard',remap:'Remap attack key',ngPlus:'New Game+ (NG+)',loading:'Preparing…',continue2:'Continue ▾'}};
 export function applyLang(){document.documentElement.lang=G.lang;
  document.documentElement.dir=G.lang==='fa'?'rtl':'ltr';
  document.querySelectorAll('[data-i]').forEach(e=>{const k=e.dataset.i;

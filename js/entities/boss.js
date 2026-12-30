@@ -1,10 +1,14 @@
 import { G, P } from '../core/state.js';
 import { clamp, approach, rnd } from '../core/utils.js';
-import { sfx, audioEvent } from '../audio.js';
+import { sfx, audioEvent, playSpatial, setMusicIntensity } from '../audio.js';
+import { extrasState, normalizeChallengeMods, challengeModCount,
+  startBossIntro, showNotice, GY } from '../world/level.js';
+export { startBossReplay, cancelBossReplay, bossReplayList }
+  from '../world/level.js';
 import { collide } from '../engine/physics.js';
 import { hurtPlayer, tickStatus } from './player.js';
 import { updateBossBar } from '../ui/hud.js';
-import { burst, addShake } from '../systems/particles.js';
+import { burst, addShake, addDecal } from '../systems/particles.js';
 import { makeEnemyProjectile } from '../systems/progression.js';
 import { scalingFor } from '../systems/difficulty.js';
 // Bosses (audit3 #4/#5/#6): per-boss attack libraries + identity mechanics.
@@ -94,7 +98,8 @@ export function resolveBossDamage(e, dmg, hit = {}) {
       exposeWeakPoint(e, 3.2, 2.0);
       e.state = 'stagger'; e.st = 0; e.finisherT = 2.4;
       burst(e.x, e.y + 20, 40, '#cfe4ff', 220, 0.9, 60, 3);
-      addShake(0.6); sfx.parry?.();
+      addDecal(e.x, GY + 2, 'rubble', 30);
+      addShake(0.6); playSpatial('parry', e.x, e.y + 20);
     }
     return { damage: Math.max(1, Math.round(out)), weakHit, armorBroken,
       armorLeft: e.armor };
@@ -119,11 +124,71 @@ export function executeFinisher(e, player = P) {
   if (e.id === 'frost-guardian') { e.armor = Math.round(e.maxArmor * 0.5);
     e.armorBroken = false; }
   burst(e.x, e.y + 24, 46, '#ffe9a8', 240, 1.0, 40, 3);
-  addShake(0.7); G.hitstop = Math.max(G.hitstop, 0.14); sfx.kill?.();
+  addDecal(e.x, GY + 2, 'blood', 36);
+  addShake(0.7); G.hitstop = Math.max(G.hitstop, 0.14);
+  playSpatial('kill', e.x, e.y + 24);
   return { ok: true, damage: dmg, killed: e.hp <= 0 };
 }
 function spawnProj(e, o) {
   G.projectiles.push(makeEnemyProjectile({ source: e.id, ...o }));
+}
+// ------------------------------------------- challenge modifiers (v7.1)
+// extras.challengeMods (or the replay's mods) snapshot at fight start:
+// no-heal (flask use fails), no-hit (any hp loss fails), weapon-lock
+// (changing / wrong weapon fails), timer (expiry fails). Failing never
+// ends the fight; success pays bonus souls in level.js settleBossDown().
+function startChallenge(e) {
+  const ex = extrasState();
+  const mods = normalizeChallengeMods(
+    e.replay && ex.bossReplay?.mods ? ex.bossReplay.mods : ex.challengeMods);
+  e.challenge = { mods, failed: false, failReason: '', elapsed: 0,
+    timeLeft: mods.timer || 0, startHp: P.hp, startFlasks: P.flasks,
+    lockedWeapon: typeof mods.weaponLock === 'string' ? mods.weaponLock
+      : mods.weaponLock ? (G.progress?.weapon || 'longsword') : null };
+  if (e.challenge.lockedWeapon &&
+      (G.progress?.weapon || 'longsword') !== e.challenge.lockedWeapon)
+    failChallenge(e, G.lang === 'fa' ? 'سلاح قفل‌شده در دست نیست'
+      : 'Locked weapon not in hand');
+}
+function failChallenge(e, reason) {
+  const ch = e.challenge;
+  if (!ch || ch.failed || challengeModCount(ch.mods) === 0) return;
+  ch.failed = true; ch.failReason = reason;
+  showNotice(G.lang === 'fa' ? 'چالش شکست خورد' : 'CHALLENGE FAILED',
+    reason, '#c96a6a', 2.8);
+  playSpatial('telegraph', e.x, e.y + 20);
+}
+function tickChallenge(e, dt) {
+  const ch = e.challenge;
+  if (!ch || e.dead) return;
+  ch.elapsed += dt;
+  if (ch.failed) return;
+  const faL = G.lang === 'fa';
+  if (ch.mods.noHit && P.hp < ch.startHp - 0.5)
+    failChallenge(e, faL ? 'آسیب خوردی' : 'You took a hit');
+  else if (ch.mods.noHeal && (P.flasks < ch.startFlasks || P.healT > 0))
+    failChallenge(e, faL ? 'درمان کردی' : 'You healed');
+  else if (ch.lockedWeapon &&
+      (G.progress?.weapon || 'longsword') !== ch.lockedWeapon)
+    failChallenge(e, faL ? 'سلاح عوض شد' : 'Weapon changed');
+  else if (ch.mods.timer > 0) {
+    ch.timeLeft = Math.max(0, ch.mods.timer - ch.elapsed);
+    if (ch.timeLeft <= 0)
+      failChallenge(e, faL ? 'زمان تمام شد' : 'Time expired');
+  }
+  if (P.hp > ch.startHp) ch.startHp = P.hp; // angel-form heal is not a hit
+}
+function resetBoss(e) { // leash: hero fled / died -> boss sleeps, full reset
+  e.hp = e.maxhp; e._lastHp = e.hp; e.phase = 1; e.awake = false;
+  e.state = 'sleep'; e.st = 0; e.vx = e.vy = 0; e.x = e.home;
+  e.y = GY - 58; e.dir = -1; e.weakT = 0; e.weak = null; e.finisherT = 0;
+  e.heat = 0; e.gravityT = 0; e.arenaShift = 0; e.roared = false;
+  e.introDone = false; e.challenge = null; e.poise = e.maxPoise;
+  if (e.id === 'frost-guardian') { e.armor = e.maxArmor; e.armorBroken = false; }
+  e.arena = [e.home - 340, e.home + 280];
+  if (typeof document !== 'undefined')
+    document.getElementById('bossbar')?.classList.add('hidden');
+  setMusicIntensity(0);
 }
 export function updateBoss(e, dt) {
   const dx = P.x - e.x, adx = Math.abs(dx), dy = Math.abs(P.y - e.y);
@@ -133,6 +198,20 @@ export function updateBoss(e, dt) {
   if (e.weakT > 0) e.weakT -= dt;
   if (e.finisherT > 0) e.finisherT -= dt;
   if (!e.awake) { collide(e, dt); return; }
+  // Boss intro (v7.1): name card + camera focus, skippable, boss frozen.
+  if (!e.introDone) {
+    e.introDone = true; e.state = 'idle'; e.st = 0; e.vx = 0;
+    startBossIntro(e); collide(e, dt); return;
+  }
+  if (G.cinematic?.kind === 'boss') { e.vx = 0; collide(e, dt); return; }
+  if (!e.challenge) startChallenge(e);
+  tickChallenge(e, dt);
+  // Leash: fleeing far from the arena (or dying) resets the fight cleanly.
+  if (P.dead || P.x < (e.arena?.[0] ?? e.home - 340) - 320) {
+    resetBoss(e); return;
+  }
+  e._musT = (e._musT || 0) - dt;
+  if (e._musT <= 0) { e._musT = 0.6; setMusicIntensity(2); }
   if (e.state === 'stagger') { e.st += dt; e.vx = approach(e.vx, 0, 2400 * dt);
     e.finisherT = Math.max(e.finisherT || 0, 1.9 - e.st); // #5 window
     collide(e, dt);
@@ -140,7 +219,7 @@ export function updateBoss(e, dt) {
       e.finisherT = 0; } return; }
   const newPhase = e.hp < e.maxhp * 0.35 ? 3 : e.hp < e.maxhp * 0.65 ? 2 : 1;
   if (newPhase !== e.phase) { e.phase = newPhase;
-    sfx.boss(); audioEvent('boss.phase.changed'); addShake(0.65);
+    playSpatial('boss', e.x, e.y + 24, { range: 980 }); addShake(0.65);
     G.hitstop = Math.max(G.hitstop, 0.12);
     burst(e.x, e.y + 26, 46, e.phase === 3 ? '#ff5a8a' : '#e8c9ff', 230, 1.0, 40, 3);
     if (e.id === 'abyss-sovereign') shiftArena(e);
@@ -165,7 +244,7 @@ export function updateBoss(e, dt) {
     (base + (e.phase === 3 ? 5 : 0)) * sc.bossDamageMul));
   if (e.state === 'windup') { e.st += dt; e.vx = 0;
     const tele = atk.tele * (e.phase === 3 ? 0.78 : 1) * sc.telegraphMul;
-    if (e.st >= tele) { setSt('active'); sfx.swing();
+    if (e.st >= tele) { setSt('active'); playSpatial('swing', e.x, e.y + 24);
       if (e.id === 'ashen-warden') e.heat = clamp((e.heat || 0) + 14, 0, 100);
       if (e.atkName === 'leap' || e.atkName === 'slam') {
         e.vy = e.atkName === 'slam' ? -380 : -600; e.vx = e.dir * 200; }
@@ -176,15 +255,16 @@ export function updateBoss(e, dt) {
             kind: holy ? 'holy' : 'abyss', damage: dmgOf(atk.dmg),
             damageType: holy ? 'holy' : 'abyssal',
             status: holy ? null : 'curse', buildup: 25 });
-        sfx.shoot();
+        playSpatial('shoot', e.x, e.y + 14);
         if (holy) exposeWeakPoint(e, 1.8, 1.7); } // halo exposed
       if (e.atkName === 'wave' || e.atkName === 'flameWave') {
         spawnProj(e, { x: e.x + e.dir * 36, y: 300, vx: e.dir * 260, vy: 0,
           kind: e.atkName === 'flameWave' ? 'flame' : 'wave', ground: true,
           damage: dmgOf(atk.dmg), damageType: 'fire',
           status: 'burn', buildup: 35 });
-        sfx.land(); addShake(0.4); }
-      if (e.atkName === 'gravity') { e.gravityT = 1.6; sfx.telegraph?.();
+        playSpatial('land', e.x, GY); addShake(0.4);
+        addDecal(e.x + e.dir * 44, GY + 2, 'scorch', 30); }
+      if (e.atkName === 'gravity') { e.gravityT = 1.6; playSpatial('telegraph', e.x, e.y + 20);
         burst(e.x, e.y + 20, 30, '#f0d48a', 160, 0.8, 0, 2); }
       if (e.atkName === 'teleport') {
         burst(e.x, e.y + 26, 24, '#c4a6ff', 170, 0.6, 0, 2);
@@ -194,14 +274,14 @@ export function updateBoss(e, dt) {
         for (let i = 0; i < 5; i++)
           spawnProj(e, { x: P.x + (i - 2) * 46, y: P.y - 130, vx: 0, vy: 300,
             kind: 'holy', damage: dmgOf(atk.dmg), damageType: 'holy' });
-        sfx.shoot(); }
+        playSpatial('shoot', e.x, e.y + 10); }
       if (e.atkName === 'emberRain') {
         for (let i = 0; i < 6; i++)
           spawnProj(e, { x: e.x + (rnd() - 0.5) * 520, y: e.y - 150,
             vx: (rnd() - 0.5) * 60, vy: 260, kind: 'flame',
             damage: dmgOf(atk.dmg), damageType: 'fire',
             status: 'burn', buildup: 30 });
-        sfx.shoot(); }
+        playSpatial('shoot', e.x, e.y + 10); }
       if (e.atkName === 'voidRift') {
         spawnProj(e, { x: P.x, y: 300, vx: 0, vy: 0, kind: 'rift',
           ground: true, life: 2.2, r: 26, damage: dmgOf(atk.dmg),
@@ -227,7 +307,8 @@ export function updateBoss(e, dt) {
     const dur = e.atkName === 'charge' ? 0.42
       : e.atkName === 'slam' ? 0.9 : 0.2;
     if (e.atkName === 'slam' && e.onG && e.st > 0.25 && !e.landed) {
-      e.landed = true; sfx.land(); addShake(0.55);
+      e.landed = true; playSpatial('land', e.x, GY); addShake(0.55);
+      addDecal(e.x, GY + 2, 'scorch', 34);
       burst(e.x, e.y + 58, 26, '#d7e2f0', 190, 0.6, 160, 2);
       if (adx < 105 && P.onG && !e.hitDone) { e.hitDone = true;
         hurtPlayer(dmgOf(atk.dmg), false, e.x, { guardBreak: true }); }
@@ -243,7 +324,7 @@ export function updateBoss(e, dt) {
   else if (adx > 88) { e.dir = Math.sign(dx); e.vx = e.dir * spd; }
   else if (e.cd <= 0) { e.dir = Math.sign(dx) || e.dir;
     e.atkName = pickAttack(e, adx); e.comboLeft = e.phase; setSt('windup');
-    sfx.telegraph(); }
+    playSpatial('telegraph', e.x, e.y + 24); }
   else e.vx = 0;
   if (e.cd > 0) e.cd -= dt;
   collide(e, dt);

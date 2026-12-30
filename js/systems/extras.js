@@ -19,8 +19,10 @@
 // the *_ALIASES / fallback tables below are the integrator's explicit fix.
 import {
   WEAPONS, RELICS, SKILL_BY_ID, ITEMS, ENEMY_LOOT, STATUS_DEFS,
-  DAMAGE_TYPES, ENEMY_RESISTANCES, EFFECT_KEYS,
+  DAMAGE_TYPES, ENEMY_RESISTANCES, EFFECT_KEYS, REGION_MATERIAL_DROPS,
+  weaponTier,
 } from './progression.js';
+export { weaponTier };
 import { NPCS, QUESTS, DECISIONS, ENDINGS, CODEX, FACTIONS } from './narrative.js';
 import { REGION_ORDER } from '../world/regions/index.js';
 
@@ -40,7 +42,7 @@ export const BOSS_DEFS = { // mirror world/level.js (hp/poise/souls) + soul item
   'ashen-warden': { hp: 680, poise: 16, souls: 1800, region: 'ashen', soulItem: 'ashen_warden_soul', ability: null },
   'abyss-sovereign': { hp: 900, poise: 18, souls: 3000, region: 'abyss', soulItem: 'abyss_sovereign_soul', ability: null },
 };
-export const ENEMY_TYPES = ['husk', 'cultist', 'wraith', 'brute', 'acolyte', 'thorn', 'ember', 'shade', 'boss'];
+export const ENEMY_TYPES = ['husk', 'cultist', 'wraith', 'brute', 'acolyte', 'thorn', 'ember', 'shade', 'shieldbearer', 'boss'];
 // audit3 P0 #11: acolyte/thorn/ember/shade have no resistances/loot yet.
 // These are the proposed rows; integrator merges them into progression.js
 // (or reads them through resistanceFor()/lootFor() below until then).
@@ -603,7 +605,7 @@ export function completionBreakdown(progress = {}, extras = {}, totals = {}) {
     regions: [snap.regionsDiscovered, int(t.regions, REGION_ORDER.length)],
     bosses: [snap.bossesDead, int(t.bosses, BOSS_IDS.length)],
     quests: [snap.questsDone, int(t.quests, QUESTS.length)],
-    relics: [snap.relicsOwned, int(t.relics, Object.keys(RELICS).length + Object.keys(RISK_RELICS).length)],
+    relics: [snap.relicsOwned, int(t.relics, uniq([...Object.keys(RELICS), ...Object.keys(RISK_RELICS)]).length)],
     skills: [snap.skillsOwned, int(t.skills, Object.keys(SKILL_BY_ID).length)],
     secrets: [snap.secretsFound, int(t.secrets, 10)],
     shrines: [snap.shrinesLit, int(t.shrines, 15)],
@@ -631,6 +633,17 @@ export const CHALLENGES = [
   { id: 'risk_boss', kind: 'boss', name: L('قمار با مرگ', 'Death Gamble'), rule: { riskRelicEquipped: true }, reward: { souls: 1000 } },
   { id: 'pacifist_region', kind: 'region', name: L('گذر آرام', 'Quiet Passing'), rule: { maxKills: 0 }, reward: { souls: 700 } },
 ];
+const CHALLENGE_DESCS = {
+  no_hit_boss: L('یک باس را بدون حتی یک خراش بکش.', 'Kill a boss without a single scratch.'),
+  no_flask_region: L('یک منطقه را بدون نوشیدن فلاسک تمام کن.', 'Clear a region without drinking a flask.'),
+  deathless_run: L('کل عبور را بدون مرگ تمام کن.', 'Finish the whole crossing without dying.'),
+  rank_s_arena: L('در میدان به رتبهٔ S برس.', 'Reach rank S in the arena.'),
+  speedrun_region: L('یک منطقه را زیر چهار دقیقه تمام کن.', 'Clear a region in under four minutes.'),
+  fists_only: L('باس را با مشت خالی بکش.', 'Kill a boss with bare fists.'),
+  risk_boss: L('با یک یادگار خطرناک باس را بکش.', 'Kill a boss wearing a risk relic.'),
+  pacifist_region: L('از یک منطقه بدون کشتن هیچ‌کس رد شو.', 'Cross a region killing no one.'),
+};
+for (const c of CHALLENGES) c.desc = CHALLENGE_DESCS[c.id] || L('', '');
 export const CHALLENGE_BY_ID = Object.fromEntries(CHALLENGES.map(c => [c.id, c]));
 export function evaluateChallenge(challengeId, run = {}) {
   const c = CHALLENGE_BY_ID[challengeId];
@@ -671,12 +684,42 @@ export function dailySeed(date = new Date()) {
   for (const ch of key) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
   return { key, seed: h >>> 0 };
 }
+export const DAILY_MODIFIERS = {
+  fog: { name: L('مه غلیظ', 'Thick Fog'),
+    desc: L('دید کمتر، روح بیشتر (+۱۵٪).', 'Shorter sight, richer souls (+15%).'),
+    soulsMul: 1.15 },
+  blood_moon: { name: L('ماه خونین', 'Blood Moon'),
+    desc: L('دشمنان خشن‌ترند (+۲۰٪ آسیب) اما روحشان بیشتر است (+۲۵٪).',
+      'Enemies hit harder (+20%) but yield more souls (+25%).'),
+    enemyDamageMul: 1.2, soulsMul: 1.25 },
+  frostbite: { name: L('سرمازدگی', 'Frostbite'),
+    desc: L('سرما در استخوان‌هاست؛ استقامت کندتر برمی‌گردد.',
+      'Cold in the bones; stamina returns slower.'), staminaRegenMul: 0.8 },
+  silent_bells: { name: L('زنگ‌های خاموش', 'Silent Bells'),
+    desc: L('زیارتگاه‌ها فلاسک کمتر می‌دهند، اما تمرکز تندتر پر می‌شود.',
+      'Shrines give fewer flasks, but focus fills faster.'), focusGainMul: 1.3 },
+  rich_souls: { name: L('روح‌های سرگردان', 'Wandering Souls'),
+    desc: L('روح دریافتی +۴۰٪، امروز فقط.', 'Souls gained +40%, today only.'),
+    soulsMul: 1.4 },
+  glass_skin: { name: L('پوست شیشه‌ای', 'Glass Skin'),
+    desc: L('آسیب تو +۲۵٪، آسیب دریافتی +۲۵٪.', 'Your damage +25%, damage taken +25%.'),
+    damageMul: 1.25, playerDamageTakenMul: 1.25 },
+  heavy_air: { name: L('هوای سنگین', 'Heavy Air'),
+    desc: L('غلت گران‌تر، دفع قوی‌تر.', 'Rolls cost more, parries hit harder.'),
+    rollCostMul: 1.3, counterMul: 1.3 },
+};
 export function dailyChallenge(date = new Date()) {
   const { key, seed } = dailySeed(date), rnd = mulberry32(seed);
-  return { date: key, seed,
-    challenge: CHALLENGES[Math.floor(rnd() * CHALLENGES.length)].id,
-    region: REGION_ORDER[Math.floor(rnd() * REGION_ORDER.length)],
-    modifier: ['fog', 'blood_moon', 'frostbite', 'silent_bells', 'rich_souls'][Math.floor(rnd() * 5)] };
+  const challenge = CHALLENGES[Math.floor(rnd() * CHALLENGES.length)].id;
+  const region = REGION_ORDER[Math.floor(rnd() * REGION_ORDER.length)];
+  const pool = Object.keys(DAILY_MODIFIERS);
+  const modifiers = [];
+  while (modifiers.length < 2) {
+    const m = pool[Math.floor(rnd() * pool.length)];
+    if (!modifiers.includes(m)) modifiers.push(m);
+  }
+  return { date: key, seed, challenge, region,
+    modifier: modifiers[0], modifiers };
 }
 // NG+ scaling (audit3 P0 #7): replaces the ad-hoc boss hp *1.4^ng in level.js.
 export const ngPlusScaling = ng => { const n = clamp(int(ng), 0, 9); return {
@@ -710,8 +753,9 @@ export function secretEndingCheck(progress = {}, extras = {}) {
   const decisions = arr(p.decisions).map(d => (typeof d === 'string' ? d : d && d.choice));
   for (const flag of ['spare_wounded', 'escort_child', 'open_chest'])
     if (!decisions.includes(flag)) missing.push({ id: 'decision:' + flag });
-  const questsDone = Object.values(obj(p.quests)).filter(v => int(v) >= 3).length;
-  if (questsDone < QUESTS.length) missing.push({ id: 'quests', have: questsDone, need: QUESTS.length });
+  const mainQuests = QUESTS.filter(q => !q.secret);
+  const questsDone = mainQuests.filter(q => int(obj(p.quests)[q.id]) >= 3).length;
+  if (questsDone < mainQuests.length) missing.push({ id: 'quests', have: questsDone, need: mainQuests.length });
   if (uniq(arr(p.secrets)).length < 8) missing.push({ id: 'secrets', have: uniq(arr(p.secrets)).length, need: 8 });
   const bosses = uniq(arr(p.bossesDead).filter(id => BOSS_IDS.includes(id))).length;
   if (bosses < BOSS_IDS.length) missing.push({ id: 'bosses', have: bosses, need: BOSS_IDS.length });
@@ -752,10 +796,40 @@ export const MERCHANT_STOCK = {
   ashen: ['firebomb', 'pale_iron', 'ember_heart'],
   abyss: ['frost_bomb', 'soul_shard', 'grave_ash'],
 };
-export function merchantStock(regionId, ngPlus = 0) {
-  const base = MERCHANT_STOCK[regionId] || MERCHANT_STOCK.frostfall;
-  const priceMul = 1 + clamp(int(ngPlus), 0, 9) * 0.1;
-  return base.map(id => ({ id, price: Math.round(Math.max(40, (ALL_ITEMS()[id]?.soulValue || 40) * 2) * priceMul),
+// v7.1: stock reacts to story + reputation. ctx (all optional):
+// { morality, factions:{light,forsaken,abyss}, trust, bossesDead:[],
+//   questOutcomes:{questId:outcomeId} } — old callers (region, ng) unchanged.
+// Rows: { id, price, sell, tag } tag: base|trusted|holy|abyssal|spoils|story.
+export function merchantStock(regionId, ngPlus = 0, ctx = {}) {
+  const c = obj(ctx), factions = obj(c.factions), outcomes = obj(c.questOutcomes);
+  const rows = new Map();
+  const add = (id, tag) => {
+    if (!ALL_ITEMS()[id]) return;
+    if (rows.has(id)) { if (tag !== 'base') rows.get(id).tag = tag; return; }
+    rows.set(id, { id, tag });
+  };
+  for (const id of MERCHANT_STOCK[regionId] || MERCHANT_STOCK.frostfall) add(id, 'base');
+  const trust = num(c.trust), forsaken = num(factions.forsaken);
+  if (trust >= 30 || forsaken >= 20) { add('soul_shard', 'trusted'); add('pale_iron', 'trusted'); }
+  if (num(c.morality) > 25) { add('cleansing_salt', 'holy'); add('holy_blood_flask', 'holy'); }
+  if (num(c.morality) < -25) { add('grave_ash', 'abyssal'); add('firebomb', 'abyssal'); }
+  if (num(factions.light) >= 20) add('holy_blood_flask', 'story');
+  if (num(factions.abyss) >= 20) add('ember_heart', 'story');
+  if (outcomes.price_of_ash === 'return_sealed') add('frost_crystal', 'story');
+  if (outcomes.cold_iron === 'forge_relit') add('pale_iron', 'story');
+  if (outcomes.bishops_confession === 'read_aloud') add('cleansing_salt', 'story');
+  const regionBoss = Object.entries(BOSS_DEFS).find(([, b]) => b.region === regionId)?.[0];
+  if (regionBoss && arr(c.bossesDead).includes(regionBoss)) add('pale_iron', 'spoils');
+  // reputation price factor: trusted/forsaken favour discounts, a robbed
+  // merchant (open_and_share) raises prices. Clamped, arbitrage-safe.
+  let repMul = 1 - clamp(trust, -50, 100) * 0.001 - clamp(forsaken, -50, 50) * 0.001;
+  if (outcomes.price_of_ash === 'open_and_share') repMul += 0.15;
+  if (outcomes.price_of_ash === 'burn_chest') repMul += 0.08;
+  repMul = clamp(repMul, 0.8, 1.25);
+  const priceMul = (1 + clamp(int(ngPlus), 0, 9) * 0.1) * repMul;
+  return [...rows.values()].map(({ id, tag }) => ({ id, tag,
+    price: Math.max(sellPrice(id) + 5,
+      Math.round(Math.max(40, (ALL_ITEMS()[id]?.soulValue || 40) * 2) * priceMul)),
     sell: sellPrice(id) }));
 }
 // Sanity report: can a player afford the next upgrade from one region clear?
@@ -903,7 +977,19 @@ export const defaultExtras = () => ({ achievements: [], mastery: {}, focus: 0,
   deathStats: { deaths: 0, byRegion: {}, byCause: {}, byBoss: {},
     soulsLostTotal: 0, echoesRecovered: 0, echoesLost: 0,
     survivalTotal: 0, longestSurvival: 0 },
-  difficulty: 'normal', dailyBest: {} });
+  difficulty: 'normal', dailyBest: {},
+  // v7.1 fields (other slices read these; all safe-defaulted/clamped):
+  stance: 'balanced',        // combat stance: 'balanced'|'aggressive' (player.js)
+  shortcuts: [],             // opened shortcut ids (world/level.js shape)
+  broken: [],                // broken destructible ids (world/level.js shape)
+  backtrackOpened: [], bossIntroSeen: [], zonesSeen: [],
+  challengeWins: {}, challengeBest: {}, bossReplayWins: {},
+  challengeMods: null,       // active challenge/daily modifier set (below)
+  bossReplay: { bossId: null, unlocked: [], best: {}, attempts: {}, lastMods: [] },
+  arena: { active: false, wave: 0, startedPlayTime: 0, ghost: [], ghostBest: [] },
+  speedrun: { running: false, startPlayTime: 0, elapsed: 0,
+    splits: {}, best: {}, bestTotal: 0, finished: false },
+  attrPoints: 0 });          // unspent attribute points (respec refund)
 const clampMap = (m, keys, lo, hi) => Object.fromEntries(
   Object.entries(obj(m)).filter(([k]) => keys.includes(k))
     .map(([k, v]) => [k, clamp(int(v), lo, hi)]));
@@ -944,6 +1030,52 @@ export function validateExtras(raw) {
   out.dailyBest = Object.fromEntries(Object.entries(obj(s.dailyBest)).slice(0, 60)
     .filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k))
     .map(([k, v]) => [k, clamp(num(v), 0, 1e7)]));
+  // ---- v7.1 fields ----
+  // combat slice persists 'balanced'|'aggressive'; morality-stance values
+  // are also preserved so neither slice clobbers the other's save.
+  out.stance = ['balanced', 'aggressive', 'auto', 'human', 'holy', 'abyssal']
+    .includes(s.stance) ? s.stance : 'balanced';
+  const idKey = k => typeof k === 'string' && k.length > 0 && k.length <= 80;
+  // world/level.js stores these as id arrays; accept the {} map shape too
+  // (keys with truthy values) and normalise to arrays so neither slice's
+  // save is wiped by the other's validator.
+  const idList = v => uniq((Array.isArray(v) ? v
+    : Object.entries(obj(v)).filter(([, x]) => x === true).map(([k]) => k))
+    .filter(idKey)).slice(0, 200);
+  out.shortcuts = idList(s.shortcuts);
+  out.broken = idList(s.broken);
+  out.backtrackOpened = idList(s.backtrackOpened);
+  out.bossIntroSeen = idList(s.bossIntroSeen);
+  out.zonesSeen = idList(s.zonesSeen);
+  const winMap = m => Object.fromEntries(Object.entries(obj(m)).slice(0, 60)
+    .filter(([k]) => idKey(k))
+    .map(([k, v]) => [k, v === true ? true : clamp(num(v), 0, 1e7)]));
+  out.challengeWins = winMap(s.challengeWins);
+  out.challengeBest = winMap(s.challengeBest);
+  out.bossReplayWins = winMap(s.bossReplayWins);
+  out.challengeMods = validateChallengeMods(s.challengeMods);
+  const br = obj(s.bossReplay);
+  out.bossReplay = {
+    bossId: BOSS_IDS.includes(br.bossId) ? br.bossId : null,
+    unlocked: uniq(arr(br.unlocked).filter(id => BOSS_IDS.includes(id))),
+    best: clampMap(br.best, BOSS_IDS, 0, 1e7),
+    attempts: clampMap(br.attempts, BOSS_IDS, 0, 99999),
+    lastMods: uniq(arr(br.lastMods).filter(id => BOSS_REPLAY_MODS[id])).slice(0, 6) };
+  const ar = obj(s.arena);
+  out.arena = { active: !!ar.active,
+    wave: clamp(int(ar.wave), 0, ARENA_WAVES.length),
+    startedPlayTime: clamp(num(ar.startedPlayTime), 0, 1e7),
+    ghost: validateGhost(ar.ghost), ghostBest: validateGhost(ar.ghostBest) };
+  const sr = obj(s.speedrun);
+  const splitMap = m => Object.fromEntries(Object.entries(obj(m))
+    .filter(([k]) => REGION_ORDER.includes(k))
+    .map(([k, v]) => [k, clamp(num(v), 0, 1e7)]));
+  out.speedrun = { running: !!sr.running,
+    startPlayTime: clamp(num(sr.startPlayTime), 0, 1e7),
+    elapsed: clamp(num(sr.elapsed), 0, 1e7),
+    splits: splitMap(sr.splits), best: splitMap(sr.best),
+    bestTotal: clamp(num(sr.bestTotal), 0, 1e7), finished: !!sr.finished };
+  out.attrPoints = clamp(int(s.attrPoints), 0, 999);
   return out;
 }
 
@@ -1078,4 +1210,235 @@ export function progressIdIssues(progress = {}, { applyFixes = false } = {}) {
   for (const id of arr(p.endings)) if (!ENDINGS[id] && id !== 'white_devil') bad('endings', id);
   for (const id of arr(p.discovered)) if (!REGION_ORDER.includes(id)) bad('discovered', id);
   return issues;
+}
+
+// ------------------------------------------------------------ v7.1 slice
+// Effect formatting for menus (bag sets / gems / stance cards).
+export const EFFECT_LABELS = {
+  maxHp: L('حداکثر جان', 'Max HP'), maxStamina: L('استقامت', 'Stamina'),
+  staminaRegen: L('بازیابی استقامت', 'Stamina regen'),
+  moveSpeedMul: L('سرعت حرکت', 'Move speed'), rollCostMul: L('هزینهٔ غلت', 'Roll cost'),
+  flaskCount: L('فلاسک', 'Flasks'), flaskHeal: L('درمان فلاسک', 'Flask heal'),
+  relicSlots: L('اسلات یادگار', 'Relic slots'), poise: L('تعادل', 'Poise'),
+  defense: L('دفاع', 'Defense'), damageMul: L('آسیب', 'Damage'),
+  physicalDamageMul: L('آسیب فیزیکی', 'Physical damage'),
+  holyDamageMul: L('آسیب مقدس', 'Holy damage'),
+  abyssalDamageMul: L('آسیب مغاکی', 'Abyssal damage'),
+  fireDamageMul: L('آسیب آتش', 'Fire damage'),
+  frostDamageMul: L('آسیب سرما', 'Frost damage'),
+  curseDamageMul: L('آسیب نفرین', 'Curse damage'),
+  critChance: L('ضربهٔ بحرانی', 'Crit chance'), critMul: L('ضریب بحرانی', 'Crit multiplier'),
+  counterMul: L('ضدحمله', 'Counter'), parryWindow: L('پنجرهٔ دفع', 'Parry window'),
+  soulsGainMul: L('روح دریافتی', 'Souls gained'),
+  bleedBuildup: L('خون‌ریزی', 'Bleed'), frostBuildup: L('سرمازدگی', 'Frostbite'),
+  burnBuildup: L('سوختگی', 'Burn'), curseBuildup: L('نفرین', 'Curse'),
+  corruptionBuildup: L('فساد', 'Corruption'),
+  statusResist: L('مقاومت وضعیت', 'Status resist'),
+};
+const PCT_KEYS = new Set(['moveSpeedMul', 'rollCostMul', 'defense', 'damageMul',
+  'physicalDamageMul', 'holyDamageMul', 'abyssalDamageMul', 'fireDamageMul',
+  'frostDamageMul', 'curseDamageMul', 'critChance', 'soulsGainMul', 'statusResist']);
+export function formatEffect(key, value, lang = 'fa') {
+  const label = EFFECT_LABELS[key]?.[lang] || key;
+  const v = num(value);
+  const sign = v > 0 ? '+' : '';
+  const amount = PCT_KEYS.has(key) ? `${sign}${Math.round(v * 100)}%`
+    : `${sign}${Math.round(v * 100) / 100}`;
+  return `${label} ${amount}`;
+}
+export const formatEffects = (effects, lang = 'fa') =>
+  Object.entries(obj(effects)).filter(([, v]) => num(v) !== 0)
+    .map(([k, v]) => formatEffect(k, v, lang));
+// Stance resolution: 'auto' follows morality; explicit stance wins.
+export const resolveStance = (stance, morality) =>
+  STANCES[stance] ? stance : stanceFor(morality);
+export const stanceEffects = (stance, morality) =>
+  ({ ...STANCES[resolveStance(stance, morality)].effects });
+// Gems: which gem a material becomes, and a readable socket summary.
+export const gemForItem = itemId =>
+  Object.values(GEMS).find(g => g.fromItem === itemId) || null;
+export function socketSummary(sockets = {}, weaponId, upgradeLevel = 0) {
+  const cap = socketsForUpgrade(upgradeLevel);
+  const filled = arr(obj(sockets)[weaponId]).filter(g => GEMS[g]);
+  return { cap, filled, empty: Math.max(0, cap - filled.length),
+    effects: socketEffects(sockets, weaponId),
+    unlockAt: cap ? null : 2, nextUnlockAt: cap === 1 ? 4 : null };
+}
+// Region drops: full kill roll = enemy lootFor() + region signature material.
+export function rollDrops(enemyType, regionId, rng = Math.random) {
+  const loot = lootFor(enemyType) || { souls: { min: 0, max: 0 }, drops: [] };
+  const items = [];
+  for (const d of arr(loot.drops)) {
+    if (rng() < d.chance) {
+      const count = d.min + Math.floor(rng() * (d.max - d.min + 1));
+      items.push({ item: d.item, count: clamp(count, d.min, d.max) });
+    }
+  }
+  const rd = REGION_MATERIAL_DROPS[regionId];
+  if (rd && rng() < rd.chance) {
+    const count = clamp(rd.min + Math.floor(rng() * (rd.max - rd.min + 1)),
+      rd.min, rd.max);
+    const ex = items.find(i => i.item === rd.item);
+    if (ex) ex.count += count; else items.push({ item: rd.item, count });
+  }
+  const souls = loot.souls.min +
+    Math.floor(rng() * Math.max(1, loot.souls.max - loot.souls.min + 1));
+  return { souls: clamp(souls, loot.souls.min, loot.souls.max), items };
+}
+export const regionDropTable = () => REGION_ORDER.map(region => ({
+  region, ...REGION_MATERIAL_DROPS[region] }));
+
+// Challenge / daily active state (extras.challengeMods). The menu tracker
+// snapshots baselines at start; evaluateChallengeRun diffs live counters.
+export function validateChallengeMods(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const mods = uniq(arr(raw.mods).filter(id => DAILY_MODIFIERS[id])).slice(0, 4);
+  const challenge = CHALLENGE_BY_ID[raw.challenge] ? raw.challenge : null;
+  // world/level.js challenge modifiers ride in the same object:
+  const world = { noHeal: !!raw.noHeal, noHit: !!raw.noHit,
+    weaponLock: typeof raw.weaponLock === 'string' && WEAPONS[raw.weaponLock]
+      ? raw.weaponLock : null,
+    timer: clamp(num(raw.timer), 0, 3600) };
+  if (!challenge && !mods.length && !world.noHeal && !world.noHit &&
+      !world.weaponLock && !world.timer) return null;
+  return { challenge, ...world,
+    region: REGION_ORDER.includes(raw.region) ? raw.region : null,
+    mods,
+    daily: /^\d{4}-\d{2}-\d{2}$/.test(raw.daily || '') ? raw.daily : null,
+    startedPlayTime: clamp(num(raw.startedPlayTime), 0, 1e7),
+    baseline: { kills: clamp(int(obj(raw.baseline).kills), 0, 999999),
+      deaths: clamp(int(obj(raw.baseline).deaths), 0, 99999),
+      damageTaken: clamp(num(obj(raw.baseline).damageTaken), 0, 1e9),
+      flasksUsed: clamp(int(obj(raw.baseline).flasksUsed), 0, 99999) },
+    current: { damageTaken: clamp(num(obj(raw.current).damageTaken), 0, 1e9),
+      flasksUsed: clamp(int(obj(raw.current).flasksUsed), 0, 99999) } };
+}
+export function challengeStart(challengeId, { region = null, mods = [],
+    daily = null, playTime = 0, baseline = {}, worldMods = {} } = {}) {
+  if (!CHALLENGE_BY_ID[challengeId]) return { ok: false, reason: 'unknown-challenge' };
+  return { ok: true, challengeMods: validateChallengeMods({
+    challenge: challengeId, region, mods, daily, ...obj(worldMods),
+    startedPlayTime: playTime, baseline }) };
+}
+// current: {kills,deaths,damageTaken,flasksUsed,rankScore,weapon,
+// equippedRelics,playTime} cumulative counters; returns evaluateChallenge
+// result over the deltas since start.
+export function evaluateChallengeRun(challengeMods, current = {}) {
+  const cm = validateChallengeMods(challengeMods);
+  if (!cm?.challenge) return { ok: false, reason: 'no-active-challenge' };
+  const b = cm.baseline, c = obj(current);
+  const run = {
+    kills: Math.max(0, int(c.kills) - b.kills),
+    deaths: Math.max(0, int(c.deaths) - b.deaths),
+    damageTaken: Math.max(0, num(c.damageTaken) - b.damageTaken),
+    flasksUsed: Math.max(0, int(c.flasksUsed) - b.flasksUsed),
+    time: Math.max(0, num(c.playTime) - cm.startedPlayTime),
+    rankScore: num(c.rankScore), weapon: c.weapon,
+    equippedRelics: arr(c.equippedRelics) };
+  return { ...evaluateChallenge(cm.challenge, run), run, challenge: cm.challenge,
+    daily: cm.daily, mods: cm.mods };
+}
+// Daily best: lower time wins; returns updated map + whether it improved.
+export function recordDailyBest(dailyBest = {}, date, seconds) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !(num(seconds) > 0))
+    return { dailyBest: { ...obj(dailyBest) }, improved: false };
+  const prev = num(obj(dailyBest)[date], Infinity);
+  const improved = num(seconds) < prev;
+  return { dailyBest: { ...obj(dailyBest),
+      [date]: improved ? num(seconds) : prev }, improved };
+}
+
+// Arena state machine (extras.arena). Menu spawns arenaWave(wave) enemies;
+// clearing a wave pays arenaReward and advances; wave 10 clear = champion.
+export function arenaStart(playTime = 0) {
+  return { active: true, wave: 1, startedPlayTime: num(playTime),
+    ghost: [], ghostBest: [] };
+}
+export function arenaWaveCleared(arena = {}, playTime = 0) {
+  const wave = clamp(int(arena.wave), 1, ARENA_WAVES.length);
+  const reward = arenaReward(wave);
+  const done = wave >= ARENA_WAVES.length;
+  const elapsed = Math.max(0, num(playTime) - num(arena.startedPlayTime));
+  return { reward, clearedWave: wave, done,
+    arena: { ...obj(arena), active: !done, wave: done ? wave : wave + 1,
+      ghostBest: done && arr(arena.ghost).length ? arr(arena.ghost).slice(-900)
+        : arr(arena.ghostBest) },
+    elapsed, nextWave: done ? null : arenaWave(wave + 1) };
+}
+export const arenaAbort = (arena = {}) =>
+  ({ ...obj(arena), active: false, wave: 0 });
+// Ghost samples are capped/pruned so a long arena run cannot bloat the save.
+export function pruneGhost(ghost = [], maxSamples = 900) {
+  const g = arr(ghost).filter(s => s && Number.isFinite(+s.t));
+  if (g.length <= maxSamples) return g;
+  const step = Math.ceil(g.length / maxSamples);
+  return g.filter((_, i) => i % step === 0 || i === g.length - 1);
+}
+export function validateGhost(raw) {
+  return pruneGhost(arr(raw).slice(0, 4000).map(s => ({
+    t: clamp(num(obj(s).t), 0, 1e7),
+    x: clamp(Math.round(num(obj(s).x)), -1000, 20000),
+    y: clamp(Math.round(num(obj(s).y)), -1000, 2000) })), 900);
+}
+
+// Boss replay (menu calls window.WD?.bossReplay?.(id, mods) defensively;
+// this is the persisted record + modifier catalogue).
+export const BOSS_REPLAY_MODS = {
+  no_hit: { name: L('بدون آسیب', 'No Hit'), desc: L('یک ضربه، پایان تلاش.', 'One hit ends the attempt.'), soulsMul: 2 },
+  no_flask: { name: L('بدون فلاسک', 'No Flask'), desc: L('فلاسک‌ها قفل‌اند.', 'Flasks are locked.'), soulsMul: 1.5 },
+  enraged: { name: L('خشمگین', 'Enraged'), desc: L('باس سریع‌تر و سخت‌تر می‌زند.', 'The boss is faster and hits harder.'), soulsMul: 1.8, bossDamageMul: 1.3, bossSpeedMul: 1.2 },
+  fists: { name: L('مشت خالی', 'Bare Fists'), desc: L('بدون سلاح.', 'No weapon.'), soulsMul: 2.5 },
+  ng_plus: { name: L('چرخهٔ بالاتر', 'Higher Cycle'), desc: L('جان و آسیب باس مثل NG+ بالاتر.', 'Boss HP/damage as a higher NG+ cycle.'), soulsMul: 1.6, bossHpMul: 1.4 },
+};
+export function bossReplayRecord(bossReplay = {}, bossId, seconds, mods = []) {
+  if (!BOSS_IDS.includes(bossId)) return { ok: false, reason: 'unknown-boss' };
+  const br = validateExtras({ bossReplay }).bossReplay;
+  const cleanMods = uniq(arr(mods).filter(id => BOSS_REPLAY_MODS[id]));
+  const prevBest = br.best[bossId];
+  const improved = num(seconds) > 0 && (!prevBest || num(seconds) < prevBest);
+  const soulsMul = cleanMods.reduce((m, id) => m * BOSS_REPLAY_MODS[id].soulsMul, 1);
+  return { ok: true, improved,
+    reward: { souls: Math.round(300 * soulsMul) },
+    bossReplay: { bossId: br.bossId || null, unlocked: uniq([...br.unlocked, bossId]),
+      best: improved ? { ...br.best, [bossId]: num(seconds) } : br.best,
+      attempts: { ...br.attempts, [bossId]: (br.attempts[bossId] || 0) + 1 },
+      lastMods: cleanMods } };
+}
+
+// Speedrun timer (extras.speedrun): run timer + per-region splits, driven
+// by G.playTime so pause/menu time never counts.
+export const formatTime = seconds => {
+  const t = Math.max(0, num(seconds));
+  const m = Math.floor(t / 60), s = Math.floor(t % 60),
+    cs = Math.floor((t % 1) * 100);
+  return `${m}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+};
+export function speedrunStart(speedrun = {}, playTime = 0) {
+  return { ...obj(speedrun), running: true, finished: false,
+    startPlayTime: num(playTime), elapsed: 0, splits: {} };
+}
+export const speedrunElapsed = (speedrun = {}, playTime = 0) =>
+  speedrun.running ? Math.max(0, num(playTime) - num(speedrun.startPlayTime))
+    : num(speedrun.elapsed);
+// Record leaving a region. Returns updated state + split delta vs best.
+export function speedrunSplit(speedrun = {}, regionId, playTime = 0) {
+  const sr = { ...obj(speedrun), splits: { ...obj(speedrun.splits) } };
+  if (!sr.running || !REGION_ORDER.includes(regionId) || sr.splits[regionId])
+    return { speedrun: sr, split: null };
+  const at = speedrunElapsed(sr, playTime);
+  sr.splits[regionId] = at;
+  const best = num(obj(sr.best)[regionId], 0);
+  return { speedrun: sr, split: { region: regionId, time: at,
+    delta: best ? +(at - best).toFixed(2) : null, gold: !!best && at < best } };
+}
+export function speedrunFinish(speedrun = {}, playTime = 0) {
+  const sr = { ...obj(speedrun), splits: { ...obj(speedrun.splits) },
+    best: { ...obj(speedrun.best) } };
+  const total = speedrunElapsed(sr, playTime);
+  sr.running = false; sr.finished = true; sr.elapsed = total;
+  let improved = false;
+  for (const [region, t] of Object.entries(sr.splits))
+    if (!sr.best[region] || t < sr.best[region]) { sr.best[region] = t; improved = true; }
+  if (!sr.bestTotal || total < sr.bestTotal) { sr.bestTotal = total; improved = true; }
+  return { speedrun: sr, total, improved };
 }

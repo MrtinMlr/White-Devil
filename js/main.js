@@ -88,6 +88,7 @@ window.render_game_to_text = () => JSON.stringify({
   gateOpen: !!G.gateOpen, prompt: G.prompt?.text || null, fps: G.fps || null,
   time: +G.time.toFixed(2) });
 window.WD = { get state() { return G.state; }, P, G,
+  bossReplay: (id, mods) => window.WD_BOSS_REPLAY?.(id, mods),
   enemies: () => G.enemies, boss: () => G.boss,
   start: () => startGame(false), continueGame: () => startGame(true),
   loadRegion: id => loadRegion(id),

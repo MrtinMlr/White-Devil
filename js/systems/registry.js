@@ -19,7 +19,7 @@ export const BOSS_SOUL_ITEM = { 'frost-guardian': 'gate_guardian_soul',
 export const BOSS_ABILITY = { 'frost-guardian': 'holy-seal',
   'pale-bishop': 'shadow-dash' };
 export const ENEMY_TYPES = ['husk', 'cult', 'cultist', 'acolyte', 'wraith',
-  'shade', 'thorn', 'ember', 'brute', 'boss', 'dummy'];
+  'shade', 'thorn', 'ember', 'brute', 'shieldbearer', 'boss', 'dummy'];
 // Region NPC placement id -> narrative NPC id (menu NPC_MAP, kept in sync).
 export const REGION_NPC_MAP = { 'wounded-knight': 'wounded_knight',
   pilgrim: 'pilgrim', confessor: 'bishop_ghost', 'bell-ringer': 'pilgrim',

@@ -205,7 +205,7 @@ t('death stats aggregation + summary', () => {
 t('completion %: 0 at start, monotonic, 100 when everything done', () => {
   assert.equal(X.completionBreakdown({}, {}).pct < 5, true);
   const full = { discovered: regionsMod.REGION_ORDER, bossesDead: X.BOSS_IDS,
-    quests: Object.fromEntries(['cold_iron','price_of_ash','pilgrims_road','knights_oath','childs_doll','bishops_confession'].map(k => [k, 3])),
+    quests: Object.fromEntries(['cold_iron','price_of_ash','pilgrims_road','knights_oath','childs_doll','bishops_confession','nameless_grave','mirror_debt'].map(k => [k, 3])),
     relicsOwned: [...Object.keys(prog.RELICS), ...Object.keys(X.RISK_RELICS)],
     skills: Object.keys(prog.SKILL_BY_ID),
     secrets: Array(10).fill(0).map((_, i) => 's' + i),
@@ -400,6 +400,122 @@ t('resistances: new enemies covered via fallback (P0 #11)', () => {
   assert.ok(X.damageAfterResistanceX(100, 'holy', 'shade') > 100);
   assert.ok(X.damageAfterResistanceX(100, 'physical', 'shade') < 100);
   assert.equal(X.damageAfterResistanceX(100, 'holy', 'dragon'), 100);
+});
+
+// ---------------------------------------------------------- v7.1 slice
+t('v7.1 validateExtras: stance/shortcuts/broken/challengeMods/bossReplay/arena/speedrun/dailyBest', () => {
+  const v = X.validateExtras({ stance: 'aggressive',
+    shortcuts: { 'frostfall:gate': true, junk: false }, broken: ['d1', 'd1'],
+    backtrackOpened: ['b1'], bossIntroSeen: ['frost-guardian'], zonesSeen: ['z1'],
+    challengeWins: { no_hit_boss: 2 }, challengeBest: { x: 42 },
+    bossReplayWins: { 'pale-bishop': 1 },
+    challengeMods: { challenge: 'no_flask_region', mods: ['fog', 'bogus'],
+      daily: '2026-12-30', noHeal: true, timer: 90, weaponLock: 'daggers' },
+    bossReplay: { bossId: 'pale-bishop', unlocked: ['pale-bishop', 'nope'],
+      best: { 'pale-bishop': 55 }, attempts: { 'pale-bishop': 3 },
+      lastMods: ['no_hit', 'bogus'] },
+    arena: { active: true, wave: 99, ghost: [{ t: 1, x: 10, y: 20 }] },
+    speedrun: { running: true, splits: { frostfall: 61, bogus: 1 },
+      best: { frostfall: 70 }, bestTotal: 900 },
+    dailyBest: { '2026-12-30': 300, bogus: 1 }, attrPoints: 4 });
+  assert.equal(v.stance, 'aggressive');
+  assert.deepEqual(v.shortcuts, ['frostfall:gate']);
+  assert.deepEqual(v.broken, ['d1']);
+  assert.deepEqual(v.bossIntroSeen, ['frost-guardian']);
+  assert.equal(v.challengeWins.no_hit_boss, 2);
+  assert.equal(v.challengeMods.challenge, 'no_flask_region');
+  assert.deepEqual(v.challengeMods.mods, ['fog']);
+  assert.equal(v.challengeMods.noHeal, true);
+  assert.equal(v.challengeMods.weaponLock, 'daggers');
+  assert.equal(v.bossReplay.bossId, 'pale-bishop');
+  assert.deepEqual(v.bossReplay.unlocked, ['pale-bishop']);
+  assert.equal(v.arena.wave, 10); assert.equal(v.arena.ghost.length, 1);
+  assert.deepEqual(v.speedrun.splits, { frostfall: 61 });
+  assert.deepEqual(v.dailyBest, { '2026-12-30': 300 });
+  assert.equal(v.attrPoints, 4);
+  assert.deepEqual(X.validateExtras(v), v, 'idempotent');
+  assert.equal(X.validateExtras({ stance: 'bogus' }).stance, 'balanced');
+  assert.equal(X.validateExtras({ challengeMods: {} }).challengeMods, null);
+});
+t('v7.1 merchant stock reacts to story/reputation, no arbitrage', () => {
+  const base = X.merchantStock('frostfall', 0);
+  const trusted = X.merchantStock('frostfall', 0,
+    { trust: 60, morality: -40, questOutcomes: { price_of_ash: 'return_sealed' } });
+  assert.ok(trusted.length > base.length);
+  assert.ok(trusted.some(g => g.id === 'frost_crystal' && g.tag === 'story'));
+  assert.ok(trusted.some(g => g.tag === 'abyssal'));
+  assert.ok(trusted.find(g => g.id === 'throwing_knife').price <
+    base.find(g => g.id === 'throwing_knife').price, 'trust discount');
+  const robbed = X.merchantStock('frostfall', 0,
+    { questOutcomes: { price_of_ash: 'open_and_share' } });
+  assert.ok(robbed[0].price > base[0].price, 'robbed merchant raises prices');
+  for (const stock of [base, trusted, robbed])
+    assert.deepEqual(X.shopPriceCheck(stock), []);
+});
+t('v7.1 arena/challenge/daily/speedrun/boss-replay state machines', () => {
+  let arena = X.arenaStart(100);
+  assert.equal(arena.wave, 1);
+  let r = X.arenaWaveCleared(arena, 130);
+  assert.equal(r.clearedWave, 1); assert.equal(r.arena.wave, 2);
+  assert.ok(r.reward.souls > 0); assert.equal(r.done, false);
+  arena = { ...r.arena, wave: 10, ghost: [{ t: 1, x: 1, y: 2 }] };
+  r = X.arenaWaveCleared(arena, 400);
+  assert.equal(r.done, true); assert.equal(r.arena.active, false);
+  assert.equal(r.arena.ghostBest.length, 1);
+  const cm = X.challengeStart('no_flask_region',
+    { playTime: 50, baseline: { kills: 5, deaths: 1 } }).challengeMods;
+  assert.equal(X.evaluateChallengeRun(cm,
+    { kills: 9, deaths: 1, flasksUsed: 0, playTime: 200 }).ok, true);
+  assert.equal(X.evaluateChallengeRun(cm,
+    { kills: 9, deaths: 1, flasksUsed: 1, playTime: 200 }).ok, false);
+  const daily = X.dailyChallenge(new Date('2026-12-30T12:00:00Z'));
+  assert.equal(daily.modifiers.length, 2);
+  assert.ok(daily.modifiers.every(m => X.DAILY_MODIFIERS[m].name.fa &&
+    X.DAILY_MODIFIERS[m].name.en));
+  const rec = X.recordDailyBest({}, daily.date, 240);
+  assert.equal(rec.improved, true);
+  assert.equal(X.recordDailyBest(rec.dailyBest, daily.date, 300).improved, false);
+  let sr = X.speedrunStart({}, 1000);
+  const split = X.speedrunSplit(sr, 'frostfall', 1090);
+  assert.equal(split.split.time, 90);
+  sr = split.speedrun;
+  assert.equal(X.speedrunSplit(sr, 'frostfall', 1200).split, null, 'no double split');
+  const fin = X.speedrunFinish(sr, 1600);
+  assert.equal(fin.total, 600); assert.equal(fin.speedrun.bestTotal, 600);
+  assert.equal(fin.speedrun.best.frostfall, 90);
+  assert.equal(X.formatTime(90.5), '1:30.50');
+  const br = X.bossReplayRecord({}, 'frost-guardian', 80, ['no_hit']);
+  assert.equal(br.ok, true); assert.ok(br.reward.souls > 300);
+  assert.equal(br.bossReplay.best['frost-guardian'], 80);
+  assert.equal(X.bossReplayRecord(br.bossReplay, 'frost-guardian', 90, [])
+    .improved, false);
+});
+t('v7.1 region drops + weapon tiers + effect formatting', () => {
+  const drops = X.rollDrops('husk', 'ashen', () => 0);
+  assert.ok(drops.items.some(i => i.item === 'ember_heart'), 'region material');
+  assert.equal(X.rollDrops('husk', 'ashen', () => 0.999).items.length, 0);
+  assert.equal(X.regionDropTable().length, 5);
+  assert.equal(prog.weaponTier(0).id, 'worn');
+  assert.equal(prog.weaponTier(5).id, 'radiant');
+  assert.equal(prog.weaponTier(10).id, 'white_devil');
+  assert.ok(prog.weaponTier(10).name.fa && prog.weaponTier(10).color);
+  assert.deepEqual(X.formatEffects({ holyDamageMul: 0.1 }, 'en'),
+    ['Holy damage +10%']);
+  assert.ok(X.formatEffects({ defense: -0.18 }, 'fa')[0].includes('-18%'));
+  const sum = X.socketSummary({ longsword: ['frost_gem'] }, 'longsword', 4);
+  assert.equal(sum.cap, 2); assert.equal(sum.empty, 1);
+  assert.ok(sum.effects.frostDamageMul > 0);
+});
+t('v7.1 risk relics live in RELICS and penalty lands in computeStats', () => {
+  for (const id of Object.keys(X.RISK_RELICS)) {
+    assert.ok(prog.RELICS[id], id + ' in registry');
+    assert.ok(prog.RELICS[id].penalty, id + ' penalty');
+  }
+  const st = prog.computeStats({}, 'longsword', ['glass_halo'], [], {}, 0,
+    { effects: { damageMul: 0.1, bogusKey: 9 } });
+  assert.equal(st.effects.defense, -0.18);
+  assert.equal(st.effects.damageMul, 0.1);
+  assert.ok(st.unknown.includes('bogusKey'));
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

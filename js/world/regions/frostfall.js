@@ -32,13 +32,13 @@ export default {
     { x: 4380, y: 252, w: 150, h: 12, oneway: true },
   ],
   enemies: [
-    { type: 'husk', x: 820, y: GY - 40 },
+    { type: 'husk', x: 820, y: GY - 40, patrol: [690, 875] },
     { type: 'husk', x: 1350, y: GY - 40 },
     { type: 'cultist', x: 1620, y: GY - 40 },
     { type: 'wraith', x: 2250, y: GY - 120 },
-    { type: 'husk', x: 3020, y: GY - 40 },
+    { type: 'husk', x: 3020, y: GY - 40, patrol: [2830, 3210] },
     { type: 'brute', x: 3260, y: GY - 50 },
-    { type: 'cultist', x: 3620, y: GY - 40 },
+    { type: 'cultist', x: 3620, y: GY - 40, patrol: { points: [[3500, GY - 40], [3760, GY - 40]], speed: 26, pause: 2.2 } },
     { type: 'husk', x: 4020, y: GY - 40, elite: true },
     { type: 'wraith', x: 4480, y: GY - 120 },
   ],
@@ -82,6 +82,28 @@ export default {
     { kind: 'pine', x: 1950, y: GY }, { kind: 'banner', x: 2760, y: GY },
     { kind: 'dead-tree', x: 3120, y: GY }, { kind: 'pine', x: 3560, y: GY },
     { kind: 'candle', x: 4300, y: GY }, { kind: 'statue', x: 4660, y: GY },
+  ],
+  // v7.1 world slice: zones / shortcut / destructibles / backtracking
+  zones: [
+    { id: 'pass-mouth', name: { fa: 'دهانهٔ گذرگاه', en: 'Pass Mouth' }, epithet: { fa: 'برف، ردّ پاها را خورده است', en: 'Snow has eaten the footprints' }, x0: 0, x1: 850 },
+    { id: 'training-ledge', name: { fa: 'سکوی تمرین', en: 'Training Ledge' }, epithet: { fa: 'جایی که تیغه، صبر می‌آموزد', en: 'Where the blade learns patience' }, x0: 850, x1: 1750 },
+    { id: 'snow-bridges', name: { fa: 'پل‌های برفی', en: 'Snow Bridges' }, epithet: { fa: 'زیر پا، سکوتِ عمیق', en: 'Deep silence underfoot' }, x0: 1750, x1: 2620 },
+    { id: 'bell-shrine', name: { fa: 'زیارتگاه زنگ', en: 'Bell Shrine' }, epithet: { fa: 'زنگی که هیچ‌کس نمی‌نوازد', en: 'A bell no hand rings' }, x0: 2620, x1: 3480 },
+    { id: 'frozen-graveyard', name: { fa: 'گورستان یخ‌زده', en: 'Frozen Graveyard' }, epithet: { fa: 'مرده‌ها هنوز ایستاده‌اند', en: 'The dead still stand' }, x0: 3480, x1: 4180 },
+    { id: 'guardian-gate', name: { fa: 'دروازهٔ نگهبان', en: 'Guardian Gate' }, epithet: { fa: 'سپرِ سپیده‌دم اینجاست', en: 'The Shield of Dawn waits' }, x0: 4180, x1: 4800 },
+  ],
+  shortcuts: [
+    { id: 'frostfall-door', name: { fa: 'درِ یخ‌زدهٔ گذرگاه', en: 'Frozen Pass Door' }, nearX: 340, farX: 3880 },
+  ],
+  destructibles: [
+    { id: 'frostfall-crate-1', kind: 'crate', x: 760, y: GY, w: 38, h: 38, loot: 'souls:70', name: { fa: 'صندوق یخ‌زده', en: 'Frozen Crate' } },
+    { id: 'frostfall-crate-2', kind: 'crate', x: 1480, y: GY, w: 38, h: 38, loot: 'item:stamina_tonic', name: { fa: 'صندوق زائر', en: 'Pilgrim Crate' } },
+    { id: 'frostfall-wall-1', kind: 'wall', x: 2140, y: 250, w: 26, h: 140, loot: 'souls:160', name: { fa: 'دیوار ترک‌خورده', en: 'Cracked Wall' } },
+    { id: 'frostfall-crate-3', kind: 'crate', x: 3220, y: GY, w: 38, h: 38, loot: 'item:frost_crystal', name: { fa: 'صندوق بلور', en: 'Crystal Crate' } },
+  ],
+  backtracks: [
+    { id: 'frostfall-seal-cache', kind: 'seal', x: 700, y: 212, reward: 'item:frost_crystal', bonusSouls: 200, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ برف', en: 'Sealed Snow Cache' } },
+    { id: 'frostfall-dash-cache', kind: 'dash', x: 4010, y: 208, reward: 'souls:450', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف تاریک', en: 'Dark Rift Cache' } },
   ],
   story: {
     intro: {

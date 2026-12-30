@@ -15,7 +15,7 @@
 // bosses dead, decisions made, current region/x) so progress can never
 // soft-lock if an event was missed.
 import { QUESTS } from './narrative.js';
-import { ITEMS } from './progression.js';
+import { ITEMS, RELICS } from './progression.js';
 
 export const QUEST_BY_ID = Object.fromEntries(QUESTS.map(q => [q.id, q]));
 const listeners = new Map();
@@ -56,6 +56,8 @@ function sync(progress, questId, st) {
 export function startQuest(progress, questId) {
   const q = QUEST_BY_ID[questId];
   if (!progress || !q) return { ok: false, reason: 'unknown-quest' };
+  if (q.secret && !isQuestDiscovered(progress, questId))
+    return { ok: false, reason: 'undiscovered' };
   const cur = questStatus(progress, questId);
   if (cur.status !== 'available')
     return { ok: false, reason: 'already-' + cur.status, status: cur };
@@ -173,24 +175,62 @@ export function claimQuest(progress, questId, opts = {}) {
   if (!q || !cur) return { ok: false, reason: 'unknown-quest' };
   if (cur.status === 'claimed') return { ok: false, reason: 'already-claimed' };
   if (cur.status !== 'ready') return { ok: false, reason: 'not-ready', status: cur };
-  const souls = q.reward?.souls || 0;
-  let item = null;
-  if (q.reward?.item && ITEMS[q.reward.item]) {
-    item = q.reward.item;
-    progress.items = progress.items || {};
+  // v7.1 multi-ending: opts.outcome picks one of q.outcomes; without it
+  // the first outcome (or the legacy reward) applies, so old saves and
+  // old callers keep working. Unknown outcome id is rejected, not guessed.
+  let outcome = null;
+  if (Array.isArray(q.outcomes) && q.outcomes.length) {
+    outcome = opts.outcome
+      ? q.outcomes.find(o => o.id === opts.outcome) : q.outcomes[0];
+    if (!outcome) return { ok: false, reason: 'unknown-outcome',
+      outcomes: q.outcomes.map(o => o.id) };
+  }
+  const reward = outcome?.reward || q.reward || {};
+  const souls = reward.souls || 0;
+  let item = null, relic = null;
+  progress.items = progress.items || {};
+  if (reward.item && ITEMS[reward.item]) {
+    item = reward.item;
     progress.items[item] = Math.min(ITEMS[item].stack,
-      (progress.items[item] || 0) + 1);
+      (progress.items[item] || 0) + (reward.itemCount || 1));
+  }
+  if (reward.relic && RELICS[reward.relic]) {
+    relic = reward.relic;
+    progress.relicsOwned = progress.relicsOwned || [];
+    if (!progress.relicsOwned.includes(relic)) progress.relicsOwned.push(relic);
   }
   if (opts.souls === undefined && Number.isFinite(progress.souls))
     progress.souls += souls;
-  // trust + faction payoff (audit3 #16): giver trusts you more
+  // trust + faction payoff (audit3 #16): giver trusts you more; an outcome
+  // may override the trust delta and add faction/morality consequences.
   progress.npcTrust = progress.npcTrust || {};
-  progress.npcTrust[q.giver] = Math.min(100,
-    (progress.npcTrust[q.giver] || 0) + 15);
+  progress.npcTrust[q.giver] = Math.max(-100, Math.min(100,
+    (progress.npcTrust[q.giver] || 0) + (outcome?.trust ?? 15)));
+  if (outcome?.faction) {
+    progress.factions = progress.factions || { light: 0, forsaken: 0, abyss: 0 };
+    for (const [k, v] of Object.entries(outcome.faction))
+      if (k in progress.factions)
+        progress.factions[k] = Math.max(-100, Math.min(100,
+          (progress.factions[k] || 0) + v));
+  }
+  const moralityDelta = outcome?.morality || 0;
+  if (moralityDelta && Number.isFinite(progress.mor))
+    progress.mor = Math.max(-100, Math.min(100, progress.mor + moralityDelta));
+  if (outcome) { // recorded so NPCs remember (narrative NPC_MEMORY_LINES)
+    progress.questOutcomes = progress.questOutcomes || {};
+    progress.questOutcomes[questId] = outcome.id;
+    progress.decisions = progress.decisions || [];
+    if (!progress.decisions.some(d => d.id === 'quest:' + questId))
+      progress.decisions.push({ id: 'quest:' + questId,
+        choice: outcome.id, region: q.region });
+  }
   sync(progress, questId, { status: 'claimed',
-    stage: q.stages.length - 1, count: 0, claimed: true });
-  emit('quest.claimed', q, { souls, item });
-  return { ok: true, souls, soulsDelta: souls, item, reward: q.reward };
+    stage: q.stages.length - 1, count: 0, claimed: true,
+    ...(outcome ? { outcome: outcome.id } : {}) });
+  emit('quest.claimed', q, { souls, item, relic, outcome: outcome?.id || null });
+  return { ok: true, souls, soulsDelta: souls, item, relic,
+    outcome: outcome?.id || null, outcomeDef: outcome,
+    moralityDelta, reward };
 }
 export function failQuest(progress, questId, reason = 'failed') {
   const cur = questStatus(progress, questId);
@@ -204,7 +244,52 @@ export function failQuest(progress, questId, reason = 'failed') {
 export const activeQuests = progress => QUESTS
   .map(q => questStatus(progress, q.id))
   .filter(s => s && (s.status === 'active' || s.status === 'ready'));
+
+// ------------------------------------------------- v7.1 secret quests
+// Secret quests stay out of the journal until discovered. Discovery is
+// recorded in progress.discoveredQuests (save-validated) and checked from
+// real progress state, so no event can be missed.
+export const isQuestDiscovered = (progress, questId) => {
+  const q = QUEST_BY_ID[questId];
+  if (!q) return false;
+  if (!q.secret) return true;
+  return !!progress?.discoveredQuests?.includes(questId) ||
+    !!progress?.questState?.[questId];
+};
+export function secretQuestCondition(progress, quest, ctx = {}) {
+  if (!quest?.secret) return true;
+  const secrets = (progress?.secrets || []).length;
+  const mor = ctx.morality ?? progress?.mor ?? 0;
+  switch (quest.discover) {
+    case 'secrets_5': return secrets >= 5;
+    case 'devil_form': return mor < -25 ||
+      (progress?.discovered || []).includes('abyss');
+    default: return false;
+  }
+}
+// Returns newly discovered secret quest ids (caller toasts). Idempotent.
+export function discoverSecretQuests(progress, ctx = {}) {
+  if (!progress) return [];
+  progress.discoveredQuests = progress.discoveredQuests || [];
+  const fresh = [];
+  for (const q of QUESTS) {
+    if (!q.secret || progress.discoveredQuests.includes(q.id)) continue;
+    if (secretQuestCondition(progress, q, ctx)) {
+      progress.discoveredQuests.push(q.id);
+      fresh.push(q.id);
+      emit('quest.discovered', q, {});
+    }
+  }
+  return fresh;
+}
+// Journal list: main quests always; secret quests only once discovered
+// (or started/claimed in an older save).
+export const visibleQuests = progress =>
+  QUESTS.filter(q => isQuestDiscovered(progress, q.id));
+export const questOutcomesOf = questId =>
+  QUEST_BY_ID[questId]?.outcomes || [];
 export const QuestManager = { start: startQuest, handleEvent: handleQuestEvent,
   poll: pollQuests, complete: completeQuest, claim: claimQuest,
   fail: failQuest, status: questStatus, active: activeQuests,
-  onEvent: onQuestEvent };
+  onEvent: onQuestEvent, visible: visibleQuests,
+  discoverSecrets: discoverSecretQuests, outcomes: questOutcomesOf };

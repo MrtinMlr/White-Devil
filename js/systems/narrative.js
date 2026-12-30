@@ -501,6 +501,31 @@ export const QUESTS = [
       item: 'ember_sigil',
       text: { fa: '۳۰۰ روح و نشانِ اخگر؛ ارتقای سلاح نزد بهرام ارزان‌تر می‌شود.', en: '300 souls and the Ember Sigil; Bahram’s upgrades cost less.' },
     },
+    // v7.1 multi-ending: chosen at claim time in the journal. Each outcome
+    // has its own reward + consequence (morality/faction/trust/flag).
+    outcomes: [
+      { id: 'forge_relit', morality: 8, faction: { forsaken: 12 }, trust: 25,
+        reward: { souls: 300, item: 'ember_sigil' },
+        title: { fa: 'کوره را دوباره روشن کن', en: 'Relight the forge' },
+        desc: { fa: 'زغال را به بهرام بده. کورهٔ شهر خاکستر دوباره می‌سوزد و نشانِ اخگر مال توست.',
+          en: 'Give Bahram the coal. The Ashen forge burns again, and the Ember Sigil is yours.' },
+        consequence: { fa: 'بهرام به تو اعتماد می‌کند؛ ارتقا نزد او ارزان‌تر می‌شود.',
+          en: 'Bahram trusts you; his upgrades grow cheaper.' } },
+      { id: 'keep_coal', morality: -6, faction: { forsaken: -10 }, trust: -20,
+        reward: { souls: 650, item: 'grave_ash', itemCount: 4 },
+        title: { fa: 'زغال را برای خودت نگه دار', en: 'Keep the coal' },
+        desc: { fa: 'زغال سیاه در بازار خاکستر گران است. بهرام می‌فهمد؛ شهر هم.',
+          en: 'Black coal fetches a price in the ash market. Bahram will know. So will the city.' },
+        consequence: { fa: 'روح بیشتر، اما بهرام سرد می‌شود و نشانِ اخگر را نمی‌گیری.',
+          en: 'More souls, but Bahram turns cold and the sigil is lost.' } },
+      { id: 'curse_forge', morality: -14, faction: { abyss: 12, forsaken: -6 }, trust: -5,
+        reward: { souls: 450, item: 'ember_heart', relic: 'ember_core' },
+        title: { fa: 'کوره را با خاکستر استخوان نفرین کن', en: 'Curse the forge with bone-ash' },
+        desc: { fa: 'زغال خاکستری را قاطی کن. کوره با صدای مرده‌ها می‌سوزد و هستهٔ اخگر را پس می‌دهد.',
+          en: 'Mix in the grey coal. The forge burns with the voices of the dead and spits out an Ember Core.' },
+        consequence: { fa: 'یادگار هستهٔ اخگر، اما مغاک نزدیک‌تر می‌شود.',
+          en: 'The Ember Core relic, but the Abyss draws closer.' } },
+    ],
   },
   {
     id: 'price_of_ash',
@@ -539,6 +564,29 @@ export const QUESTS = [
       item: 'grave_salt',
       text: { fa: '۴۵۰ روح و نمکِ گور؛ لیلا از این پس جنسِ نایاب هم نشان می‌دهد.', en: '450 souls and grave salt; Layla will show you her rare stock.' },
     },
+    outcomes: [
+      { id: 'return_sealed', morality: 8, faction: { forsaken: 10 }, trust: 25,
+        reward: { souls: 450, item: 'grave_salt' },
+        title: { fa: 'صندوق مهرشده را برگردان', en: 'Return it sealed' },
+        desc: { fa: 'صدا را نشنیده بگیر و صندوق را همان‌طور که بود به لیلا بده.',
+          en: 'Ignore the voice and hand Layla the chest exactly as found.' },
+        consequence: { fa: 'لیلا جنس نایاب نشان می‌دهد و ارزان‌تر می‌فروشد.',
+          en: 'Layla shows rare stock and sells cheaper.' } },
+      { id: 'open_and_share', morality: -8, faction: { abyss: 8 }, trust: -10,
+        reward: { souls: 800, item: 'soul_shard', itemCount: 3 },
+        title: { fa: 'صندوق را باز کن و سهمت را بردار', en: 'Open it and take your share' },
+        desc: { fa: 'صدا راست می‌گفت: توی صندوق روح است. نصفش مال تو، نصفش… دیگر نیست.',
+          en: 'The voice told the truth: souls inside. Half are yours. Half are… gone.' },
+        consequence: { fa: 'روح بسیار، اما لیلا دیگر به تو اعتماد نمی‌کند.',
+          en: 'A fortune in souls, but Layla no longer trusts you.' } },
+      { id: 'burn_chest', morality: 4, faction: { light: 8, forsaken: -6 }, trust: -15,
+        reward: { souls: 250, item: 'cleansing_salt', itemCount: 2 },
+        title: { fa: 'صندوق را بسوزان', en: 'Burn the chest' },
+        desc: { fa: 'صدا تا آخرین لحظه اسمت را صدا می‌زند. بعد، سکوت برف.',
+          en: 'The voice calls your name to the last moment. Then, snow-silence.' },
+        consequence: { fa: 'محفل نور خشنود است؛ لیلا نه.',
+          en: 'The Order of Light approves. Layla does not.' } },
+    ],
   },
   {
     id: 'pilgrims_road',
@@ -685,6 +733,93 @@ export const QUESTS = [
       item: 'bishops_seal',
       text: { fa: '۷۰۰ روح و مُهرِ اسقف؛ درهای زیارتگاه به رویت باز می‌ماند.', en: '700 souls and the Bishop’s Seal; the shrine doors stay open to you.' },
     },
+    outcomes: [
+      { id: 'read_aloud', morality: 10, faction: { light: -12, forsaken: 14 }, trust: 20,
+        reward: { souls: 700, item: 'bishops_seal' },
+        title: { fa: 'اعتراف را در میدان بخوان', en: 'Read it in the square' },
+        desc: { fa: 'شهر حقیقت دروازه را می‌شنود. محفل نور دشمنت می‌شود، مردم نه.',
+          en: 'The city hears the truth of the Gate. The Order becomes your enemy; the people do not.' },
+        consequence: { fa: 'مردم خاکستر پشتت می‌ایستند.',
+          en: 'The ash-folk stand behind you.' } },
+      { id: 'burn_confession', morality: -10, faction: { light: 12 }, trust: -20,
+        reward: { souls: 1100, item: 'soul_shard', itemCount: 2 },
+        title: { fa: 'اعتراف را بسوزان', en: 'Burn the confession' },
+        desc: { fa: 'محفل نور بهای سکوتت را می‌پردازد. اسقف برای همیشه بی‌گور می‌ماند.',
+          en: 'The Order pays for your silence. The bishop stays unburied forever.' },
+        consequence: { fa: 'روح بسیار و رضایت محفل؛ روح اسقف نفرینت می‌کند.',
+          en: 'Rich payment and the Order’s favour; the bishop’s ghost curses you.' } },
+    ],
+  },
+  // ---- v7.1 secret quests: hidden in the journal until discovered ----
+  // discover: condition id evaluated by quests.discoverSecretQuests().
+  {
+    id: 'nameless_grave', secret: true, discover: 'secrets_5',
+    giver: 'pilgrim', region: 'cathedral',
+    title: { fa: 'گورِ بی‌نام', en: 'The Nameless Grave' },
+    desc: { fa: 'زائر می‌گوید در کلیسا گوری هست که اسمش را از سنگ تراشیده‌اند. هر رازی که پیدا کردی، یک حرف از اسم برمی‌گردد.',
+      en: 'The pilgrim speaks of a grave in the cathedral whose name was chiselled off. Every secret you find restores one letter.' },
+    stages: [
+      { id: 'find_grave', objective: { type: 'reach', region: 'cathedral', x: 2860 },
+        title: { fa: 'گور بی‌نام را پیدا کن', en: 'Find the nameless grave' },
+        desc: { fa: 'کنار زیارتگاه دوم کلیسا، سنگی بدون اسم.', en: 'Beside the cathedral’s second shrine, a stone without a name.' } },
+      { id: 'light_candles', objective: { type: 'shrine', region: 'cathedral' },
+        title: { fa: 'برای گور شمع روشن کن', en: 'Light candles for the grave' },
+        desc: { fa: 'دعا کن، حتی اگر نمی‌دانی برای چه کسی.', en: 'Pray, even if you do not know for whom.' } },
+      { id: 'tell_pilgrim', objective: { type: 'talk', npc: 'pilgrim' },
+        title: { fa: 'اسم را به زائر بگو', en: 'Tell the pilgrim the name' },
+        desc: { fa: 'اسم روی سنگ برگشته است. خواندنش با توست.', en: 'The name has returned to the stone. Reading it is yours to do.' } },
+    ],
+    reward: { souls: 500, item: 'pilgrim_lantern',
+      text: { fa: '۵۰۰ روح و چراغ زائر؛ اسم‌ها نمی‌میرند، فقط پنهان می‌شوند.', en: '500 souls and the Pilgrim Lantern; names do not die, they only hide.' } },
+    outcomes: [
+      { id: 'speak_name', morality: 10, faction: { light: 8 }, trust: 20,
+        reward: { souls: 500, item: 'pilgrim_lantern' },
+        title: { fa: 'اسم را بلند بگو', en: 'Speak the name aloud' },
+        desc: { fa: 'قدیس بی‌نام، دوباره اسم دارد.', en: 'The nameless saint has a name again.' },
+        consequence: { fa: 'زائر گریه می‌کند و می‌خندد.', en: 'The pilgrim weeps, and laughs.' } },
+      { id: 'keep_name', morality: -8, faction: { abyss: 8 }, trust: -10,
+        reward: { souls: 900, item: 'nameless_saint_soul' },
+        title: { fa: 'اسم را برای خودت نگه دار', en: 'Keep the name for yourself' },
+        desc: { fa: 'روح قدیس بی‌نام، در دست توست. اسمش هم.',
+          en: 'The nameless saint’s soul is in your hand. So is his name.' },
+        consequence: { fa: 'روح قدیس، اما زائر دیگر نگاهت نمی‌کند.',
+          en: 'A saint’s soul, but the pilgrim will not look at you again.' } },
+    ],
+  },
+  {
+    id: 'mirror_debt', secret: true, discover: 'devil_form',
+    giver: 'bishop_ghost', region: 'abyss',
+    title: { fa: 'بدهیِ آینه', en: 'The Mirror Debt' },
+    desc: { fa: 'در مغاک، خودت را می‌بینی که جلوتر از تو راه می‌رود. آینه بدهی‌اش را می‌خواهد: یک خاطره.',
+      en: 'In the Abyss you see yourself walking ahead of you. The mirror wants its debt: one memory.' },
+    stages: [
+      { id: 'meet_mirror', objective: { type: 'reach', region: 'abyss', x: 460 },
+        title: { fa: 'با خودت در آینه روبه‌رو شو', en: 'Face yourself in the mirror' },
+        desc: { fa: 'او شاخ دارد. تو هنوز نه… یا داری؟', en: 'He has horns. You do not… or do you?' } },
+      { id: 'pay_memory', objective: { type: 'kill', enemy: 'shade', count: 2 },
+        title: { fa: 'سایه‌های خاطره را بکش', en: 'Kill the memory-shades' },
+        desc: { fa: 'هر سایه، یک خاطره است که آینه نگه داشته.', en: 'Each shade is a memory the mirror kept.' } },
+      { id: 'settle', objective: { type: 'talk', npc: 'bishop_ghost' },
+        title: { fa: 'بدهی را با روح اسقف تسویه کن', en: 'Settle the debt with the bishop’s ghost' },
+        desc: { fa: 'او هم آینه‌اش را دیده است.', en: 'He has seen his mirror too.' } },
+    ],
+    reward: { souls: 800, item: 'soul_shard',
+      text: { fa: '۸۰۰ روح؛ آینه ساکت می‌شود، فعلاً.', en: '800 souls; the mirror falls silent, for now.' } },
+    outcomes: [
+      { id: 'shatter_mirror', morality: 6, faction: { abyss: -10 }, trust: 10,
+        reward: { souls: 800, relic: 'echo_bell' },
+        title: { fa: 'آینه را بشکن', en: 'Shatter the mirror' },
+        desc: { fa: 'هزار تکه، هزار تو. هیچ‌کدامشان راه نمی‌روند.',
+          en: 'A thousand shards, a thousand yous. None of them walk.' },
+        consequence: { fa: 'زنگ پژواک مال توست.', en: 'The Echo Bell is yours.' } },
+      { id: 'pay_with_name', morality: -12, faction: { abyss: 14 }, trust: -10,
+        reward: { souls: 1300, relic: 'blood_pact' },
+        title: { fa: 'با اسمت پرداخت کن', en: 'Pay with your name' },
+        desc: { fa: 'آینه اسمت را می‌گیرد و پیمان خون را پس می‌دهد.',
+          en: 'The mirror takes your name and returns a blood pact.' },
+        consequence: { fa: 'پیمان خون؛ دیگر کسی اسمت را صدا نمی‌زند.',
+          en: 'The Blood Pact; no one calls your name anymore.' } },
+    ],
   },
 ];
 
@@ -1230,4 +1365,188 @@ export const CODEX_UNLOCKS = {
 export function discoverCodexFor(progress, kind, key) {
   const id = CODEX_UNLOCKS[kind]?.[key];
   return id ? discoverCodex(progress, id) : false;
+}
+
+// ------------------------------------------------- v7.1 NPC reactions
+// Returning NPCs: the same narrative id placed in later regions (region
+// placement ids map via registry REGION_NPC_MAP). talkNpc shows the
+// appearance line + morality variant + memory of the player's choices
+// before the normal dialogue tree, so people remember you.
+export const NPC_APPEARANCES = {
+  pilgrim: [
+    { region: 'frostfall', place: 'pilgrim',
+      line: { fa: 'زائر، چراغش را با دو دست گرفته تا باد خاموشش نکند.',
+        en: 'The pilgrim holds his lantern with both hands against the wind.' } },
+    { region: 'cathedral', place: 'bell-ringer',
+      line: { fa: 'همان زائر است؛ حالا زنگ کلیسا را می‌زند و هنوز چراغش روشن است.',
+        en: 'The same pilgrim; now he rings the cathedral bell, lantern still lit.' } },
+    { region: 'abyss', place: 'nameless-pilgrim',
+      line: { fa: 'زائر تا مغاک آمده است. چراغش دیگر اسم ندارد، اما نور دارد.',
+        en: 'The pilgrim has reached the Abyss. His lantern has no name now, but it has light.' } },
+  ],
+  wounded_knight: [
+    { region: 'frostfall', place: 'wounded-knight',
+      line: { fa: 'کاوه، شوالیهٔ زخمی، به شمشیرش تکیه داده است.',
+        en: 'Kaveh, the wounded knight, leans on his sword.' } },
+    { region: 'ashen', place: 'deserter',
+      line: { fa: 'کاوه است؛ از محفل گریخته و در شهر خاکستر پنهان شده. تو را می‌شناسد.',
+        en: 'It is Kaveh; fled from the Order, hiding in the Ashen City. He knows you.' } },
+  ],
+  merchant: [
+    { region: 'frostfall', place: 'herbalist',
+      line: { fa: 'لیلا، سوداگر خاکستر، بساطش را روی برف پهن کرده است.',
+        en: 'Layla, the Ash Merchant, has spread her wares on the snow.' } },
+    { region: 'crimson', place: 'herbalist',
+      line: { fa: 'لیلا تا جنگل سرخ آمده؛ می‌گوید مشتری خوب را هر جا پیدا می‌کند.',
+        en: 'Layla has come as far as the Crimson Forest; a good customer, she says, is worth following.' } },
+  ],
+  forsaken_child: [
+    { region: 'crimson', place: 'thorn-witch',
+      line: { fa: 'نیلوفر است؛ بزرگ‌تر از وقتی که دیدیش، و خارهای جنگل از او نمی‌ترسند.',
+        en: 'It is Niloofar; older than when you saw her, and the forest thorns do not fear her.' } },
+    { region: 'ashen', place: 'forsaken_child',
+      line: { fa: 'نیلوفر کنار خانهٔ سوخته ایستاده است.',
+        en: 'Niloofar stands beside the burned house.' } },
+  ],
+  bishop_ghost: [
+    { region: 'cathedral', place: 'confessor',
+      line: { fa: 'روح اسقف، هنوز منتظر اعتراف است.',
+        en: 'The bishop’s ghost still waits to confess.' } },
+    { region: 'abyss', place: 'mirror-self',
+      line: { fa: 'روح اسقف در آینهٔ مغاک است؛ این بار تو اعتراف می‌کنی.',
+        en: 'The bishop’s ghost is in the Abyss mirror; this time, you confess.' } },
+  ],
+  blacksmith: [
+    { region: 'ashen', place: 'smith',
+      line: { fa: 'بهرام کنار کوره‌اش ایستاده است.',
+        en: 'Bahram stands beside his forge.' } },
+  ],
+};
+// Dialogue greeting variants by morality path (angel / human / devil).
+export const NPC_MORALITY_LINES = {
+  blacksmith: {
+    angel: { fa: '«هاله‌ات کوره‌ام را روشن‌تر می‌کند، پسر. شمشیرت را بده، برایت مثل آینه‌اش می‌کنم.»',
+      en: '“Your halo brightens my forge, lad. Give me the blade; I will make it a mirror.”' },
+    human: { fa: '«هنوز خودتی. خوب است؛ آهن، آدمِ بلاتکلیف را دوست دارد.»',
+      en: '“Still yourself. Good; iron likes a man who has not decided.”' },
+    devil: { fa: '«شاخ‌هایت سایه‌شان را روی کوره‌ام انداخته‌اند. کار می‌کنم، اما پولم را جلو می‌گیرم.»',
+      en: '“Your horns cast their shadow on my forge. I will work, but I take payment first.”' },
+  },
+  merchant: {
+    angel: { fa: '«فرشته‌ها هم خرید می‌کنند؟ برای تو، قیمتِ دوستانه.»',
+      en: '“Angels shop too? For you, a friendly price.”' },
+    human: { fa: '«هنوز انسانی. اسم‌ها ارزان‌اند، جان‌ها گران؛ یادت هست؟»',
+      en: '“Still human. Names are cheap, lives are dear; remember?”' },
+    devil: { fa: '«شیطان سپید… واقعاً شدی. جنسِ خاص دارم، اگر روحت را می‌دهی.»',
+      en: '“White Devil… you really became it. I have special stock, if you pay in souls.”' },
+  },
+  pilgrim: {
+    angel: { fa: '«نورت راه را نشان می‌دهد. چراغم دیگر لازم نیست… اما نگهش می‌دارم.»',
+      en: '“Your light shows the road. My lantern is not needed anymore… but I will keep it.”' },
+    human: { fa: '«هنوز با ما راه می‌روی، نه جلوتر، نه عقب‌تر.»',
+      en: '“You still walk with us, not ahead, not behind.”' },
+    devil: { fa: '«ازت می‌ترسم، اما چراغم را خاموش نمی‌کنم. شاید راه برگشت را پیدا کنی.»',
+      en: '“I fear you, but I will not douse my lantern. Perhaps you will find the way back.”' },
+  },
+  wounded_knight: {
+    angel: { fa: '«سوگندم را نگه داشتی و پاک ماندی. کاوه به تو افتخار می‌کند.»',
+      en: '“You kept my oath and stayed clean. Kaveh is proud of you.”' },
+    human: { fa: '«سوگند، سنگین است؛ می‌دانم. هنوز انسانی، همین کافی است.»',
+      en: '“The oath is heavy; I know. You are still human, and that is enough.”' },
+    devil: { fa: '«شمشیرم را به شیطان سپردم؟ … شاید همین لازم بود.»',
+      en: '“Did I leave my sword to a devil? …Perhaps that is what it took.”' },
+  },
+  forsaken_child: {
+    angel: { fa: '«تو بوی نور می‌دهی. مادرم هم همین بو را می‌داد.»',
+      en: '“You smell of light. My mother smelled like that too.”' },
+    human: { fa: '«تو هنوز تویی. عروسکم را یادت هست؟»',
+      en: '“You are still you. Do you remember my doll?”' },
+    devil: { fa: '«شاخ داری… مثل سایهٔ مادرم. نزدیک نیا.»',
+      en: '“You have horns… like my mother’s shadow. Do not come closer.”' },
+  },
+  bishop_ghost: {
+    angel: { fa: '«هاله‌ات اعترافم را سبک‌تر می‌کند. ممنونم، فرزند.»',
+      en: '“Your halo makes my confession lighter. Thank you, child.”' },
+    human: { fa: '«انسان ماندن، سخت‌ترین اعتراف است. تو هنوز می‌توانی.»',
+      en: '“Staying human is the hardest confession. You still can.”' },
+    devil: { fa: '«تو هم مثل من شدی؛ دروازه را بستی و خودت پشتش ماندی.»',
+      en: '“You became like me; you shut the Gate and stayed behind it yourself.”' },
+  },
+};
+// Memory lines: shown when the player made that choice / quest outcome.
+// Key: decision choice id OR quest outcome id.
+export const NPC_MEMORY_LINES = {
+  blacksmith: {
+    forge_relit: { fa: '«کوره‌ام به لطف تو می‌سوزد. هر وقت خواستی، شمشیرت اینجاست.»',
+      en: '“My forge burns thanks to you. Your blade is welcome here anytime.”' },
+    keep_coal: { fa: '«زغال سیاه را یادم نرفته. پول جلو، حرف بعد.»',
+      en: '“I have not forgotten the black coal. Coin first, talk after.”' },
+    curse_forge: { fa: '«کوره‌ام شب‌ها حرف می‌زند. تقصیر توست؛ و راستش، قشنگ است.»',
+      en: '“My forge talks at night. Your fault; and honestly, it is beautiful.”' },
+  },
+  merchant: {
+    return_sealed: { fa: '«صندوق را باز نکردی. آدمِ نادری هستی؛ جنس نایاب برای توست.»',
+      en: '“You never opened the chest. A rare soul; the rare stock is for you.”' },
+    open_and_share: { fa: '«سهمت را برداشتی و سهم صدا را هم. معامله با تو، ریسک است.»',
+      en: '“You took your share, and the voice’s share too. Dealing with you is a risk.”' },
+    burn_chest: { fa: '«محموله‌ام را سوزاندی. هنوز بدهکاری، شیطان سپید.»',
+      en: '“You burned my shipment. You still owe me, White Devil.”' },
+    open_chest: { fa: '«صدای صندوق را شنیدی، نه؟ هنوز توی گوشت است.»',
+      en: '“You heard the chest’s voice, didn’t you? It is still in your ear.”' },
+    seal_chest: { fa: '«مهرش کردی. شجاعتِ نشنیدن را همه ندارند.»',
+      en: '“You sealed it. Not everyone has the courage not to listen.”' },
+  },
+  pilgrim: {
+    escort_child: { fa: '«بچه را رساندی. چراغ‌ها یادشان می‌ماند.»',
+      en: '“You escorted the child. Lanterns remember.”' },
+    speak_name: { fa: '«اسمش را گفتی. حالا گور، گور نیست؛ خانه است.»',
+      en: '“You spoke his name. The grave is not a grave now; it is a home.”' },
+    keep_name: { fa: '«اسم را نگه داشتی. چراغم پیش تو کم‌نور می‌شود.»',
+      en: '“You kept the name. My lantern dims near you.”' },
+  },
+  wounded_knight: {
+    spare_wounded: { fa: '«زخمی روی برف را بخشیدی. آن روز فهمیدم سوگندم را به چه کسی بسپارم.»',
+      en: '“You spared the wounded man in the snow. That day I knew whom to leave my oath with.”' },
+    kill_wounded: { fa: '«زخمی را کشتی. هنوز هم شمشیرم پیش توست… مراقبش باش.»',
+      en: '“You killed the wounded man. My sword is still with you… take care of it.”' },
+    heal_knight: { fa: '«زخمم را بستی. بدهی‌ام را با وفاداری می‌دهم.»',
+      en: '“You bound my wound. I repay the debt with loyalty.”' },
+  },
+  forsaken_child: {
+    escort_child: { fa: '«من را رساندی. عروسکم هنوز بوی دود می‌دهد، اما می‌خندد.»',
+      en: '“You brought me through. My doll still smells of smoke, but it smiles.”' },
+    leave_child: { fa: '«من را گذاشتی و رفتی. خارها بزرگم کردند.»',
+      en: '“You left me and went. The thorns raised me.”' },
+  },
+  bishop_ghost: {
+    read_aloud: { fa: '«اعترافم را خواندی. حالا می‌توانم بخوابم… تقریباً.»',
+      en: '“You read my confession aloud. Now I can sleep… almost.”' },
+    burn_confession: { fa: '«اعترافم را سوزاندی. بی‌گور ماندم، و تو را نفرین می‌کنم، آرام.»',
+      en: '“You burned my confession. I remain unburied, and I curse you, quietly.”' },
+    absolve: { fa: '«مرا بخشیدی. هیچ‌کس تا حالا این کار را نکرده بود.»',
+      en: '“You absolved me. No one had ever done that.”' },
+  },
+};
+export const moralityPathOf = mor =>
+  (mor > 25 ? 'angel' : mor < -25 ? 'devil' : 'human');
+// Pure greeting builder for talkNpc: appearance (returning NPC) +
+// morality variant + at most one memory line (most recent match wins).
+// ctx: { region, morality, decisions:[{choice}|string], outcomes:{questId:outcomeId} }
+export function npcGreeting(npcId, ctx = {}) {
+  const apps = NPC_APPEARANCES[npcId] || [];
+  const appearance = apps.find(a => a.region === ctx.region) || apps[0] || null;
+  const path = moralityPathOf(ctx.morality || 0);
+  const moralityLine = NPC_MORALITY_LINES[npcId]?.[path] || null;
+  const keys = [
+    ...Object.values(ctx.outcomes || {}),
+    ...(ctx.decisions || []).map(d => (typeof d === 'string' ? d : d?.choice)),
+  ].filter(Boolean);
+  let memoryLine = null, memoryKey = null;
+  for (const k of keys) {
+    const line = NPC_MEMORY_LINES[npcId]?.[k];
+    if (line) { memoryLine = line; memoryKey = k; }
+  }
+  return { appearance, path, moralityLine, memoryLine, memoryKey,
+    returning: apps.length > 1 && !!appearance &&
+      apps.indexOf(appearance) > 0 };
 }

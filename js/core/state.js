@@ -23,11 +23,20 @@ function loadSettings() {
   d.textScale = Math.min(140, Math.max(80, +d.textScale || 100));
   return d;
 }
+// Language (Martin rule): default English; Persian in settings. First run
+// detects the browser language (fa* -> Persian, else English); a settings
+// choice persists in 'wd-lang' and always wins over detection.
+export function detectLang(stored, navLang) {
+  if (stored === 'fa' || stored === 'en') return stored;
+  return /^fa\b/i.test(String(navLang || '')) ? 'fa' : 'en';
+}
 export const G = {
   state: 'menu', time: 0, playTime: 0, deaths: 0, trauma: 0, hitstop: 0,
   cam: { x: 0, y: 0 }, firstKill: false, particles: [], projectiles: [],
   floaters: [], snow: [], enemies: [], boss: null, wounded: null,
-  bossDead: false, combatT: 0, lang: store.get('wd-lang') === 'en' ? 'en' : 'fa',
+  bossDead: false, combatT: 0,
+  lang: detectLang(store.get('wd-lang'),
+    typeof navigator !== 'undefined' ? navigator.language : ''),
   keys: {}, touchK: {}, pressed: {}, stickX: 0, stickY: 0, stickJump: false,
   S: loadSettings(), ui: { show: () => {} },
   region: 'frostfall', regionData: null, loading: false,

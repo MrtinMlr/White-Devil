@@ -32,10 +32,12 @@ export default {
   enemies: [
     { type: 'acolyte', x: 1250, y: GY - 40 },
     { type: 'cultist', x: 1560, y: GY - 40 },
+    { type: 'shieldbearer', x: 2280, y: GY - 44, patrol: [2020, 2520] },
     { type: 'husk', x: 2150, y: GY - 40 },
     { type: 'acolyte', x: 2430, y: 160 },
     { type: 'wraith', x: 3100, y: GY - 120 },
-    { type: 'husk', x: 3400, y: GY - 40 },
+    { type: 'husk', x: 3400, y: GY - 40, patrol: [3180, 3470] },
+    { type: 'shieldbearer', x: 3980, y: GY - 44, patrol: [3760, 4120] },
     { type: 'cultist', x: 3950, y: GY - 40 },
     { type: 'brute', x: 4230, y: GY - 50, elite: true },
     { type: 'acolyte', x: 4800, y: GY - 40 },
@@ -85,6 +87,27 @@ export default {
     { kind: 'statue', x: 2560, y: GY }, { kind: 'candle', x: 2860, y: GY },
     { kind: 'banner', x: 3520, y: GY }, { kind: 'pillar', x: 3720, y: GY },
     { kind: 'candle', x: 4620, y: GY }, { kind: 'statue', x: 4980, y: GY },
+  ],
+  zones: [
+    { id: 'narthex', name: { fa: 'رواق ورودی', en: 'Narthex' }, epithet: { fa: 'شمع‌ها بی‌صاحب روشن‌اند', en: 'Candles burn for no one' }, x0: 0, x1: 950 },
+    { id: 'nave', name: { fa: 'شبستان', en: 'The Nave' }, epithet: { fa: 'دعاها در سقف گیر کرده‌اند', en: 'Prayers stuck in the vault' }, x0: 950, x1: 1850 },
+    { id: 'rose-aisle', name: { fa: 'راهروی گل‌سرخ', en: 'Rose Aisle' }, epithet: { fa: 'نور از شیشهٔ خون می‌گذرد', en: 'Light through blood glass' }, x0: 1850, x1: 2720 },
+    { id: 'bell-loft', name: { fa: 'برج زنگ', en: 'Bell Loft' }, epithet: { fa: 'هر زنگ، یک اعتراف', en: 'Every bell, a confession' }, x0: 2720, x1: 3600 },
+    { id: 'sealed-choir', name: { fa: 'محراب مهرشده', en: 'Sealed Choir' }, epithet: { fa: 'سرود، نیمه‌کاره مانده', en: 'The hymn left unfinished' }, x0: 3600, x1: 4480 },
+    { id: 'bishop-throne', name: { fa: 'تخت اسقف', en: "Bishop's Throne" }, epithet: { fa: 'زنگِ بی‌مؤمن اینجاست', en: 'The faithless bell waits' }, x0: 4480, x1: 5200 },
+  ],
+  shortcuts: [
+    { id: 'cathedral-door', name: { fa: 'درِ محراب', en: 'Choir Door' }, nearX: 360, farX: 4180 },
+  ],
+  destructibles: [
+    { id: 'cathedral-crate-1', kind: 'crate', x: 720, y: GY, w: 38, h: 38, loot: 'souls:90', name: { fa: 'صندوق نذری', en: 'Offering Crate' } },
+    { id: 'cathedral-crate-2', kind: 'crate', x: 1980, y: GY, w: 38, h: 38, loot: 'item:cleansing_salt', name: { fa: 'صندوق نمک مقدس', en: 'Holy Salt Crate' } },
+    { id: 'cathedral-wall-1', kind: 'wall', x: 3080, y: 248, w: 26, h: 140, loot: 'item:soul_shard', bonusSouls: 120, name: { fa: 'دیوار ترک‌خوردهٔ شبستان', en: 'Cracked Nave Wall' } },
+    { id: 'cathedral-crate-3', kind: 'crate', x: 3840, y: GY, w: 38, h: 38, loot: 'souls:140', name: { fa: 'صندوق سرودخوانان', en: 'Choir Crate' } },
+  ],
+  backtracks: [
+    { id: 'cathedral-seal-cache', kind: 'seal', x: 1530, y: 202, reward: 'souls:400', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ کلیسا', en: 'Sealed Cathedral Cache' } },
+    { id: 'cathedral-dash-cache', kind: 'dash', x: 690, y: 206, reward: 'item:holy_blood_flask', bonusSouls: 250, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف سایه', en: 'Shadow Rift Cache' } },
   ],
   story: {
     intro: {

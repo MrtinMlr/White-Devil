@@ -2,7 +2,7 @@ import { G, P, resetPlayerTransientState } from '../core/state.js';
 import { $, clamp, W, Bus } from '../core/utils.js';
 import { I18N, applyLang } from '../core/i18n.js';
 import { audio, sfx, AudioSys, setVolumes } from '../audio.js';
-import { WORLD, GY, shrines, reset, loadRegion } from '../world/level.js';
+import { WORLD, GY, shrines, reset, loadRegion, ENEMY_STATS } from '../world/level.js';
 import { burst, addShake } from '../systems/particles.js';
 import { toast, setBossName } from './hud.js';
 import { saveProgress, hasSave, saveSettings, saveLang, loadSave, clearSave,
@@ -13,15 +13,25 @@ import { shiftMorality, MORALITY, recordDecision, endingId, recordNpcTalk,
 import { WEAPONS, RELICS, SKILLS, SKILL_BY_ID, ITEMS, canUnlock, equipRelic,
   DEFAULT_RELIC_SLOTS, weaponStateOf, upgradeWeapon, infuseWeapon,
   craftItem, sellItem, sellPrice, sellableItems, upgradeCost, INFUSIONS,
-  CRAFT_RECIPES, makePlayerProjectile } from '../systems/progression.js';
+  CRAFT_RECIPES, makePlayerProjectile, weaponTier, REGION_MATERIAL_DROPS,
+  ENEMY_RESISTANCES, ENEMY_LOOT } from '../systems/progression.js';
 import { NPCS, QUESTS, ENDINGS, FACTIONS, visibleCodex,
-  codexCompletion } from '../systems/narrative.js';
-import { startQuest, claimQuest, questStatus } from '../systems/quests.js';
+  codexCompletion, npcGreeting } from '../systems/narrative.js';
+import { startQuest, claimQuest, questStatus, visibleQuests,
+  discoverSecretQuests } from '../systems/quests.js';
 import { REGION_NPC_MAP } from '../systems/registry.js';
 import { fastTravelTarget } from '../world/level.js';
 import { validateExtras, ACHIEVEMENTS, BOSS_SOUL_CHOICES, bossSoulChoice,
   secretEndingCheck, SECRET_ENDING, completionBreakdown, deathStatsSummary,
-  merchantStock } from '../systems/extras.js';
+  merchantStock, GEMS, socketGem, unsocketGem, socketSummary, RELIC_SETS,
+  setProgress, formatEffects, RECIPES, canCraft, craft, respec, respecCost,
+  CHALLENGES, CHALLENGE_BY_ID, challengeStart, evaluateChallengeRun,
+  ARENA_WAVES, arenaWave, arenaReward, arenaStart, arenaWaveCleared,
+  arenaAbort, dailyChallenge, DAILY_MODIFIERS, recordDailyBest,
+  BOSS_IDS, BOSS_DEFS, BOSS_REPLAY_MODS, bossReplayRecord, formatTime,
+  speedrunStart, speedrunSplit, speedrunFinish, speedrunElapsed,
+  recordGhostSample, pruneGhost, regionDropTable, resolveStance, STANCES }
+  from '../systems/extras.js';
 import { extras, questEvent, checkAchievements,
   recordEchoOutcome } from '../systems/live.js';
 import { applyStats, stats } from '../entities/player.js';
@@ -34,6 +44,377 @@ const panels = ['menu', 'settings', 'extras', 'pause', 'choice', 'over', 'end',
   'journalPanel', 'shopPanel', 'slotsPanel', 'shrinePanel'];
 let setReturn = 'menu', panelReturn = 'play';
 const L = () => G.lang;
+// ================= v7.1 menus/economy/narrative slice =================
+// Beautiful gothic UI (Martin: «دیزاین قشنگی میخوام»): ornate frames,
+// layered gradients, gold filigree corners, gem glyphs, hover/press
+// states. Style is injected from here because css/style.css belongs to
+// another slice; classes are wd71-* plus a restyle of .cell/.grid/.card
+// so every existing panel (bag/shop/journal/shrine/skills/map) inherits
+// the same ornate language. Hollow Knight / Blasphemous reference.
+const fa = () => L() === 'fa';
+const T = (f, e) => (fa() ? f : e);
+const esc = v => String(v ?? '').replace(/[&<>"]/g,
+  c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function injectWd71Style() {
+  if (document.getElementById('wd71-style')) return;
+  const st = document.createElement('style');
+  st.id = 'wd71-style';
+  st.textContent = `
+.card.wide{width:min(760px,96%);background:
+ radial-gradient(ellipse 90% 46% at 50% -6%,rgba(240,212,138,.14),transparent 62%),
+ radial-gradient(ellipse 70% 60% at 50% 112%,rgba(122,79,208,.13),transparent 65%),
+ linear-gradient(180deg,rgba(30,24,46,.97),rgba(13,10,22,.98) 58%,rgba(9,7,16,.99));
+ border:1px solid rgba(216,198,144,.55);border-radius:4px;
+ box-shadow:0 24px 70px rgba(0,0,0,.85),0 0 0 1px rgba(0,0,0,.7),
+  inset 0 0 0 1px rgba(240,212,138,.14),inset 0 1px 0 rgba(255,243,207,.16),
+  inset 0 -28px 44px rgba(0,0,0,.45)}
+.panelHead h2{text-shadow:0 0 18px rgba(240,212,138,.35),0 2px 3px #000}
+.secHead{letter-spacing:.02em}
+.secHead::before{content:'◆';font-size:10px;color:var(--gold);
+ text-shadow:0 0 8px rgba(240,212,138,.8)}
+.grid{gap:10px}
+.cell{position:relative;border-radius:4px;padding:11px 13px;
+ background:linear-gradient(165deg,rgba(46,37,66,.92),rgba(22,17,36,.95) 55%,rgba(14,11,24,.97));
+ border:1px solid rgba(201,164,74,.38);
+ box-shadow:inset 0 1px 0 rgba(255,243,207,.09),inset 0 -14px 22px rgba(0,0,0,.38),
+  0 4px 14px rgba(0,0,0,.35);
+ transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.cell::before,.cell::after{content:'';position:absolute;width:11px;height:11px;
+ pointer-events:none;opacity:.85;transition:opacity .16s}
+.cell::before{top:3px;inset-inline-start:3px;
+ border-top:1px solid var(--gold);border-inline-start:1px solid var(--gold)}
+.cell::after{bottom:3px;inset-inline-end:3px;
+ border-bottom:1px solid var(--gold);border-inline-end:1px solid var(--gold)}
+.cell:hover{transform:translateY(-2px);border-color:rgba(240,212,138,.8);
+ box-shadow:inset 0 1px 0 rgba(255,243,207,.14),0 8px 22px rgba(0,0,0,.5),
+  0 0 18px rgba(240,212,138,.16)}
+.cell.sel{outline:none;border-color:var(--gold);
+ background:linear-gradient(165deg,rgba(84,62,24,.95),rgba(42,30,14,.96) 60%,rgba(24,17,8,.98));
+ box-shadow:0 0 22px rgba(240,212,138,.28),inset 0 0 24px rgba(240,212,138,.12)}
+.cell button{border-radius:3px;padding:6px 16px;cursor:pointer;
+ background:linear-gradient(180deg,#5c431a,#2c1e08 70%,#1c1206);
+ border:1px solid rgba(240,212,138,.75);color:#ffeec2;
+ box-shadow:inset 0 1px 0 rgba(255,243,207,.35),0 3px 9px rgba(0,0,0,.5);
+ transition:filter .14s,transform .1s,box-shadow .14s}
+.cell button:hover:not(:disabled){filter:brightness(1.3);
+ box-shadow:inset 0 1px 0 rgba(255,243,207,.4),0 0 14px rgba(240,212,138,.45)}
+.cell button:active:not(:disabled){transform:scale(.96)}
+.cell button:disabled{cursor:default}
+.statBar span{background:linear-gradient(180deg,rgba(52,42,72,.92),rgba(20,16,34,.95));
+ border-color:rgba(216,198,144,.5);box-shadow:inset 0 1px 0 rgba(255,243,207,.12),
+  0 3px 10px rgba(0,0,0,.4)}
+.wd-hero{position:relative;text-align:center;padding:14px 16px 12px;margin:2px 0 6px;
+ border:1px solid rgba(216,198,144,.5);border-radius:4px;
+ background:radial-gradient(ellipse 80% 120% at 50% -20%,rgba(240,212,138,.2),transparent 60%),
+  linear-gradient(180deg,rgba(44,34,62,.95),rgba(16,12,28,.97));
+ box-shadow:inset 0 0 0 1px rgba(0,0,0,.6),inset 0 0 34px rgba(0,0,0,.5)}
+.wd-hero::before,.wd-hero::after{content:'◆';position:absolute;top:50%;
+ transform:translateY(-50%) rotate(45deg);color:var(--gold);font-size:11px;
+ text-shadow:0 0 10px rgba(240,212,138,.9)}
+.wd-hero::before{inset-inline-start:12px}.wd-hero::after{inset-inline-end:12px}
+.wd-hero b{display:block;font-size:clamp(17px,3.4vw,22px);color:#fff3cf;
+ letter-spacing:.04em;text-shadow:0 0 16px rgba(240,212,138,.45),0 2px 3px #000}
+.wd-hero span{display:block;margin-top:3px;font-size:12.5px;color:#cfc2a0;line-height:1.8}
+.wd-chip{display:inline-block;margin:2px 2px 0;padding:1px 10px;border-radius:999px;
+ font-size:11px;line-height:1.7;color:#ffe9b0;border:1px solid rgba(216,198,144,.55);
+ background:linear-gradient(180deg,rgba(70,54,20,.85),rgba(28,20,8,.9))}
+.wd-chip.bad{color:#ffb3a3;border-color:rgba(224,120,100,.65);
+ background:linear-gradient(180deg,rgba(84,26,20,.85),rgba(34,10,8,.92))}
+.wd-chip.good{color:#c9f0d2;border-color:rgba(120,200,150,.55);
+ background:linear-gradient(180deg,rgba(24,62,38,.85),rgba(10,28,16,.92))}
+.wd-chip.dim{color:#a99c7d;border-color:rgba(160,145,110,.4)}
+.wd-pips{display:inline-flex;gap:4px;vertical-align:middle;margin:0 4px}
+.wd-pips i{width:9px;height:9px;transform:rotate(45deg);display:block;
+ border:1px solid rgba(216,198,144,.6);background:rgba(20,16,30,.9)}
+.wd-pips i.on{background:linear-gradient(135deg,#fff3cf,var(--gold));
+ box-shadow:0 0 8px rgba(240,212,138,.85)}
+.wd-bar{height:7px;margin:7px 0 3px;border:1px solid rgba(201,164,74,.5);
+ border-radius:99px;overflow:hidden;background:rgba(8,6,14,.9);
+ box-shadow:inset 0 1px 3px #000}
+.wd-bar i{display:block;height:100%;border-radius:99px;
+ background:linear-gradient(90deg,var(--gold-lo),var(--gold-hi),#fff3cf);
+ box-shadow:0 0 10px rgba(240,212,138,.75);transition:width .35s ease}
+.wd-gem{display:inline-block;vertical-align:-4px;margin-inline-end:5px;
+ filter:drop-shadow(0 0 6px currentColor)}
+.wd-tier{display:inline-block;padding:0 10px;border-radius:999px;font-size:11px;
+ border:1px solid currentColor;background:rgba(10,8,18,.75)}
+.wd-sock{display:inline-flex;align-items:center;justify-content:center;
+ width:34px;height:34px;margin:3px;border-radius:50%;vertical-align:middle;
+ border:1px solid rgba(216,198,144,.65);
+ background:radial-gradient(circle at 50% 34%,rgba(70,58,92,.95),rgba(14,11,24,.97) 78%);
+ box-shadow:inset 0 0 10px rgba(0,0,0,.7),0 0 10px rgba(240,212,138,.18)}
+.wd-sock.empty{opacity:.45;border-style:dashed}
+.wd-modchip{cursor:pointer;user-select:none}
+.wd-modchip.on{color:#1c1206;background:linear-gradient(180deg,#ffe9a8,var(--gold));
+ box-shadow:0 0 14px rgba(240,212,138,.6)}
+.wd-split{display:flex;justify-content:space-between;gap:10px;padding:5px 12px;
+ border-bottom:1px solid rgba(201,164,74,.22);font-family:var(--fa);font-size:13px}
+.wd-split b{color:#f2ead6}.wd-split .gold{color:var(--gold-hi);
+ text-shadow:0 0 9px rgba(240,212,138,.7)}
+.wd-time{font-family:var(--serif);font-size:clamp(20px,4.4vw,30px);color:#fff3cf;
+ letter-spacing:.08em;text-shadow:0 0 18px rgba(240,212,138,.55);direction:ltr}
+.wd-outcome{display:block;width:100%;text-align:start;margin-top:7px}
+.wd-outcome small{display:block;color:#cfc2a0;line-height:1.75;margin-top:2px}
+.dlg{border:1px solid rgba(216,198,144,.55);
+ background:radial-gradient(ellipse 90% 130% at 50% -30%,rgba(240,212,138,.13),transparent 60%),
+  linear-gradient(180deg,rgba(30,24,46,.97),rgba(12,9,20,.98));
+ box-shadow:0 18px 50px rgba(0,0,0,.8),inset 0 0 0 1px rgba(0,0,0,.6),
+  inset 0 1px 0 rgba(255,243,207,.14)}
+.dlgName{border:1px solid rgba(216,198,144,.6);border-radius:999px;
+ background:linear-gradient(180deg,rgba(70,54,20,.92),rgba(28,20,8,.95));
+ box-shadow:0 0 14px rgba(240,212,138,.25)}
+.wd-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:10px;text-align:start}
+@media(max-height:430px){.card.wide{width:min(720px,97%);max-height:94%}.cell{padding:8px 10px}.wd-hero{padding:9px 12px 8px}
+ .wd-sock{width:28px;height:28px}}
+@media(prefers-reduced-motion:reduce){.cell,.cell button{transition:none}
+ .cell:hover{transform:none}}`;
+  document.head.appendChild(st);
+}
+const GEM_COLORS = { frost_gem: '#9fd4ff', ember_gem: '#ff8a3a',
+  soul_gem: '#f0d48a', iron_gem: '#c8d2de', grave_gem: '#b48ae0' };
+const gemSvg = (color, size = 17) =>
+  `<svg class="wd-gem" width="${size}" height="${size}" viewBox="0 0 24 24" style="color:${color}" aria-hidden="true"><path d="M12 2 L20 9 L12 22 L4 9 Z" fill="${color}" opacity=".9"/><path d="M4 9 H20 M12 2 L8.5 9 L12 22 L15.5 9" stroke="rgba(255,255,255,.75)" fill="none" stroke-width="1.1"/></svg>`;
+const chip = (txt, cls = '') => `<span class="wd-chip ${cls}">${esc(txt)}</span>`;
+const fxChips = effects => formatEffects(effects, L()).map(t =>
+  chip(t, t.includes('−') || /-\d/.test(t) ? 'bad' : 'good')).join('');
+const pips = (on, total) => `<span class="wd-pips">${Array.from(
+  { length: total }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</span>`;
+const secHead = (icon, title) =>
+  `<h3 class="secHead">${icon} ${esc(title)}</h3>`;
+const hero = (title, sub) =>
+  `<div class="wd-hero"><b>${esc(title)}</b><span>${esc(sub)}</span></div>`;
+const tierBadge = level => { const t = weaponTier(level);
+  return `<span class="wd-tier" style="color:${t.color};box-shadow:0 0 12px ${t.glow}">${esc(t.name[L()])} +${level}</span>`; };
+const soulsTxt = n => `✦ ${n} ${T('روح', 'souls')}`;
+function itemName(id) { return ITEMS[id]?.name[L()] || id; }
+function costTxt(cost, items) {
+  return Object.entries(cost || {}).map(([id, n]) =>
+    `${itemName(id)} ×${n} (${items?.[id] || 0})`).join(' + ');
+}
+// ---- v7.1 runtime: arena waves, challenge/daily tracking, speedrun
+// splits, ghost recording. One 200ms ticker (menu-owned) so loop.js and
+// level.js need no hooks: it samples G/P state the game already keeps.
+let wdTicker = null, arenaEnemies = [], arenaRegion = null,
+  lastRegionSeen = null, lastHpSeen = null, lastFlasksSeen = null,
+  ghostTick = 0, replayWatch = null;
+const selectedReplayMods = new Set();
+function grantReward(reward) {
+  const pr = G.progress; if (!pr || !reward) return;
+  if (reward.souls) P.souls += reward.souls;
+  if (reward.relic && RELICS[reward.relic] &&
+      !pr.relicsOwned.includes(reward.relic)) {
+    pr.relicsOwned.push(reward.relic);
+    toast('◆ ' + RELICS[reward.relic].name[L()]); }
+  if (reward.item && ITEMS[reward.item])
+    pr.items[reward.item] = Math.min(ITEMS[reward.item].stack,
+      (pr.items[reward.item] || 0) + (reward.itemCount || 1));
+}
+function discoverSecretsToast() {
+  if (!G.progress) return;
+  for (const id of discoverSecretQuests(G.progress, { morality: P.mor })) {
+    const q = QUESTS.find(x => x.id === id);
+    toast(T('مأموریت پنهان کشف شد: ', 'Secret quest discovered: ') +
+      (q?.title[L()] || id)); sfx.shrine();
+  }
+}
+function spawnArenaWave(wave) {
+  const types = arenaWave(wave);
+  arenaEnemies = [];
+  types.forEach((type, i) => {
+    if (type === 'boss') { // wave 10: boss rematch via replay hook if the
+      // world slice exposed it, else an elite brute+shade finale (honest).
+      const ok = window.WD?.bossReplay?.('frost-guardian', []);
+      if (ok) { arenaEnemies.push(G.boss); return; }
+      spawnArenaEnemy('brute', i, true); spawnArenaEnemy('shade', i + 1, true);
+      return;
+    }
+    spawnArenaEnemy(type, i, wave >= 7);
+  });
+  toast(T(`موج ${wave} میدان`, `Arena wave ${wave}`) + ' ◆ ' +
+    types.join(' · '));
+}
+function spawnArenaEnemy(type, i, elite) {
+  const st = ENEMY_STATS[type] || ENEMY_STATS.husk;
+  const side = i % 2 ? 1 : -1;
+  const hp = Math.round(st.hp * (elite ? 1.9 : 1.25));
+  const e = { type, x: clamp(P.x + side * (190 + i * 70), 60, WORLD - 60),
+    y: GY - st.h, vx: 0, vy: 0, hp, maxhp: hp, poise: st.poise,
+    maxPoise: st.poise, dir: -side, t: i, state: 'idle', st: 0,
+    cd: type === 'cultist' || type === 'acolyte' ? 1 : 0, hurt: 0,
+    home: P.x + side * 220, dead: false, hitDone: false, alert: 1,
+    elite: !!elite, souls: Math.round(st.souls * (elite ? 2.5 : 1.2)),
+    status: {}, arena: true,
+    resistances: ENEMY_RESISTANCES[type] || null,
+    loot: ENEMY_LOOT[type] || null, damageMul: 1 };
+  G.enemies.push(e); arenaEnemies.push(e);
+}
+export function startArena() {
+  const pr = G.progress; if (!pr) return;
+  const ex = extras();
+  ex.arena = { ...arenaStart(G.playTime || 0),
+    ghostBest: ex.arena?.ghostBest || [] };
+  arenaRegion = G.region; ghostTick = 0;
+  G.state = 'play'; show(null);
+  spawnArenaWave(1);
+  toast(T('میدان آغاز شد — موج‌ها را زنده بمان!',
+    'The arena begins — survive the waves!'));
+  saveProgress();
+}
+function arenaTick() {
+  const ex = extras();
+  if (!ex.arena?.active) return;
+  if (P.dead || G.region !== arenaRegion) {
+    ex.arena = arenaAbort(ex.arena); arenaEnemies = [];
+    toast(T('میدان رها شد.', 'Arena abandoned.')); saveProgress(); return;
+  }
+  if (++ghostTick % 2 === 0) // ~2.5 samples/sec at 200ms ticker
+    ex.arena.ghost = pruneGhost(recordGhostSample(ex.arena.ghost,
+      (G.playTime || 0) - ex.arena.startedPlayTime, P.x, P.y));
+  if (arenaEnemies.length && arenaEnemies.every(e => !e || e.dead)) {
+    const r = arenaWaveCleared(ex.arena, G.playTime || 0);
+    ex.arena = r.arena;
+    ex.arenaBestWave = Math.max(ex.arenaBestWave || 0, r.clearedWave);
+    grantReward(r.reward); sfx.shrine(); checkAchievements();
+    toast(T(`موج ${r.clearedWave} تمام شد! +${r.reward.souls} روح`,
+      `Wave ${r.clearedWave} cleared! +${r.reward.souls} souls`));
+    arenaEnemies = [];
+    if (r.done) toast(T('قهرمان میدان! شبح بهترین اجرا ذخیره شد.',
+      'Arena champion! Best-run ghost saved.'));
+    else setTimeout(() => { if (extras().arena?.active &&
+        G.state === 'play') spawnArenaWave(extras().arena.wave); }, 1300);
+    saveProgress();
+  }
+}
+function challengeTick() {
+  const ex = extras(), cm = ex.challengeMods;
+  if (!cm?.challenge) { lastHpSeen = P.hp; lastFlasksSeen = P.flasks; return; }
+  cm.current = cm.current || { damageTaken: 0, flasksUsed: 0 };
+  if (lastHpSeen !== null && P.hp < lastHpSeen && !P.dead)
+    cm.current.damageTaken += lastHpSeen - P.hp;
+  if (lastFlasksSeen !== null && P.flasks < lastFlasksSeen)
+    cm.current.flasksUsed += lastFlasksSeen - P.flasks;
+  lastHpSeen = P.hp; lastFlasksSeen = P.flasks;
+}
+function currentRunCounters() {
+  const ex = extras(), cm = ex.challengeMods || {};
+  return { kills: ex.counters.kills, deaths: G.deaths || 0,
+    damageTaken: cm.current?.damageTaken || 0,
+    flasksUsed: cm.current?.flasksUsed || 0,
+    rankScore: G.rank?.score || 0,
+    weapon: G.progress?.weapon, equippedRelics: G.progress?.relics || [],
+    playTime: G.playTime || 0 };
+}
+export function startChallenge(challengeId, opts = {}) {
+  const pr = G.progress; if (!pr) return;
+  const ex = extras();
+  const r = challengeStart(challengeId, { region: opts.region || G.region,
+    mods: opts.mods || [], daily: opts.daily || null,
+    playTime: G.playTime || 0,
+    worldMods: opts.worldMods || {},
+    baseline: { kills: ex.counters.kills, deaths: G.deaths || 0,
+      damageTaken: 0, flasksUsed: 0 } });
+  if (!r.ok) return;
+  ex.challengeMods = r.challengeMods;
+  lastHpSeen = P.hp; lastFlasksSeen = P.flasks;
+  toast(T('چالش آغاز شد: ', 'Challenge started: ') +
+    CHALLENGE_BY_ID[challengeId].name[L()]);
+  saveProgress();
+}
+export function claimChallenge() {
+  const ex = extras(), cm = ex.challengeMods;
+  if (!cm?.challenge) return null;
+  const r = evaluateChallengeRun(cm, currentRunCounters());
+  if (!r.ok) {
+    toast(T('هنوز نه: ', 'Not yet: ') + (r.failed || []).join(', '));
+    return r;
+  }
+  grantReward(r.reward);
+  if (!ex.challengesDone.includes(cm.challenge))
+    ex.challengesDone.push(cm.challenge);
+  ex.challengeWins = ex.challengeWins || {};
+  ex.challengeWins[cm.challenge] = (ex.challengeWins[cm.challenge] || 0) + 1;
+  if (cm.daily) {
+    const elapsed = Math.max(1, (G.playTime || 0) - cm.startedPlayTime);
+    const rec = recordDailyBest(ex.dailyBest, cm.daily, elapsed);
+    ex.dailyBest = rec.dailyBest;
+    toast(T(`چالش روزانه تمام شد! ${formatTime(elapsed)}`,
+      `Daily complete! ${formatTime(elapsed)}`));
+  } else toast(T('چالش تمام شد! ', 'Challenge complete! ') +
+    soulsTxt(r.reward?.souls || 0));
+  ex.challengeMods = null;
+  sfx.shrine(); checkAchievements(); saveProgress();
+  return r;
+}
+export function abandonChallenge() {
+  extras().challengeMods = null; saveProgress();
+  toast(T('چالش رها شد.', 'Challenge abandoned.'));
+}
+export function startBossReplay(bossId, mods = []) {
+  const pr = G.progress; if (!pr) return false;
+  const ex = extras();
+  // Defensive: world slice may expose window.WD.bossReplay(id, mods).
+  const hooked = window.WD?.bossReplay?.(bossId, mods);
+  ex.bossReplay = { ...ex.bossReplay, bossId, lastMods: [...mods] };
+  replayWatch = { bossId, mods: [...mods], startPlayTime: G.playTime || 0,
+    sawBoss: false };
+  saveProgress();
+  if (hooked) { G.state = 'play'; show(null); return true; }
+  // Fallback that really respawns the boss: level.js respawns a defeated
+  // boss while extras.bossReplay.bossId names it. Travel to its region.
+  const region = BOSS_DEFS[bossId]?.region;
+  if (!region) return false;
+  G.state = 'play'; showLoading(region, 40);
+  loadRegion(region).then(() => {
+    show(null);
+    toast(T('نبرد دوباره آغاز شد — باس در انتهای منطقه منتظر است.',
+      'Rematch begins — the boss waits at the region’s end.'));
+  });
+  return true;
+}
+function replayTick() {
+  if (!replayWatch) return;
+  if (G.boss && G.boss.id === replayWatch.bossId && !G.boss.dead)
+    replayWatch.sawBoss = true;
+  if (replayWatch.sawBoss && (!G.boss || G.boss.dead)) {
+    const secs = Math.max(1, (G.playTime || 0) - replayWatch.startPlayTime);
+    const ex = extras();
+    const r = bossReplayRecord(ex.bossReplay, replayWatch.bossId, secs,
+      replayWatch.mods);
+    if (r.ok) { ex.bossReplay = { ...r.bossReplay, bossId: null };
+      grantReward(r.reward);
+      ex.bossReplayWins = ex.bossReplayWins || {};
+      ex.bossReplayWins[replayWatch.bossId] =
+        (ex.bossReplayWins[replayWatch.bossId] || 0) + 1;
+      toast(T(`پیروزی در نبرد دوباره! ${formatTime(secs)} · +${r.reward.souls} روح`,
+        `Rematch won! ${formatTime(secs)} · +${r.reward.souls} souls`));
+      sfx.shrine(); checkAchievements(); }
+    replayWatch = null; saveProgress();
+  }
+  if (P.dead) replayWatch = null;
+}
+function speedrunTick() {
+  const ex = extras();
+  if (lastRegionSeen && G.region !== lastRegionSeen && ex.speedrun?.running) {
+    const r = speedrunSplit(ex.speedrun, lastRegionSeen, G.playTime || 0);
+    ex.speedrun = r.speedrun;
+    if (r.split) toast(T(`اسپلیت ${REGION_NAMES[r.split.region][0]}: `,
+      `Split ${REGION_NAMES[r.split.region][1]}: `) +
+      formatTime(r.split.time) +
+      (r.split.delta !== null
+        ? ` (${r.split.delta <= 0 ? '−' : '+'}${Math.abs(r.split.delta)}s)` : ''));
+    saveProgress();
+  }
+  lastRegionSeen = G.region;
+}
+function startWdTicker() {
+  if (wdTicker) return;
+  lastRegionSeen = G.region;
+  wdTicker = setInterval(() => {
+    if (!G.progress || G.state !== 'play') return;
+    arenaTick(); challengeTick(); replayTick(); speedrunTick();
+    discoverSecretsToast();
+  }, 200);
+}
 export function show(id) {
   panels.forEach(p => { const el = $(p); if (el) el.classList.toggle('hidden', p !== id); });
   const inGame = ['play', 'pause', 'choice', 'dialogue', 'story'].includes(G.state) || !!id?.endsWith('Panel');
@@ -75,6 +456,7 @@ export async function startGame(continueSave) {
   } catch (e) { show('menu');
     toast(L() === 'fa' ? 'بارگذاری ناموفق بود' : 'Loading failed'); return; }
   G.progress.extras = validateExtras(G.progress.extras);
+  injectWd71Style(); startWdTicker(); discoverSecretsToast();
   G.rank = { score: 0, recent: [] }; G._lifeStart = G.playTime || 0;
   setLoadProgress(100);
   G.state = 'play'; show(null); toast(I18N[L()].hint); sfx.ui(); saveProgress();
@@ -83,7 +465,38 @@ export async function startGame(continueSave) {
     if (d?.story?.intro) storyCard(d.name[L()], d.story.intro[L()]); }
 }
 export function pauseGame() { if (G.state !== 'play') return;
-  G.state = 'pause'; releaseAll(); show('pause'); }
+  G.state = 'pause'; releaseAll(); renderPauseExtras(); show('pause'); }
+// v7.1: pause screen gains the speedrun timer + trials entry (injected,
+// index.html belongs to another slice).
+function renderPauseExtras() {
+  injectWd71Style();
+  const pause = $('pause'); if (!pause) return;
+  let box = $('wdPauseBox');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'wdPauseBox';
+    box.style.cssText = 'margin-top:14px;text-align:center';
+    pause.appendChild(box);
+  }
+  const ex = G.progress ? extras() : null;
+  const sr = ex?.speedrun;
+  const cm = ex?.challengeMods;
+  box.innerHTML =
+    (sr?.running
+      ? `<div class="wd-time">⏱ ${formatTime(speedrunElapsed(sr, G.playTime || 0))}</div>
+         <div style="color:#cfc2a0;font-size:12.5px">${T('اسپیدران در حال اجراست', 'Speedrun running')}${
+           sr.bestTotal ? ' · ' + T('بهترین', 'Best') + ' ' + formatTime(sr.bestTotal) : ''}</div>`
+      : sr?.bestTotal
+        ? `<div style="color:#cfc2a0;font-size:13px">⏱ ${T('بهترین اسپیدران', 'Best speedrun')}: <span class="wd-time" style="font-size:18px">${formatTime(sr.bestTotal)}</span></div>`
+        : '') +
+    (cm?.challenge
+      ? `<div style="margin-top:6px">${chip('◆ ' + (CHALLENGE_BY_ID[cm.challenge]?.name[L()] || cm.challenge))}</div>`
+      : '') +
+    `<nav class="menuList" style="margin-top:10px">
+       <button class="mi" id="wdPauseTrials">${T('آزمون‌ها و میدان', 'Trials & Arena')}</button>
+     </nav>`;
+  const b = $('wdPauseTrials');
+  if (b) b.onclick = () => { openPanel('journal'); };
+}
 export function resumeGame() { G.state = 'play'; releaseAll(); show(null); }
 export function toMenu() { G.state = 'menu'; $('bossbar').classList.add('hidden');
   show('menu'); }
@@ -118,6 +531,12 @@ export function showBossBar(boss) { setBossName(boss.name ? boss.name[L()] : I18
   $('bossbar').classList.remove('hidden'); }
 export function showEnding() {
   const pr = G.progress;
+  if (pr && extras().speedrun?.running) {
+    const r = speedrunFinish(extras().speedrun, G.playTime || 0);
+    extras().speedrun = r.speedrun;
+    setTimeout(() => toast(T('اسپیدران تمام شد: ', 'Speedrun finished: ') +
+      formatTime(r.total)), 600);
+  }
   const secret = pr && secretEndingCheck(
     { ...pr, mor: P.mor }, extras()).eligible;
   const id = secret ? SECRET_ENDING.id : endingId(), e = ENDINGS[id];
@@ -285,6 +704,7 @@ function renderBag() {
       (ex.focusMaxBonus || 0) + r.gain.focusMaxBonus;
       toast(L() === 'fa' ? 'تمرکز بیشتر شد' : 'Focus deepened'); }
     applyStats(); checkAchievements(); renderBag(); saveProgress(); });
+  renderBagExtras(pr);
 }
 export function useItem(id) {
   const pr = G.progress, it = ITEMS[id];
@@ -329,7 +749,8 @@ function renderSkills() {
 function renderJournal() {
   const pr = G.progress; if (!pr) return;
   const fa = L() === 'fa', ex = extras();
-  const quests = QUESTS.map(q => {
+  discoverSecretsToast();
+  const quests = visibleQuests(pr).map(q => {
     const st = questStatus(pr, q.id);
     const stageDef = q.stages[Math.min(st.stage, q.stages.length - 1)];
     const stateTxt = st.status === 'available' ? (fa ? 'شروع نشده' : 'Not started')
@@ -339,10 +760,17 @@ function renderJournal() {
       : `${fa ? 'مرحله' : 'Stage'} ${st.stage + 1}/${q.stages.length}` +
         (stageDef?.objective?.count > 1
           ? ` (${st.count || 0}/${stageDef.objective.count})` : '');
-    return `<div class="cell ${st.status === 'ready' ? 'sel' : ''}"><b>${q.title?.[L()] || q.name?.[L()] || q.id}</b>
+    const outcomeBtns = st.status === 'ready' && q.outcomes?.length
+      ? q.outcomes.map(o => `<button class="wd-outcome" data-claim="${q.id}:${o.id}">◆ ${esc(o.title[L()])} · ✦ ${o.reward?.souls || 0}${o.reward?.item ? ' · ' + esc(itemName(o.reward.item)) : ''}${o.reward?.relic ? ' · ' + esc(RELICS[o.reward.relic]?.name[L()] || o.reward.relic) : ''}<small>${esc(o.desc[L()])}<br>${esc(o.consequence?.[L()] || '')}</small></button>`).join('')
+      : st.status === 'ready'
+        ? `<br><button data-claim="${q.id}">${fa ? 'دریافت پاداش' : 'Claim reward'} (${q.reward?.souls || 0} ${fa ? 'روح' : 'souls'})</button>` : '';
+    const doneOutcome = st.status === 'claimed' && pr.questOutcomes?.[q.id]
+      ? q.outcomes?.find(o => o.id === pr.questOutcomes[q.id]) : null;
+    return `<div class="cell ${st.status === 'ready' ? 'sel' : ''}"><b>${q.secret ? '✦ ' : ''}${q.title?.[L()] || q.name?.[L()] || q.id}</b>
       ${q.desc?.[L()] || ''}<br>${stateTxt}
       ${st.status === 'active' && stageDef?.title ? '<br>' + stageDef.title[L()] : ''}
-      ${st.status === 'ready' ? `<br><button data-claim="${q.id}">${fa ? 'دریافت پاداش' : 'Claim reward'} (${q.reward?.souls || 0} ${fa ? 'روح' : 'souls'})</button>` : ''}</div>`; }).join('');
+      ${doneOutcome ? `<br>${chip('◆ ' + doneOutcome.title[L()])}` : ''}
+      ${outcomeBtns}</div>`; }).join('');
   const decisions = pr.decisions.map(d =>
     `<div class="cell"><b>${d.id}</b>${d.choice} · ${d.region}</div>`).join('')
     || `<div class="cell">${fa ? 'هنوز تصمیمی ثبت نشده' : 'No decisions yet'}</div>`;
@@ -373,23 +801,48 @@ function renderJournal() {
        : (fa ? `شایعهٔ پایان پنجم: هنوز ${secretMissing} شرط ناتمام است.`
              : `Rumor of a fifth ending: ${secretMissing} conditions remain.`)}</p>`;
   $('journalBody').querySelectorAll('[data-claim]').forEach(b => b.onclick = () => {
-    const r = claimQuest(pr, b.dataset.claim, { souls: P.souls });
+    const [qid, outcome] = b.dataset.claim.split(':');
+    const r = claimQuest(pr, qid, { souls: P.souls, outcome });
     if (r.ok) { P.souls += r.soulsDelta; sfx.shrine();
+      if (r.moralityDelta) shiftMorality(r.moralityDelta);
       toast((fa ? 'پاداش: +' : 'Reward: +') + r.soulsDelta +
-        (r.item && ITEMS[r.item] ? ' · ' + ITEMS[r.item].name[L()] : ''));
+        (r.item && ITEMS[r.item] ? ' · ' + ITEMS[r.item].name[L()] : '') +
+        (r.relic && RELICS[r.relic] ? ' · ◆ ' + RELICS[r.relic].name[L()] : ''));
       if (r.item) questEvent({ type: 'collect', item: r.item, count: 1 });
       checkAchievements(); }
     renderJournal(); saveProgress(); });
+  renderJournalExtras(pr);
 }
 // ---------- dialogue / shop ----------
 let curNpc = null;
 export function talkNpc(regionNpcId) {
+  injectWd71Style();
   const id = REGION_NPC_MAP[regionNpcId] || regionNpcId;
   curNpc = NPCS.find(n => n.id === id) || NPCS[2];
   G.state = 'dialogue'; releaseAll();
   // talking builds trust + advances talk objectives (audit3 #3/#16)
   if (G.progress) { recordNpcTalk(G.progress, curNpc.id);
     questEvent({ type: 'talk', npc: curNpc.id }); }
+  discoverSecretsToast();
+  // v7.1: returning NPCs + morality path + memory of your choices greet
+  // you before the dialogue tree (narrative.npcGreeting).
+  const pr = G.progress;
+  const g = npcGreeting(curNpc.id, { region: G.region, morality: P.mor,
+    decisions: pr?.decisions || [], outcomes: pr?.questOutcomes || {} });
+  const lines = [g.appearance?.line, g.moralityLine, g.memoryLine]
+    .filter(Boolean).map(x => x[L()]);
+  if (lines.length) {
+    $('npcName').textContent = curNpc.name[L()] +
+      (g.returning ? ' ◆' : '');
+    $('npcTxt').textContent = lines.join('\n');
+    const nav = $('npcChoices'); nav.innerHTML = '';
+    const b = document.createElement('button'); b.className = 'mi sel';
+    b.textContent = T('ادامه ▾', 'Continue ▾');
+    b.onclick = () => showNode(curNpc.startNode || 'start');
+    nav.appendChild(b);
+    show('dialogue');
+    return;
+  }
   showNode(curNpc.startNode || 'start');
 }
 function showNode(nodeId) {
@@ -469,13 +922,17 @@ export function openShop(npcId) {
           <br><button data-attr="${k}">${fa ? 'خرید' : 'Buy'}</button></div>`).join('') +
       '</div>';
   } else {
-    const stock = merchantStock(G.region, pr.ngPlus);
+    const stock = merchantStock(G.region, pr.ngPlus, {
+      morality: P.mor, factions: pr.factions,
+      trust: pr.npcTrust?.merchant || 0, bossesDead: pr.bossesDead,
+      questOutcomes: pr.questOutcomes || {} });
     const ids = fx.rareStock && !stock.some(g => g.id === 'soul_shard')
       ? [...stock, { id: 'soul_shard', price: 240 }] : stock;
     body += `<h3 class="secHead">${fa ? 'خرید' : 'Buy'}</h3><div class="grid">` +
       ids.filter(g => ITEMS[g.id]).map(g => {
         const price = shopPrice(pr, g.price);
         return `<div class="cell"><b>${ITEMS[g.id].name[L()]}</b>${ITEMS[g.id].desc[L()]}
+          ${g.tag && g.tag !== 'base' ? '<br>' + chip('◆ ' + ({ trusted: T('جنس مورد اعتماد', 'Trusted stock'), holy: T('نور', 'Holy'), abyssal: T('مغاک', 'Abyssal'), spoils: T('غنیمت باس', 'Boss spoils'), story: T('قصه', 'Story') }[g.tag] || g.tag)) : ''}
           <br>${price} ${fa ? 'روح' : 'souls'}
           <br><button data-buy="${g.id}" data-price="${price}">${fa ? 'خرید' : 'Buy'}</button></div>`;
       }).join('') + '</div>';
@@ -538,6 +995,7 @@ export function openShop(npcId) {
       { souls: P.souls, priceMul: fx.sellPriceMul });
     if (r.ok) { P.souls += r.soulsDelta; sfx.soul(); toast('+' + r.soulsDelta); }
     openShop(npcId); saveProgress(); });
+  renderShopExtras(pr, smith, npcId);
   show('shopPanel');
 }
 // ---------- shrine panel (rest / upgrade / fast travel entry) ----------
@@ -573,6 +1031,7 @@ export function openShrine(shrine) {
     } else if (b.dataset.shrine === 'skills') { G.state = 'play'; openPanel('skills'); }
     else { G.state = 'play'; openPanel('map'); }
   });
+  renderShrineExtras(pr, shrine);
   show('shrinePanel');
 }
 // ---------- slots ----------
@@ -605,6 +1064,7 @@ export function bind() {
   applyTouchVars();
 }
 export function initMenu() {
+  injectWd71Style();
   G.slot = clamp(+store.get('wd-slot') || 0, 0, 2);
   bind();
   $('flasks').innerHTML = '<div class="flask"></div>'.repeat(3);
@@ -690,4 +1150,319 @@ export function initMenu() {
   $('sLang').onchange = e => { G.lang = e.target.value; saveLang(); applyLang(); };
   document.querySelectorAll('.mi,.goldBtn').forEach(b =>
     b.addEventListener('click', () => { audio(); sfx.ui(); }));
+}
+
+// ---- v7.1 panel sections (bag / journal / shop / shrine) ----
+function craftCards(station, pr) {
+  return RECIPES.filter(r => r.station === station).map(r => {
+    const chk = canCraft(r.id, pr.items, P.souls);
+    return `<div class="cell ${chk.ok ? '' : 'dim'}"><b>⚒ ${esc(itemName(r.out))} ×${r.outCount}</b>
+      ${esc(costTxt(r.cost, pr.items))}${r.souls ? ' + ' + soulsTxt(r.souls) : ''}
+      <br><button data-craftx="${r.id}" ${chk.ok ? '' : 'disabled'}>${T('بساز', 'Craft')}</button></div>`;
+  }).join('');
+}
+function bindCraft(container, rerender) {
+  container.querySelectorAll('[data-craftx]').forEach(b => b.onclick = () => {
+    const pr = G.progress;
+    const r = craft(b.dataset.craftx, pr.items, P.souls);
+    if (!r.ok) { toast(T('مواد یا روح کافی نیست', 'Not enough materials or souls')); return; }
+    pr.items = r.items; P.souls = r.souls; extras().crafted++;
+    questEvent({ type: 'collect', item: r.out, count: r.added });
+    toast('⚒ ' + itemName(r.out) + ' ×' + r.added); sfx.shrine();
+    checkAchievements(); rerender(); saveProgress();
+  });
+}
+function socketRowHtml(pr, weaponId) {
+  const ws = weaponStateOf(pr, weaponId);
+  const sum = socketSummary(extras().sockets, weaponId, ws.level);
+  const socks = [];
+  for (let i = 0; i < Math.max(sum.cap, 0); i++) {
+    const g = sum.filled[i];
+    socks.push(g
+      ? `<span class="wd-sock" title="${esc(GEMS[g].name[L()])}">${gemSvg(GEM_COLORS[g], 19)}</span>`
+      : `<span class="wd-sock empty">◇</span>`);
+  }
+  return { ws, sum, socks: socks.join('') ||
+    chip(T('با ارتقای +۲ اولین خانه باز می‌شود', 'First socket opens at +2'), 'dim') };
+}
+function renderBagExtras(pr) {
+  const ex = extras(), body = $('bagBody');
+  const ws = weaponStateOf(pr, pr.weapon);
+  const { sum, socks } = socketRowHtml(pr, pr.weapon);
+  const stance = ex.stance === 'aggressive' ? 'aggressive' : 'balanced';
+  const morStance = STANCES[resolveStance(null, P.mor)];
+  const sets = setProgress(pr.relics).map(sp => {
+    const def = RELIC_SETS.find(x => x.id === sp.set);
+    const pieces = def.pieces.map(id =>
+      `<span style="${pr.relics.includes(id) ? 'color:#ffe9a8' :
+        pr.relicsOwned.includes(id) ? 'color:#cfc2a0' : 'opacity:.45'}">${
+        pr.relics.includes(id) ? '◆' : '◇'} ${esc(RELICS[id]?.name[L()] || id)}</span>`
+      ).join(' · ');
+    return `<div class="cell ${sp.activeTier ? 'sel' : ''}"><b>✦ ${esc(def.name[L()])} ${pips(sp.pieces, sp.total)}</b>
+      ${pieces}<br>
+      ${chip(T('۲ تکه', '2 pieces') + ': ' + formatEffects(def.bonuses[2], L()).join('، '), sp.activeTier >= 2 ? 'good' : 'dim')}
+      ${chip(T('۳ تکه', '3 pieces') + ': ' + formatEffects(def.bonuses[3], L()).join('، '), sp.activeTier >= 3 ? 'good' : 'dim')}
+      ${sp.activeTier ? `<br><b style="display:inline">${T('فعال', 'Active')}:</b> ${fxChips(sp.effects)}` : ''}</div>`;
+  }).join('');
+  const drops = regionDropTable()
+    .filter(d => pr.discovered.includes(d.region)).map(d =>
+    `<div class="wd-split"><span><b>${esc(REGION_NAMES[d.region][fa() ? 0 : 1])}</b>
+     · ${esc(itemName(d.item))}</span><span class="gold">${Math.round(d.chance * 100)}%</span></div>`).join('');
+  body.insertAdjacentHTML('afterbegin',
+    hero(T('تجهیزات و مجموعه‌ها', 'Gear & Sets'),
+      T('گوهرها در زیارتگاه نشانده می‌شوند؛ مجموعه‌های یادگار با پوشیدن تکه‌ها فعال می‌شوند.',
+        'Gems are socketed at shrines; relic sets awaken as you wear their pieces.')));
+  body.insertAdjacentHTML('beforeend',
+    secHead('⚔', T('حالت جنگی و سلاح', 'Stance & Weapon')) +
+    `<div class="grid"><div class="cell"><b>${esc(WEAPONS[pr.weapon].name[L()])} ${tierBadge(ws.level)}</b>
+      ${pips(ws.level, 10)}<br>${socks}
+      ${sum.filled.length ? '<br>' + fxChips(sum.effects) : ''}
+      <br>${chip(T('حالت', 'Stance') + ': ' + (stance === 'aggressive'
+        ? T('تهاجمی +۲۵٪ آسیب', 'Aggressive +25% damage')
+        : T('متوازن', 'Balanced')))}
+      ${chip(T('مسیر', 'Path') + ': ' + morStance.name[L()])}
+      <br><button data-stance="1">${T('تغییر حالت جنگی (T)', 'Toggle stance (T)')}</button></div></div>` +
+    secHead('✦', T('مجموعه‌های یادگار', 'Relic Sets')) +
+    `<div class="grid">${sets}</div>` +
+    secHead('⚒', T('ساخت در راه', 'Field Crafting')) +
+    `<div class="grid">${craftCards('anywhere', pr)}</div>` +
+    secHead('◆', T('مواد هر منطقه', 'Region Materials')) +
+    `<div class="cell">${drops || T('هنوز منطقه‌ای کشف نشده.', 'No region discovered yet.')}
+     <br><span style="color:#a99c7d">${T('هر کشتن در منطقه شانس دادن مادهٔ همان منطقه را دارد.',
+       'Every kill in a region can yield that region’s signature material.')}</span></div>`);
+  const sb = body.querySelector('[data-stance]');
+  if (sb) sb.onclick = () => {
+    ex.stance = stance === 'aggressive' ? 'balanced' : 'aggressive';
+    toast(T('حالت: ', 'Stance: ') + (ex.stance === 'aggressive'
+      ? T('تهاجمی', 'Aggressive') : T('متوازن', 'Balanced')));
+    renderBag(); saveProgress();
+  };
+  bindCraft(body, renderBag);
+}
+function renderJournalExtras(pr) {
+  const ex = extras(), body = $('journalBody');
+  const daily = dailyChallenge();
+  const cm = ex.challengeMods;
+  const sr = ex.speedrun;
+  const challengeCards = CHALLENGES.map(c => {
+    const done = ex.challengesDone.includes(c.id);
+    const active = cm?.challenge === c.id && !cm.daily;
+    return `<div class="cell ${active ? 'sel' : ''}"><b>◆ ${esc(c.name[L()])}</b>
+      ${esc(c.desc[L()])}<br>
+      ${chip(T('پاداش', 'Reward') + ': ' + (c.reward.souls
+        ? soulsTxt(c.reward.souls)
+        : '◆ ' + (RELICS[c.reward.relic]?.name[L()] || c.reward.relic)))}
+      ${done ? chip('✓ ' + T('تمام شده', 'Done'), 'good') : ''}
+      <br>${active
+        ? `<button data-chclaim="1">${T('تحویل چالش', 'Claim challenge')}</button>
+           <button data-chabandon="1">${T('رها کن', 'Abandon')}</button>`
+        : `<button data-chstart="${c.id}">${T('آغاز چالش', 'Start challenge')}</button>`}
+      </div>`;
+  }).join('');
+  const bossCards = BOSS_IDS.map(id => {
+    const dead = pr.bossesDead.includes(id);
+    const best = ex.bossReplay?.best?.[id];
+    return `<div class="cell ${dead ? '' : 'dim'}"><b>♛ ${esc(id)}</b>
+      ${dead ? T('شکست خورده — نبرد دوباره ممکن است.', 'Defeated — rematch available.')
+             : T('هنوز زنده است.', 'Still alive.')}
+      ${best ? `<br>${chip('⏱ ' + T('بهترین', 'Best') + ' ' + formatTime(best))}` : ''}
+      <br>${Object.entries(BOSS_REPLAY_MODS).map(([mid, m]) =>
+        `<span class="wd-chip wd-modchip ${selectedReplayMods.has(mid) ? 'on' : ''}"
+          data-replaymod="${mid}" title="${esc(m.desc[L()])}">${esc(m.name[L()])}</span>`).join('')}
+      <br><button data-replay="${id}" ${dead ? '' : 'disabled'}>${T('نبرد دوباره', 'Rematch')}</button></div>`;
+  }).join('');
+  const splits = ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss'].map(r => {
+    const t = sr.splits?.[r], best = sr.best?.[r];
+    return `<div class="wd-split"><span><b>${esc(REGION_NAMES[r][fa() ? 0 : 1])}</b></span>
+      <span>${t ? formatTime(t) : '—'}${best
+        ? ` <span class="gold">(${T('بهترین', 'best')} ${formatTime(best)})</span>` : ''}</span></div>`;
+  }).join('');
+  body.insertAdjacentHTML('afterbegin',
+    hero(T('آزمون‌ها، میدان و اسپیدران', 'Trials, Arena & Speedrun'),
+      T('چالش‌ها و میدان روح و یادگار می‌دهند؛ اسپیدران با زمان بازی سنجیده می‌شود، نه زمان منو.',
+        'Challenges and the arena pay souls and relics; the speedrun clock counts play time, never menu time.')) +
+    secHead('☀', T('چالش روزانه', 'Daily Challenge')) +
+    `<div class="wd-grid2"><div class="cell sel"><b>${esc(daily.date)} · ${esc(CHALLENGE_BY_ID[daily.challenge].name[L()])}</b>
+      ${T('منطقه', 'Region')}: ${esc(REGION_NAMES[daily.region][fa() ? 0 : 1])}<br>
+      ${daily.modifiers.map(m => chip('◆ ' + DAILY_MODIFIERS[m].name[L()]) +
+        ` <span style="color:#cfc2a0">${esc(DAILY_MODIFIERS[m].desc[L()])}</span>`).join('<br>')}
+      ${ex.dailyBest?.[daily.date]
+        ? `<br>${chip('⏱ ' + T('بهترین امروز', 'Best today') + ' ' + formatTime(ex.dailyBest[daily.date]), 'good')}` : ''}
+      <br>${cm?.daily === daily.date
+        ? `<button data-chclaim="1">${T('تحویل چالش روزانه', 'Claim daily')}</button>
+           <button data-chabandon="1">${T('رها کن', 'Abandon')}</button>`
+        : `<button data-dailystart="1">${T('آغاز چالش روزانه', 'Start daily')}</button>`}
+      </div>
+      <div class="cell"><b>♜ ${T('میدان نبرد', 'Arena')}</b>
+      ${T('ده موج دشمن؛ موج دهم نبرد با باس است. شبح بهترین اجرا ذخیره می‌شود.',
+        'Ten waves of enemies; wave ten is a boss rematch. Your best-run ghost is saved.')}
+      <br>${chip(T('بهترین موج', 'Best wave') + ': ' + (ex.arenaBestWave || 0) + '/10')}
+      ${chip(T('شبح', 'Ghost') + ': ' + (ex.arena?.ghostBest?.length || 0) + ' ' + T('نمونه', 'samples'), 'dim')}
+      <div class="wd-bar"><i style="width:${(ex.arenaBestWave || 0) * 10}%"></i></div>
+      <button data-arenastart="1">${T('ورود به میدان', 'Enter the arena')}</button></div></div>` +
+    secHead('◆', T('چالش‌ها', 'Challenges')) +
+    `<div class="grid">${challengeCards}</div>` +
+    secHead('♛', T('نبرد دوباره با باس‌ها', 'Boss Rematches')) +
+    `<div class="grid">${bossCards}</div>` +
+    secHead('⏱', T('اسپیدران', 'Speedrun')) +
+    `<div class="cell" style="text-align:center">
+      <div class="wd-time">${formatTime(speedrunElapsed(sr, G.playTime || 0))}</div>
+      ${sr.bestTotal ? chip(T('بهترین کل', 'Best total') + ' ' + formatTime(sr.bestTotal), 'good') : ''}
+      <div style="text-align:start;margin-top:8px">${splits}</div>
+      <br>${sr.running
+        ? `<button data-srfinish="1">${T('پایان اسپیدران', 'Finish run')}</button>`
+        : `<button data-srstart="1">${T('آغاز اسپیدران', 'Start speedrun')}</button>`}
+      </div>`);
+  body.querySelectorAll('[data-chstart]').forEach(b => b.onclick = () => {
+    startChallenge(b.dataset.chstart); renderJournal(); });
+  body.querySelectorAll('[data-chclaim]').forEach(b => b.onclick = () => {
+    claimChallenge(); renderJournal(); });
+  body.querySelectorAll('[data-chabandon]').forEach(b => b.onclick = () => {
+    abandonChallenge(); renderJournal(); });
+  const ds = body.querySelector('[data-dailystart]');
+  if (ds) ds.onclick = () => {
+    startChallenge(daily.challenge, { region: daily.region,
+      mods: daily.modifiers, daily: daily.date });
+    toast(T('به منطقهٔ چالش برو: ', 'Head to the challenge region: ') +
+      REGION_NAMES[daily.region][fa() ? 0 : 1]);
+    renderJournal();
+  };
+  const ar = body.querySelector('[data-arenastart]');
+  if (ar) ar.onclick = () => startArena();
+  body.querySelectorAll('[data-replaymod]').forEach(b => b.onclick = () => {
+    const id = b.dataset.replaymod;
+    selectedReplayMods.has(id) ? selectedReplayMods.delete(id)
+      : selectedReplayMods.add(id);
+    renderJournal();
+  });
+  body.querySelectorAll('[data-replay]').forEach(b => b.onclick = () =>
+    startBossReplay(b.dataset.replay, [...selectedReplayMods]));
+  const srs = body.querySelector('[data-srstart]');
+  if (srs) srs.onclick = () => {
+    ex.speedrun = speedrunStart(ex.speedrun, G.playTime || 0);
+    lastRegionSeen = G.region;
+    toast(T('اسپیدران آغاز شد!', 'Speedrun started!'));
+    renderJournal(); saveProgress();
+  };
+  const srf = body.querySelector('[data-srfinish]');
+  if (srf) srf.onclick = () => {
+    const r = speedrunFinish(ex.speedrun, G.playTime || 0);
+    ex.speedrun = r.speedrun;
+    toast(T('اسپیدران: ', 'Speedrun: ') + formatTime(r.total));
+    renderJournal(); saveProgress();
+  };
+}
+function renderShopExtras(pr, smith, npcId) {
+  const body = $('shopBody');
+  if (!smith) {
+    body.insertAdjacentHTML('afterbegin', hero(
+      T('سوداگر خاکستر', 'The Ash Merchant'),
+      T('جنس‌ها با قصه و اعتمادت تغییر می‌کنند؛ نشان ◆ یعنی جنس خاص.',
+        'Stock shifts with your story and her trust; ◆ marks special wares.')));
+    return;
+  }
+  const ws = weaponStateOf(pr, pr.weapon);
+  const tier = weaponTier(ws.level);
+  body.insertAdjacentHTML('afterbegin', hero(
+    T('آهنگری بهرام', "Bahram's Forge"),
+    T('ارتقا، آغشته‌سازی و ساخت؛ گوهرها در زیارتگاه نشانده می‌شوند.',
+      'Upgrade, infuse and craft; gems are socketed at shrines.')) +
+    `<div class="cell" style="text-align:center"><b>${esc(WEAPONS[pr.weapon].name[L()])} ${tierBadge(ws.level)}</b>
+     <br>${pips(ws.level, 10)}
+     <div class="wd-bar"><i style="width:${ws.level * 10}%;background:linear-gradient(90deg,${tier.color},#fff3cf)"></i></div>
+     ${tier.nextAt ? chip(T('درجهٔ بعد', 'Next tier') + ': ' + tier.nextName[L()] + ' +' + tier.nextAt, 'dim')
+       : chip('♛ ' + T('بالاترین درجه', 'Highest tier'), 'good')}
+     ${chip(T('آسیب', 'Damage') + ' ×' + (1 + ws.level * 0.08).toFixed(2))}
+     </div>`);
+  body.insertAdjacentHTML('beforeend',
+    secHead('⚒', T('ساخت نزد آهنگر', 'Smith Crafting')) +
+    `<div class="grid">${craftCards('smith', pr)}</div>`);
+  bindCraft(body, () => openShop(npcId));
+}
+function renderShrineExtras(pr, shrine) {
+  const ex = extras(), body = $('shrineBody');
+  const owned = pr.weaponsOwned.filter(id => WEAPONS[id]);
+  const socketCards = owned.map(wid => {
+    const { ws, sum, socks } = socketRowHtml(pr, wid);
+    const gemBtns = Object.values(GEMS).map(g => {
+      const have = pr.items[g.fromItem] || 0;
+      return `<button data-socket="${wid}:${g.id}" ${have && sum.empty ? '' : 'disabled'}
+        title="${esc(formatEffects(g.effects, L()).join('، '))}">${gemSvg(GEM_COLORS[g.id], 14)}${esc(g.name[L()])} (${have})</button>`;
+    }).join(' ');
+    const unsock = sum.filled.map((g, i) =>
+      `<button data-unsocket="${wid}:${i}">${T('بردار', 'Remove')} ${esc(GEMS[g].name[L()])}</button>`).join(' ');
+    return `<div class="cell ${pr.weapon === wid ? 'sel' : ''}"><b>${esc(WEAPONS[wid].name[L()])} ${tierBadge(ws.level)}</b>
+      <br>${socks}
+      ${sum.filled.length ? '<br>' + fxChips(sum.effects) : ''}
+      ${!sum.cap ? `<br><span style="color:#a99c7d">${T('خانهٔ گوهر با ارتقای +۲ باز می‌شود (دومین خانه +۴).',
+        'A gem socket opens at upgrade +2 (second at +4).')}</span>` : ''}
+      <br>${gemBtns}${unsock ? '<br>' + unsock : ''}</div>`;
+  }).join('');
+  const totalAttrs = Object.values(pr.attrs).reduce((a, b) => a + b, 0);
+  const attrNames = { vit: T('توان', 'Vitality'), end: T('استقامت', 'Endurance'),
+    str: T('قدرت', 'Strength'), arc: T('راز', 'Arcana') };
+  body.insertAdjacentHTML('afterbegin',
+    hero(T('زیارتگاه سپید', 'White Shrine'),
+      T('گوهر بنشان، توان‌ها را بازچین، و با روح تازه برگرد.',
+        'Socket gems, reshape your attributes, and return renewed.')));
+  body.insertAdjacentHTML('beforeend',
+    secHead('◆', T('گوهرها و خانه‌های سلاح', 'Gems & Sockets')) +
+    `<div class="wd-grid2">${socketCards}</div>
+     <p class="panelHint">${T('برداشتن گوهر در زیارتگاه ماده‌اش را برمی‌گرداند؛ گوهر از مادهٔ خام ساخته می‌شود.',
+       'Removing a gem at a shrine returns its material; gems are cut from raw materials.')}</p>` +
+    secHead('✦', T('بازچینی توان‌ها', 'Respec Attributes')) +
+    `<div class="cell"><b>${T('نقطهٔ آزاد', 'Unspent points')}: ${ex.attrPoints || 0}</b>
+     ${chip(T('هزینهٔ بازچینی', 'Respec cost') + ': ' + soulsTxt(respecCost(totalAttrs)))}
+     <br>${Object.entries(attrNames).map(([k, n]) =>
+       `${esc(n)} ${pr.attrs[k] || 0} <button data-alloc="${k}" ${ex.attrPoints ? '' : 'disabled'}>+</button>`).join(' · ')}
+     <br><button data-respec="1" ${totalAttrs ? '' : 'disabled'}>${T('بازچینی همهٔ توان‌ها', 'Respec all attributes')}</button></div>` +
+    secHead('⚒', T('ساخت زیارتگاهی', 'Shrine Crafting')) +
+    `<div class="grid">${craftCards('shrine', pr)}</div>` +
+    secHead('♜', T('آزمون‌ها', 'Trials')) +
+    `<div class="grid"><div class="cell"><b>${T('میدان نبرد', 'Arena')}</b>
+     ${T('ده موج؛ بهترین موج تو', 'Ten waves; your best wave')} ${ex.arenaBestWave || 0}/10
+     <br><button data-shrine-arena="1">${T('ورود به میدان', 'Enter the arena')}</button>
+     <button data-shrine-journal="1">${T('چالش‌ها و اسپیدران', 'Challenges & speedrun')}</button></div></div>`);
+  body.querySelectorAll('[data-socket]').forEach(b => b.onclick = () => {
+    const [wid, gid] = b.dataset.socket.split(':');
+    const g = GEMS[gid];
+    if (!(pr.items[g.fromItem] > 0)) return;
+    const r = socketGem(ex.sockets, wid, gid, weaponStateOf(pr, wid).level);
+    if (!r.ok) { toast(T('خانهٔ خالی نیست', 'No empty socket')); return; }
+    pr.items[g.fromItem]--; if (pr.items[g.fromItem] <= 0) delete pr.items[g.fromItem];
+    ex.sockets = r.sockets; applyStats(); checkAchievements();
+    toast('◆ ' + g.name[L()]); sfx.shrine();
+    openShrine(shrine); saveProgress();
+  });
+  body.querySelectorAll('[data-unsocket]').forEach(b => b.onclick = () => {
+    const [wid, idx] = b.dataset.unsocket.split(':');
+    const r = unsocketGem(ex.sockets, wid, +idx, true);
+    if (!r.ok) return;
+    ex.sockets = r.sockets;
+    if (r.returnedItem) pr.items[r.returnedItem] =
+      Math.min(ITEMS[r.returnedItem].stack, (pr.items[r.returnedItem] || 0) + 1);
+    applyStats(); toast(T('گوهر برداشته شد', 'Gem removed'));
+    openShrine(shrine); saveProgress();
+  });
+  const rs = body.querySelector('[data-respec]');
+  if (rs) rs.onclick = () => {
+    const r = respec(pr.attrs, P.souls);
+    if (!r.ok) { toast(T('روح کافی نیست', 'Not enough souls')); return; }
+    pr.attrs = { vit: 0, end: 0, str: 0, arc: 0, ...r.attrs };
+    P.souls = r.souls; ex.attrPoints = (ex.attrPoints || 0) + r.refundedPoints;
+    applyStats(); P.hp = P.maxhp;
+    toast(T(`${r.refundedPoints} نقطه برگشت`, `${r.refundedPoints} points refunded`));
+    sfx.shrine(); openShrine(shrine); saveProgress();
+  };
+  body.querySelectorAll('[data-alloc]').forEach(b => b.onclick = () => {
+    if (!ex.attrPoints) return;
+    ex.attrPoints--; pr.attrs[b.dataset.alloc] =
+      (pr.attrs[b.dataset.alloc] || 0) + 1;
+    applyStats(); openShrine(shrine); saveProgress();
+  });
+  bindCraft(body, () => openShrine(shrine));
+  const sa = body.querySelector('[data-shrine-arena]');
+  if (sa) sa.onclick = () => startArena();
+  const sj = body.querySelector('[data-shrine-journal]');
+  if (sj) sj.onclick = () => { G.state = 'play'; openPanel('journal'); };
 }

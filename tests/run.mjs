@@ -357,4 +357,86 @@ await ta('v7 integration: extras in save, secret ending, boss soul/ability', asy
     'NG+ keeps achievements');
 });
 
+await ta('v7.1 quest multi-endings: Cold Iron 3 outcomes differ', async () => {
+  const quests = await import('../js/systems/quests.js');
+  const save = await import('../js/systems/save.js');
+  const cold = narr.QUESTS.find(q => q.id === 'cold_iron');
+  assert.equal(cold.outcomes.length, 3);
+  const results = {};
+  for (const o of cold.outcomes) {
+    const pr = save.defaultProgress();
+    quests.startQuest(pr, 'cold_iron');
+    quests.completeQuest(pr, 'cold_iron');
+    const r = quests.claimQuest(pr, 'cold_iron', { outcome: o.id });
+    assert.equal(r.ok, true, o.id);
+    assert.equal(pr.questOutcomes.cold_iron, o.id);
+    results[o.id] = { souls: r.souls, item: r.item, relic: r.relic,
+      mor: pr.mor, trust: pr.npcTrust.blacksmith };
+    assert.equal(quests.claimQuest(pr, 'cold_iron',
+      { outcome: o.id }).ok, false, 'claim once');
+  }
+  assert.ok(results.keep_coal.souls > results.forge_relit.souls);
+  assert.equal(results.forge_relit.item, 'ember_sigil');
+  assert.equal(results.curse_forge.relic, 'ember_core');
+  assert.ok(results.forge_relit.mor > 0 && results.curse_forge.mor < 0);
+  assert.ok(results.forge_relit.trust > results.keep_coal.trust);
+  const pr2 = save.defaultProgress();
+  quests.startQuest(pr2, 'cold_iron'); quests.completeQuest(pr2, 'cold_iron');
+  assert.equal(quests.claimQuest(pr2, 'cold_iron',
+    { outcome: 'bogus' }).reason, 'unknown-outcome');
+  // legacy caller (no outcome) gets first outcome = old reward
+  const legacy = quests.claimQuest(pr2, 'cold_iron');
+  assert.equal(legacy.souls, 300); assert.equal(legacy.item, 'ember_sigil');
+});
+await ta('v7.1 secret quests hidden until discovered', async () => {
+  const quests = await import('../js/systems/quests.js');
+  const save = await import('../js/systems/save.js');
+  const secret = narr.QUESTS.filter(q => q.secret);
+  assert.equal(secret.length, 2);
+  const pr = save.defaultProgress();
+  assert.equal(quests.visibleQuests(pr).length, 6, 'hidden in journal');
+  assert.equal(quests.startQuest(pr, 'nameless_grave').reason, 'undiscovered');
+  pr.secrets = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(quests.discoverSecretQuests(pr), ['nameless_grave']);
+  assert.deepEqual(quests.discoverSecretQuests(pr), [], 'idempotent');
+  assert.equal(quests.visibleQuests(pr).length, 7);
+  assert.equal(quests.startQuest(pr, 'nameless_grave').ok, true);
+  assert.deepEqual(quests.discoverSecretQuests(pr, { morality: -40 }),
+    ['mirror_debt'], 'devil form reveals mirror debt');
+  const round = save.validateProgress(JSON.parse(JSON.stringify(pr)));
+  assert.deepEqual(round.discoveredQuests.sort(),
+    ['mirror_debt', 'nameless_grave']);
+  const bad = save.validateProgress({ ...pr,
+    questOutcomes: { cold_iron: 'bogus', price_of_ash: 'burn_chest' },
+    discoveredQuests: ['cold_iron', 'bogus'] });
+  assert.deepEqual(bad.questOutcomes, { price_of_ash: 'burn_chest' });
+  assert.deepEqual(bad.discoveredQuests, []);
+});
+t('v7.1 NPC morality reactions + returning NPC memory', () => {
+  for (const npc of narr.NPCS) {
+    const lines = narr.NPC_MORALITY_LINES[npc.id];
+    assert.ok(lines?.angel?.fa && lines?.angel?.en, npc.id + ' angel');
+    assert.ok(lines?.human?.fa && lines?.devil?.en, npc.id + ' paths');
+  }
+  const g = narr.npcGreeting('pilgrim', { region: 'abyss', morality: -40,
+    decisions: [{ choice: 'escort_child' }] });
+  assert.equal(g.returning, true);
+  assert.equal(g.path, 'devil');
+  assert.ok(g.appearance.line.en.includes('Abyss'));
+  assert.ok(g.memoryLine.en.includes('escorted'));
+  const g2 = narr.npcGreeting('blacksmith', { region: 'ashen', morality: 40,
+    outcomes: { cold_iron: 'keep_coal' } });
+  assert.equal(g2.path, 'angel');
+  assert.ok(g2.memoryLine.en.includes('black coal'));
+  // every appearance region is a real region; returning ids repeat
+  for (const [id, apps] of Object.entries(narr.NPC_APPEARANCES)) {
+    assert.ok(narr.NPCS.some(n => n.id === id), id);
+    for (const a of apps)
+      assert.ok(['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss']
+        .includes(a.region), id + ' ' + a.region);
+  }
+  assert.ok(narr.NPC_APPEARANCES.pilgrim.length >= 3);
+  assert.ok(narr.NPC_APPEARANCES.wounded_knight.length >= 2);
+});
+
 console.log(`\n${pass} tests passed${process.exitCode ? ' (with failures)' : ''}`);

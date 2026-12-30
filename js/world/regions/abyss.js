@@ -39,11 +39,11 @@ export default {
     { type: 'shade', x: 2050, y: GY - 40 },
     { type: 'acolyte', x: 2335, y: 158 },
     { type: 'shade', x: 3200, y: GY - 40 },
-    { type: 'brute', x: 3340, y: GY - 50, elite: true },
+    { type: 'brute', x: 3340, y: GY - 50, elite: true, patrol: [3160, 3370] },
     { type: 'wraith', x: 3820, y: GY - 120 },
     { type: 'shade', x: 4140, y: GY - 40 },
-    { type: 'acolyte', x: 4660, y: GY - 40 },
-    { type: 'brute', x: 4960, y: GY - 50 },
+    { type: 'acolyte', x: 4660, y: GY - 40, patrol: { points: [[4470, GY - 40], [4640, GY - 40]], speed: 24, pause: 2.4 } },
+    { type: 'brute', x: 4960, y: GY - 50, patrol: [4780, 4990] },
     { type: 'shade', x: 5460, y: GY - 40, elite: true },
   ],
   shrines: [240, 2780, 5240],
@@ -91,6 +91,27 @@ export default {
     { kind: 'crystal', x: 3800, y: 246 }, { kind: 'bone', x: 4280, y: GY },
     { kind: 'chain', x: 5000, y: GY }, { kind: 'candle', x: 5240, y: GY },
     { kind: 'crystal', x: 5820, y: GY },
+  ],
+  zones: [
+    { id: 'void-shore', name: { fa: 'ساحل مغاک', en: 'Void Shore' }, epithet: { fa: 'نور، فقط خاطره است', en: 'Light is only a memory' }, x0: 0, x1: 980 },
+    { id: 'rift-fields', name: { fa: 'میدان‌های شکاف', en: 'Rift Fields' }, epithet: { fa: 'زمین، از خودش جدا شده', en: 'The ground, torn from itself' }, x0: 980, x1: 1820 },
+    { id: 'mirror-depths', name: { fa: 'ژرفای آینه', en: 'Mirror Depths' }, epithet: { fa: 'خودت را آنجا می‌بینی', en: 'You see yourself there' }, x0: 1820, x1: 2700 },
+    { id: 'black-sun-road', name: { fa: 'راه خورشید سیاه', en: 'Black Sun Road' }, epithet: { fa: 'سایه‌ها برعکس می‌افتند', en: 'Shadows fall the wrong way' }, x0: 2700, x1: 3550 },
+    { id: 'throne-approach', name: { fa: 'آستانهٔ تخت', en: 'Throne Approach' }, epithet: { fa: 'هر قدم، انتخابی بی‌بازگشت', en: 'Every step, a choice unreturned' }, x0: 3550, x1: 4380 },
+    { id: 'sovereign-throne', name: { fa: 'تخت فرمانروا', en: "Sovereign's Throne" }, epithet: { fa: 'تاجِ زیرِ همهٔ پایان‌ها', en: 'Crown beneath every ending' }, x0: 4380, x1: 6000 },
+  ],
+  shortcuts: [
+    { id: 'abyss-door', name: { fa: 'درِ مغاک', en: 'Void Door' }, nearX: 340, farX: 5000 },
+  ],
+  destructibles: [
+    { id: 'abyss-crate-1', kind: 'crate', x: 700, y: GY, w: 38, h: 38, loot: 'souls:160', name: { fa: 'صندوق استخوان', en: 'Bone Crate' } },
+    { id: 'abyss-wall-1', kind: 'wall', x: 2980, y: 246, w: 26, h: 140, loot: 'item:soul_shard', bonusSouls: 200, name: { fa: 'دیوار ترک‌خوردهٔ مغاک', en: 'Cracked Void Wall' } },
+    { id: 'abyss-crate-2', kind: 'crate', x: 3900, y: GY, w: 38, h: 38, loot: 'item:soul_shard', name: { fa: 'صندوق روح', en: 'Soul Crate' } },
+    { id: 'abyss-crate-3', kind: 'crate', x: 4720, y: GY, w: 38, h: 38, loot: 'souls:240', name: { fa: 'صندوق تخت', en: 'Throne Crate' } },
+  ],
+  backtracks: [
+    { id: 'abyss-seal-cache', kind: 'seal', x: 640, y: 210, reward: 'item:grave_salt', bonusSouls: 300, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ مغاک', en: 'Sealed Void Cache' } },
+    { id: 'abyss-dash-cache', kind: 'dash', x: 4870, y: 198, reward: 'souls:700', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف تخت', en: 'Throne Rift Cache' } },
   ],
   story: {
     intro: {

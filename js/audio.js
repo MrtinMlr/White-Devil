@@ -1,11 +1,29 @@
-import { G } from './core/state.js';
+import { G, P } from './core/state.js';
 
 /* ---------------- audio: adaptive dark synth (game-audio-engineer) ----------------
    intensity 0 explore / 1 combat / 2 boss, smooth layer crossfades,
    randomized SFX (never identical twice), compressor = no clipping. */
 export const AudioSys=(()=>{
 let AC,master,musicG,sfxG,verbIn,noiseW,noiseP,started=false,intensity=0,combatG,bossG;
+let angelG,humanG,devilG,moralityOverride=null,spatialCtx=null;
 let nextChord=0,chordI=0,nextBell=4,nextDrum=3,nextStrings=14,regionRoot=146.83,regionMode='minor';
+let nextChoir=6,nextDevil=5;
+// Morality music layers (v7.1): angel = high choir + bright bells,
+// human = the existing pad/bell/strings, devil = detuned low drone +
+// tritone tolls. Mix is a pure function of morality (-100 devil..+100 angel).
+const clampN=(v,a,b)=>v<a?a:v>b?b:v;
+function moralityMix(mor){
+  const m=clampN(Number.isFinite(+mor)?+mor:0,-100,100);
+  const angel=clampN((m-8)/72,0,1), devil=clampN((-m-8)/72,0,1);
+  const human=clampN(1-Math.max(angel,devil)*0.78,0.18,1);
+  return {angel,devil,human,morality:m}}
+// Spatial audio (v7.1): pan by horizontal offset from the hero, volume by
+// distance. Pure + exported so enemy/boss call sites (and tests) can use it.
+function spatialize(x,y,range=760){
+  const dx=(+x||0)-P.x, dy=((+y||0)-(P.y+21))*0.6;
+  const dist=Math.hypot(dx,dy);
+  const vol=dist>=range?0:Math.pow(1-dist/range,1.35);
+  return {pan:clampN(dx/430,-0.85,0.85),vol:Math.max(vol,dist<range?0.03:0),dist}}
 const R=(a,b)=>a+Math.random()*(b-a),jit=(f,c=0.04)=>f*R(1-c,1+c);
 function makeNoise(pink){const n=AC.sampleRate*2,b=AC.createBuffer(1,n,AC.sampleRate),
   d=b.getChannelData(0);let l=0;
@@ -22,6 +40,9 @@ function initAudio(vol={}){if(AC){AC.resume();return}
   musicG=AC.createGain();musicG.connect(master);
   combatG=AC.createGain();combatG.gain.value=0;combatG.connect(musicG);
   bossG=AC.createGain();bossG.gain.value=0;bossG.connect(musicG);
+  angelG=AC.createGain();angelG.gain.value=0;angelG.connect(musicG);
+  humanG=AC.createGain();humanG.gain.value=1;humanG.connect(musicG);
+  devilG=AC.createGain();devilG.gain.value=0;devilG.connect(musicG);
   sfxG=AC.createGain();sfxG.connect(master);
   const verb=AC.createConvolver();verb.buffer=impulse(4.2,2.8);
   const vg=AC.createGain();vg.gain.value=0.55;verb.connect(vg);vg.connect(master);
@@ -34,9 +55,17 @@ function setVolumes(m,s){if(!AC)return;
 function setMusicIntensity(v){intensity=v;if(!AC)return;const t=AC.currentTime;
   combatG.gain.setTargetAtTime(v>=1?0.9:0,t,1.2);   // smooth layer fades
   bossG.gain.setTargetAtTime(v>=2?1:0,t,1.6)}
-function route(g,bus,send,pan){const p=AC.createStereoPanner?AC.createStereoPanner():g;
-  if(p!==g){p.pan.value=pan||0;g.connect(p)}
-  p.connect(bus==='music'?musicG:bus==='combat'?combatG:bus==='boss'?bossG:sfxG);
+function route(g,bus,send,pan){
+  // Spatial context (set synchronously by playSpatial around an sfx call):
+  // insert a distance gain and offset the pan toward the source.
+  let head=g;
+  if(spatialCtx&&bus!=='music'&&bus!=='combat'&&bus!=='boss'){
+    const vg=AC.createGain();vg.gain.value=spatialCtx.vol;g.connect(vg);head=vg;
+    pan=clampN((pan||0)+spatialCtx.pan,-1,1)}
+  const p=AC.createStereoPanner?AC.createStereoPanner():head;
+  if(p!==head){p.pan.value=pan||0;head.connect(p)}
+  p.connect(bus==='music'?musicG:bus==='combat'?combatG:bus==='boss'?bossG
+    :bus==='angel'?angelG:bus==='human'?humanG:bus==='devil'?devilG:sfxG);
   if(send){const s=AC.createGain();s.gain.value=send;p.connect(s);s.connect(verbIn)}}
 function envG(t,peak,atk,dur){const g=AC.createGain();
   g.gain.setValueAtTime(0.0001,t);
@@ -76,9 +105,9 @@ function pad(chord,t){chord.forEach(fr=>{[-7,6].forEach(det=>{
       f.frequency.value=ff*(fr/146.83);f.Q.value=1.4;
       const fg=AC.createGain();fg.gain.value=i?0.5:1;
       s.connect(f);f.connect(fg);fg.connect(g)});
-    route(g,'music',0.9,R(-0.25,0.25));
+    route(g,'human',0.9,R(-0.25,0.25));
     s.start(t);s.stop(t+11.8);vib.start(t);vib.stop(t+11.8)})});
-  osc('sine',chord[0]/2,null,t,11,0.055,{bus:'music',atk:2.5,send:0.3})}
+  osc('sine',chord[0]/2,null,t,11,0.055,{bus:'human',atk:2.5,send:0.3})}
 function bell(fr,t,vol,bus){[[1,1,6.5],[2.02,0.55,4.5],[2.74,0.32,3.2],[3.76,0.16,2.0],[5.43,0.07,1.1]]
   .forEach(([m,v,d])=>osc('sine',fr*m,null,t,d,vol*v,{bus:bus||'music',send:1.1,pan:R(-0.3,0.3)}));
   noise(t,0.05,vol*0.35,{type:'highpass',f0:2400,bus:bus||'music',send:0.6})}
@@ -91,11 +120,37 @@ function stringsSwell(t){[73.42,110,174.61].forEach(fr=>{[-9,0,8].forEach(det=>{
     f.frequency.linearRampToValueAtTime(880,t+3.6);
     f.frequency.linearRampToValueAtTime(240,t+8.5);
     const g=envG(t,0.016,3.4,8.5);s.connect(f);f.connect(g);
-    route(g,'music',0.8,R(-0.2,0.2));s.start(t);s.stop(t+8.8)})})}
+    route(g,'human',0.8,R(-0.2,0.2));s.start(t);s.stop(t+8.8)})})}
+function applyMoralityMix(){if(!AC)return;
+  const mor=moralityOverride??G.progress?.mor??P.mor;
+  const mix=moralityMix(mor),t=AC.currentTime;
+  angelG.gain.setTargetAtTime(mix.angel*0.95,t,1.8);
+  devilG.gain.setTargetAtTime(mix.devil*0.95,t,1.8);
+  humanG.gain.setTargetAtTime(mix.human,t,1.8);
+  return mix}
+function angelChoir(t){ // high, slow, major-leaning choir stack
+  [2,3,4,6].forEach((mul,i)=>{
+    const s=AC.createOscillator();s.type=i%2?'triangle':'sine';
+    s.frequency.value=regionRoot*mul;s.detune.value=R(-5,5);
+    const vib=AC.createOscillator();vib.frequency.value=R(4.6,5.4);
+    const vg=AC.createGain();vg.gain.setValueAtTime(0,t);
+    vg.gain.linearRampToValueAtTime(4,t+3);vib.connect(vg);vg.connect(s.detune);
+    const g=envG(t,0.020/(i+1),3.2,10.5);
+    s.connect(g);route(g,'angel',1.0,R(-0.45,0.45));
+    s.start(t);s.stop(t+11);vib.start(t);vib.stop(t+11)});
+  bell(regionRoot*4,t+R(1,3),0.045,'angel')}
+function devilDrone(t){ // detuned low saw + tritone toll, through devilG
+  [0.5,0.5].forEach((mul,i)=>{
+    osc('sawtooth',regionRoot*mul,null,t,7.5,0.030,
+      {bus:'devil',atk:1.6,send:0.7,lp:320,detune:i?19:-17,pan:i?0.3:-0.3})});
+  osc('sine',regionRoot*0.707,null,t+0.4,5.5,0.020,
+    {bus:'devil',atk:1.2,send:0.9}); // tritone against the tonic
+  if(Math.random()<0.55)bell(regionRoot*1.414,t+R(0.5,2.5),0.05,'devil')}
 function scheduler(){if(!started)return;const ahead=now()+0.9;
+  const mix=applyMoralityMix();
   while(nextChord<ahead){pad(chordsFor()[chordI++%4],Math.max(nextChord,now()));nextChord+=9}
   while(nextBell<ahead){if(nextBell>now())
-      bell([1,1,1.189,1.498,0.794].map(m=>m*regionRoot)[Math.random()*5|0],nextBell,R(0.05,0.085));
+      bell([1,1,1.189,1.498,0.794].map(m=>m*regionRoot)[Math.random()*5|0],nextBell,R(0.05,0.085),'human');
     nextBell+=R(9,17)/(1+intensity*0.35)}
   while(nextDrum<ahead){if(nextDrum>now()){
       drum(nextDrum,R(0.10,0.15),'combat');              // combat layer drums
@@ -104,7 +159,11 @@ function scheduler(){if(!started)return;const ahead=now()+0.9;
       drum(nextDrum+1.24,R(0.08,0.12),'boss')}
     nextDrum+=R(4.6,6.4)/(1+intensity*0.75)}
   while(nextStrings<ahead){if(nextStrings>now())stringsSwell(nextStrings);
-    nextStrings+=R(17,29)}}
+    nextStrings+=R(17,29)}
+  while(nextChoir<ahead){if(nextChoir>now()&&mix.angel>0.04)angelChoir(nextChoir);
+    nextChoir+=R(9,14)}
+  while(nextDevil<ahead){if(nextDevil>now()&&mix.devil>0.04)devilDrone(nextDevil);
+    nextDevil+=R(7,12)}}
 function startMusic(){if(!AC||started)return;started=true;const t=now();
   const df=AC.createBiquadFilter();df.type='lowpass';df.frequency.value=150;
   const dg=AC.createGain();dg.gain.setValueAtTime(0.0001,t);
@@ -123,6 +182,7 @@ function startMusic(){if(!AC||started)return;started=true;const t=now();
     const l=AC.createOscillator();l.frequency.value=fr;
     const g=AC.createGain();g.gain.value=amt;l.connect(g);g.connect(param);l.start(t)});
   nextChord=t+0.1;nextBell=t+R(5,9);nextDrum=t+3;nextStrings=t+R(12,20);
+  nextChoir=t+R(3,7);nextDevil=t+R(2,6);applyMoralityMix();
   setInterval(scheduler,250);scheduler()}
 function clang(vol=0.16,base=1240){const t=now(),f=jit(base,0.06);
   [1,2.76,5.40,8.93].forEach((m,i)=>
@@ -171,8 +231,20 @@ const sfx={
     bell(116.54,t+0.1,0.10)}};
 Object.keys(sfx).forEach(k=>{const f=sfx[k];sfx[k]=(...a)=>{if(AC)f(...a)}});
 function setRegionMusic(m){if(m&&m.root)regionRoot=m.root;if(m&&m.mode)regionMode=m.mode}
-return{initAudio,startMusic,sfx,setVolumes,setMusicIntensity,setRegionMusic,get AC(){return AC}}})();
-export const {initAudio,startMusic,sfx,setVolumes,setMusicIntensity,setRegionMusic}=AudioSys;
+function setMoralityMusic(mor){moralityOverride=Number.isFinite(+mor)?+mor:null;
+  if(AC&&started)applyMoralityMix();return moralityMix(moralityOverride??P.mor)}
+// playSpatial('swing', enemy.x, enemy.y): the named sfx panned/attenuated
+// by where the source stands relative to the hero. Silent past range.
+function playSpatial(name,x,y,opts={}){if(!AC||!sfx[name])return null;
+  const sp=spatialize(x,y,opts.range||760);
+  if(sp.vol<=0)return sp;
+  spatialCtx=sp;try{sfx[name](...(opts.args||[]))}finally{spatialCtx=null}
+  return sp}
+return{initAudio,startMusic,sfx,setVolumes,setMusicIntensity,setRegionMusic,
+  setMoralityMusic,playSpatial,moralityMix,spatialize,get AC(){return AC}}})();
+export const {initAudio,startMusic,sfx,setVolumes,setMusicIntensity,setRegionMusic,
+  setMoralityMusic,playSpatial,moralityMix,spatialize}=AudioSys;
+export const sfxAt=playSpatial; // alias for enemy/boss call sites
 // Audio events (audit2 #96): game emits names, audio maps them.
 export const audioEvent=(name)=>{const map={'player.parry.success':'parry','boss.phase.changed':'boss','player.died':'die','shrine.lit':'shrine','soul.gained':'soul','choice.spare':'spare','choice.kill':'kill'};const k=map[name];if(k&&sfx[k])sfx[k]()};
 export function audio(){initAudio({music:G.S.music/100,sfx:G.S.sfx/100});startMusic()}

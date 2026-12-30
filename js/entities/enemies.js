@@ -20,6 +20,26 @@ export const ENEMY_ATTACKS = {
   brute: { windup: 0.85, slamDmg: 24, chargeDmg: 20, recover: 1.05,
     cd: 1.6, speed: 52, chargeSpeed: 390 },
 };
+// Shieldbearer (v7.1): tower-shield knight. Frontal hits clang off in
+// player.js hitEnemy (guard posture -> guard break); backstab x1.8 there.
+// Slow advance behind the shield, shield-bash up close, limited turn rate
+// so circling behind him is a real tactic. Factory for level.js placement:
+//   { type:'shieldbearer', x: 2400, y: GY-44 }  (+ ENEMY_STATS entry below)
+export const SHIELDBEARER = { hp: 96, poise: 7, souls: 150, h: 44,
+  speed: 42, bashDmg: 16, bashRange: 58, windup: 0.62, recover: 1.0,
+  cd: 1.5, turnDelay: 0.45, guard: 100 };
+export function makeShieldbearer(spec = {}) {
+  const elite = !!spec.elite, hp = Math.round((spec.hp || SHIELDBEARER.hp) *
+    (elite ? 2.1 : 1));
+  return { type: 'shieldbearer', x: spec.x || 0,
+    y: spec.y ?? 318 - SHIELDBEARER.h, vx: 0, vy: 0, hp, maxhp: hp,
+    poise: spec.poise || SHIELDBEARER.poise,
+    maxPoise: spec.poise || SHIELDBEARER.poise, dir: spec.dir || -1,
+    t: rnd() * 9, state: 'idle', st: 0, cd: 0, hurt: 0, home: spec.x || 0,
+    dead: false, hitDone: false, alert: 0, elite,
+    souls: Math.round(SHIELDBEARER.souls * (elite ? 3 : 1)), status: {},
+    guard: SHIELDBEARER.guard, guardT: 9, turnT: 0, _sbInit: true };
+}
 // Enemy FSMs (game-ai): perceive -> decide -> act. Husk swordsman, cultist
 // caster, wraith flyer (swoop), brute armored (overhead slam, high poise).
 // Stagger interrupts any state; separation stops stacking.
@@ -47,7 +67,8 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
  const setSt=s=>{e.state=s;e.st=0;e.hitDone=false};
  if(e.state==='stagger'){e.st+=dt;e.vx=approach(e.vx,0,2400*dt);
   if(e.type!=='wraith')collide(e,dt);
-  if(e.st>=1.15){setSt('idle');e.poise=e.maxPoise;e.cd=Math.max(e.cd,0.5)}return}
+  if(e.st>=(e.staggerDur||1.15)){setSt('idle');e.poise=e.maxPoise;
+   e.staggerDur=undefined;e.cd=Math.max(e.cd,0.5)}return}
  if(e.type==='husk'){
   if(e.state==='windup'){e.st+=dt;e.vx=0;
     if(e.st>=0.55){setSt('active');sfx.swing()}}
@@ -98,6 +119,40 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
     if(adx<300&&dy<190&&e.cd<=0){setSt('windup');sfx.telegraph();G.combatT=3}}
   e.x+=e.vx*dt;e.y+=e.vy*dt;e.onG=false;
   e.x=clamp(e.x,30,(G.regionData?.width||5600)-30);e.y=clamp(e.y,60,300)}
+ else if(e.type==='shieldbearer'){const A=SHIELDBEARER,
+   sc=scalingFor(G.S,G.progress);
+  if(!e._sbInit){e._sbInit=true;e.guard=A.guard;e.guardT=9;e.turnT=0;
+   // defensive: level.js ENEMY_STATS has no shieldbearer yet, so a bare
+   // region spec spawns with husk stats — upgrade to real stats once.
+   if(e.maxhp<A.hp&&!e.elite){e.hp=e.maxhp=A.hp;e.poise=e.maxPoise=A.poise;
+    e.souls=Math.max(e.souls||0,A.souls)}}
+  e.guardT=(e.guardT||0)+dt; // guard posture regens if left alone
+  if(e.guardT>3)e.guard=Math.min(A.guard,(e.guard??A.guard)+26*dt);
+  const see=perceives(e,300),behind=see&&Math.sign(dx)!==e.dir&&adx>26;
+  if(e.state==='windup'){e.st+=dt;e.vx=approach(e.vx,0,2000*dt);
+    if(e.st>=A.windup*sc.telegraphMul){setSt('active');sfx.swing();
+      e.vx=e.dir*330}}
+  else if(e.state==='active'){e.st+=dt;e.vx=approach(e.vx,e.dir*60,1600*dt);
+    if(!e.hitDone&&adx<A.bashRange&&dy<58&&(P.x-e.x)*e.dir>0){
+      e.hitDone=true;hurtPlayer(Math.max(1,Math.round(
+       A.bashDmg*sc.enemyDamageMul)),false,e.x,{guardBreak:true})}
+    if(e.st>=0.34){setSt('recover');e.cd=A.cd*sc.cooldownMul}}
+  else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2400*dt);
+    if(e.st>=A.recover)setSt('idle')}
+  else if(see){G.combatT=Math.max(G.combatT,2);
+    e.alert=Math.min(1,e.alert+dt*3);
+    if(behind){ // heavy shield: turning takes time — backstab window
+      e.turnT=(e.turnT||0)+dt;e.vx=approach(e.vx,0,1800*dt);
+      if(e.turnT>=A.turnDelay){e.dir=Math.sign(dx);e.turnT=0}}
+    else{e.turnT=0;
+      if(adx>A.bashRange+6)e.vx=e.dir*A.speed; // advance behind shield
+      else if(e.cd<=0){setSt('windup');sfx.telegraph()}
+      else e.vx=approach(e.vx,0,1800*dt)}}
+  else{e.alert=Math.max(0,e.alert-dt);
+    e.vx=Math.sin(e.t*0.5)*16; // slow patrol, shield always up
+    if(Math.abs(e.x-e.home)>90)e.vx=Math.sign(e.home-e.x)*30;
+    if(Math.abs(e.vx)>4)e.dir=e.vx>=0?1:-1}
+  collide(e,dt);separate(e)}
  else if(e.type==='thorn'||e.type==='ember'||e.type==='brute'){
   const A=ENEMY_ATTACKS[e.type], sc=scalingFor(G.S,G.progress);
   const dmg=n=>Math.max(1,Math.round(n*sc.enemyDamageMul));

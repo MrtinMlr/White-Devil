@@ -155,3 +155,13 @@ Self-score vs 10 bar: systems wiring ~9, art ~8.7, feel/balance unverified
 by human playthrough ~7.5, overall honest ~8.6. Gaps: extras deeper logic
 (weapon skills/sockets/sets/challenges/arena/daily) not in menus, dash
 touch icon reuses roll glyph, no full human run, phone test pending.
+
+## v7.1 completion pass (2026-12-30)
+- Combat: Focus-spend weapon skills (G/touch/gamepad), stance (T), shieldbearer, projectile deflect, distinct dash glyph.
+- World/boss: boss intro cards (skippable), replay + challenge mods, 6 named zones/region, shortcuts, destructibles, patrols, backtrack caches, cinematic camera, decals, boss-bar identity, spatial audio, morality music.
+- Menus/economy/narrative: sockets, relic sets, arena+ghost, crafting, weapon tiers, respec, region drops, reactive merchant, quest multi-endings, secret quests, returning NPCs, speedrun, daily modifiers with numeric effects.
+- Design: every screen screenshot-reviewed desktop + phone landscape, EN + FA; gothic gold-filigree UI throughout; leftover untranslated labels fixed.
+- Language: default English, browser detection (fa→Persian), settings override persists (wd-lang).
+- QA: tests 31/31 + 33/33; headless playthrough new game → boss kill → gate → cathedral → crimson/ashen/abyss load → ending; 60 fps; zero console errors.
+- Balance sim: boss TTK ≈38s (Guardian, base) → ≈55-60s (Sovereign, +5/relics) at realistic uptime; souls-like, weak point/finisher shorten.
+- Deferred honestly: destructibles break by melee/dash not projectiles; boss replay souls farmable; recorded music + frame-by-frame sprite sheets remain the road past ~9.

@@ -8,12 +8,14 @@ export const ACTIONS = { left: ['arrowleft', 'a'], right: ['arrowright', 'd'],
   down: ['arrowdown', 's'], jump: [' ', 'arrowup', 'w'], attack: ['j', 'z'],
   roll: ['k', 'x', 'shift'], block: ['l', 'c'], heal: ['q'], interact: ['e'],
   map: ['m', 'tab'], bag: ['i', 'b'], skills: ['u'], weapon: ['r'],
-  dash: ['v'] }; // Shadow Dash (audit3 #10)
+  dash: ['v'], // Shadow Dash (audit3 #10); F=fullscreen, R=weapon cycle
+  skill: ['g'], stance: ['t'] }; // G weapon skill (focus), T longsword stance
 const pointerSets = new Map(); let stickId = null;
 export function releaseAll() { // audit2 #4: pointers, joystick, buffers, keys
   G.keys = {}; G.touchK = {}; G.pressed = {}; G.stickX = 0; G.stickY = 0;
   G.stickJump = false; pointerSets.forEach(s => s.clear()); stickId = null;
   P.jbuf = P.atkBuf = P.rollBuf = P.healBuf = P.intBuf = P.dashBuf = 0;
+  P.skillBuf = P.stanceBuf = 0;
   document.querySelectorAll('.tbtn.held').forEach(b => b.classList.remove('held'));
   const knob = $('knob'); if (knob) knob.style.transform = 'translate(-50%,-50%)';
 }
@@ -73,7 +75,8 @@ export function initInput() {
     el.addEventListener('lostpointercapture', end); })();
 }
 // Gamepad (audit2 #22): polled each latch, mapped onto the same actions.
-const PAD = { jump: 0, roll: 1, attack: 2, heal: 3, block: 4, interact: 5, dash: 6, map: 8, pause: 9 };
+const PAD = { jump: 0, roll: 1, attack: 2, heal: 3, block: 4, interact: 5,
+  dash: 6, skill: 7, map: 8, pause: 9, stance: 11 }; // RT skill, R3 stance
 let padPrev = {};
 function pollPad() { let gp = null;
   try { gp = [...navigator.getGamepads()].find(Boolean); } catch (e) {}
@@ -101,4 +104,6 @@ export function latchInputs() { pollPad();
   if (actPressed('heal')) P.healBuf = 0.14;
   if (actPressed('interact')) P.intBuf = 0.14;
   if (actPressed('dash')) P.dashBuf = 0.14;
+  if (actPressed('skill')) P.skillBuf = 0.25;
+  if (actPressed('stance')) P.stanceBuf = 0.25;
   G.pressed = {}; }

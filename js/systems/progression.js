@@ -186,6 +186,33 @@ export const RELICS = {
     'نشان جلاد', "Executioner's Mark",
     'ضربهٔ پس از دفع یا گریز بی‌نقص، ۲۵٪ مرگبارتر است.',
     'Counter hits after a parry or perfect dodge deal +25% damage.'),
+  // Risk relics (v7.1): strong upside, real downside. penalty is summed by
+  // computeStats exactly like effect; extras.RISK_RELICS mirrors these ids.
+  glass_halo: { ...relic('glass_halo', 2, 'epic', 'holy', 'holyDamageMul', 0.30,
+    'هالهٔ شیشه‌ای', 'Glass Halo',
+    'آسیب مقدس +۳۰٪؛ دفاع −۱۸٪. زیبا، و به همان اندازه شکننده.',
+    'Holy damage +30%; defense -18%. Beautiful, and just as fragile.'),
+    risk: true, penalty: { key: 'defense', value: -0.18 } },
+  hungry_horn: { ...relic('hungry_horn', 2, 'epic', 'abyssal', 'abyssalDamageMul', 0.30,
+    'شاخ گرسنه', 'Hungry Horn',
+    'آسیب مغاکی +۳۰٪؛ حداکثر جان −۳۰.',
+    'Abyssal damage +30%; max HP -30.'),
+    risk: true, penalty: { key: 'maxHp', value: -30 } },
+  lead_boots: { ...relic('lead_boots', 1, 'rare', 'human', 'poise', 35,
+    'چکمهٔ سربی', 'Lead Boots',
+    'تعادل +۳۵؛ سرعت حرکت −۱۲٪.',
+    'Poise +35; move speed -12%.'),
+    risk: true, penalty: { key: 'moveSpeedMul', value: -0.12 } },
+  blood_pact: { ...relic('blood_pact', 2, 'legendary', 'abyssal', 'critChance', 0.12,
+    'پیمان خون', 'Blood Pact',
+    'شانس ضربهٔ بحرانی +۱۲٪؛ درمان فلاسک −۲۰.',
+    'Crit chance +12%; flask heal -20.'),
+    risk: true, penalty: { key: 'flaskHeal', value: -20 } },
+  echo_bell: { ...relic('echo_bell', 1, 'rare', 'human', 'soulsGainMul', 0.35,
+    'زنگ پژواک', 'Echo Bell',
+    'روح دریافتی +۳۵٪؛ مقاومت وضعیت −۲۵٪.',
+    'Souls gained +35%; status resist -25%.'),
+    risk: true, penalty: { key: 'statusResist', value: -0.25 } },
 };
 
 // ----------------------------------------------------------------- skills
@@ -406,6 +433,9 @@ export const ENEMY_LOOT = {
     { item: 'soul_shard', chance: 0.35, min: 1, max: 2 },
     { item: 'grave_ash', chance: 0.30, min: 1, max: 2 },
     { item: 'frost_crystal', chance: 0.10, min: 1, max: 1 } ] },
+  shieldbearer: { souls: { min: 175, max: 175 }, drops: [
+    { item: 'pale_iron', chance: 0.45, min: 1, max: 2 },
+    { item: 'cleansing_salt', chance: 0.2, min: 1, max: 1 } ] },
   dummy: { souls: { min: 0, max: 0 }, drops: [] },
   boss: { souls: { min: 600, max: 600 }, drops: [
     // boss soul item itself is granted via registry BOSS_SOUL_ITEM (v7)
@@ -484,6 +514,7 @@ export const ENEMY_RESISTANCES = {
   thorn:  { physical: 0.90, holy: 1.05, abyssal: 0.95, fire: 1.35, frost: 0.80, curse: 1.00 },
   ember:  { physical: 0.85, holy: 1.10, abyssal: 0.95, fire: 0.35, frost: 1.35, curse: 0.90 },
   shade:  { physical: 0.60, holy: 1.35, abyssal: 0.55, fire: 1.05, frost: 0.85, curse: 0.80 },
+  shieldbearer: { physical: 0.55, holy: 0.9, abyssal: 1.1, fire: 0.85, frost: 1.0, curse: 0.9 },
   dummy:  { physical: 1.00, holy: 1.00, abyssal: 1.00, fire: 1.00, frost: 1.00, curse: 1.00 },
 };
 
@@ -568,8 +599,20 @@ export function computeStats(base = {}, weapon = 'longsword', relics = [],
       fx[effect.key] = (fx[effect.key] || 0) + num(effect.value, 0);
   };
   const relicIds = (Array.isArray(relics) ? relics : []).map((r) => (r && r.id) || r);
-  for (const id of relicIds) (RELICS[id] ? addFx(RELICS[id].effect) : unknown.push(id));
+  for (const id of relicIds) {
+    if (!RELICS[id]) { unknown.push(id); continue; }
+    addFx(RELICS[id].effect);
+    if (RELICS[id].penalty) addFx(RELICS[id].penalty); // risk relics (v7.1)
+  }
   for (const id of asIdSet(skills)) (SKILL_BY_ID[id] ? addFx(SKILL_BY_ID[id].effect) : unknown.push(id));
+  // v7.1: caller-supplied effect maps (sockets / relic sets / stance /
+  // mastery from extras.js). Unknown keys are reported, never summed.
+  const extraMaps = [...(Array.isArray(opts.effectMaps) ? opts.effectMaps : []),
+    ...(opts.effects && typeof opts.effects === 'object' ? [opts.effects] : [])];
+  for (const m of extraMaps) for (const [k, v] of Object.entries(m || {})) {
+    if (!EFFECT_KEYS.includes(k)) { unknown.push(k); continue; }
+    if (Number.isFinite(+v)) fx[k] = (fx[k] || 0) + +v;
+  }
   const F = (key) => fx[key] || 0;
 
   const attr = (name, alias) => clamp(num(attrs[name] ?? attrs[alias], 10), 1, 99);
@@ -927,4 +970,73 @@ export function tickShadowDash(P, dt) {
   P.vx = (P.dashDir || P.dir) * SHADOW_DASH.speed * (1 - 0.35 * p);
   P.vy = Math.min(P.vy || 0, 40); // hover through the dash
   return true;
+}
+
+// ------------------------------------------------------------ v7.1 slice
+// Weapon upgrade tiers: visual identity per level band (blacksmith/bag UI,
+// weaponVisual shine). Level 0..10 (MAX_WEAPON_LEVEL).
+export const WEAPON_TIERS = [
+  { min: 0, id: 'worn', color: '#9a8f7a', glow: 'rgba(154,143,122,.35)',
+    name: { fa: 'فرسوده', en: 'Worn' } },
+  { min: 1, id: 'tempered', color: '#c8d2de', glow: 'rgba(200,210,222,.45)',
+    name: { fa: 'آب‌دیده', en: 'Tempered' } },
+  { min: 3, id: 'gleaming', color: '#9fd4ff', glow: 'rgba(159,212,255,.55)',
+    name: { fa: 'درخشان', en: 'Gleaming' } },
+  { min: 5, id: 'radiant', color: '#f0d48a', glow: 'rgba(240,212,138,.65)',
+    name: { fa: 'تابان', en: 'Radiant' } },
+  { min: 7, id: 'mythic', color: '#c4a6ff', glow: 'rgba(196,166,255,.7)',
+    name: { fa: 'اسطوره‌ای', en: 'Mythic' } },
+  { min: 9, id: 'white_devil', color: '#ffe9a8', glow: 'rgba(255,233,168,.9)',
+    name: { fa: 'شیطان سپید', en: 'White Devil' } },
+];
+export function weaponTier(level) {
+  const lv = clamp(Math.round(num(level, 0)), 0, MAX_WEAPON_LEVEL);
+  let cur = WEAPON_TIERS[0];
+  for (const t of WEAPON_TIERS) if (lv >= t.min) cur = t;
+  const next = WEAPON_TIERS[WEAPON_TIERS.indexOf(cur) + 1] || null;
+  return { ...cur, level: lv, nextAt: next ? next.min : null,
+    nextName: next ? next.name : null };
+}
+// Region-material drops (v7.1): every kill in a region can also yield that
+// region's signature material, on top of ENEMY_LOOT. The kill/loot layer
+// rolls rollRegionDrop(regionId, rng) (or extras.rollDrops for the full
+// table); menus render this table so farming targets are readable.
+export const REGION_MATERIAL_DROPS = {
+  frostfall: { item: 'frost_crystal', chance: 0.07, min: 1, max: 1,
+    name: { fa: 'بلور گذرگاه', en: 'Pass crystal' } },
+  cathedral: { item: 'cleansing_salt', chance: 0.12, min: 1, max: 1,
+    name: { fa: 'نمک کلیسا', en: 'Cathedral salt' } },
+  crimson: { item: 'grave_ash', chance: 0.16, min: 1, max: 2,
+    name: { fa: 'خاکستر جنگل', en: 'Forest ash' } },
+  ashen: { item: 'ember_heart', chance: 0.08, min: 1, max: 1,
+    name: { fa: 'قلب کوره', en: 'Forge heart' } },
+  abyss: { item: 'soul_shard', chance: 0.14, min: 1, max: 2,
+    name: { fa: 'تکهٔ روح مغاک', en: 'Abyss soul shard' } },
+};
+export const regionMaterialFor = regionId =>
+  REGION_MATERIAL_DROPS[regionId] || null;
+// rng: () => 0..1 (injectable for tests). Returns {item,count} | null.
+export function rollRegionDrop(regionId, rng = Math.random) {
+  const d = REGION_MATERIAL_DROPS[regionId];
+  if (!d || typeof rng !== 'function' || rng() >= d.chance) return null;
+  const count = d.min + Math.floor(rng() * (d.max - d.min + 1));
+  return { item: d.item, count: Math.max(d.min, Math.min(d.max, count)) };
+}
+// Full drop roll for one kill: enemy loot table + region material.
+// Returns { souls, items: [{item,count}] } (souls = fixed table grant).
+export function rollKillDrops(enemyType, regionId, rng = Math.random) {
+  const loot = ENEMY_LOOT[enemyType] || ENEMY_LOOT.husk;
+  const items = [];
+  for (const d of loot.drops || []) {
+    if (rng() < d.chance) {
+      const count = d.min + Math.floor(rng() * (d.max - d.min + 1));
+      items.push({ item: d.item, count: Math.max(d.min, Math.min(d.max, count)) });
+    }
+  }
+  const region = rollRegionDrop(regionId, rng);
+  if (region) {
+    const ex = items.find(i => i.item === region.item);
+    if (ex) ex.count += region.count; else items.push(region);
+  }
+  return { souls: loot.souls?.min || 0, items };
 }

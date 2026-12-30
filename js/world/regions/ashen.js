@@ -31,14 +31,16 @@ export default {
     { x: 5080, y: 206, w: 150, h: 12, oneway: true },
   ],
   enemies: [
-    { type: 'ember', x: 780, y: GY - 40 },
+    { type: 'ember', x: 780, y: GY - 40, patrol: [620, 875] },
     { type: 'husk', x: 1400, y: GY - 40 },
     { type: 'ember', x: 1680, y: GY - 40 },
+    { type: 'shieldbearer', x: 2050, y: GY - 44, patrol: [1900, 2220] },
     { type: 'brute', x: 2280, y: GY - 50 },
     { type: 'cultist', x: 2600, y: GY - 40 },
     { type: 'ember', x: 3105, y: 206 },
-    { type: 'husk', x: 3480, y: GY - 40 },
+    { type: 'husk', x: 3480, y: GY - 40, patrol: [3280, 3550] },
     { type: 'brute', x: 4050, y: GY - 50, elite: true },
+    { type: 'shieldbearer', x: 4380, y: GY - 44, patrol: { points: [[4200, GY - 44], [4430, GY - 44]], speed: 30, pause: 1.8 } },
     { type: 'ember', x: 4360, y: GY - 40 },
     { type: 'wraith', x: 4920, y: GY - 120 },
     { type: 'husk', x: 5160, y: GY - 40 },
@@ -87,6 +89,27 @@ export default {
     { kind: 'banner', x: 3560, y: GY }, { kind: 'ember-vent', x: 3780, y: GY },
     { kind: 'chain', x: 4420, y: GY }, { kind: 'candle', x: 4660, y: GY },
     { kind: 'statue', x: 5420, y: GY },
+  ],
+  zones: [
+    { id: 'forge-yard', name: { fa: 'حیاط کوره', en: 'Forge Yard' }, epithet: { fa: 'خاکستر، گرم می‌بارد', en: 'Ash falls warm' }, x0: 0, x1: 1020 },
+    { id: 'lava-cuts', name: { fa: 'برش‌های گدازه', en: 'Lava Cuts' }, epithet: { fa: 'زمین، زخم باز است', en: 'The earth is an open wound' }, x0: 1020, x1: 1900 },
+    { id: 'banner-road', name: { fa: 'راه پرچم‌ها', en: 'Banner Road' }, epithet: { fa: 'پرچم‌ها سوخته، هنوز ایستاده', en: 'Burned banners, still standing' }, x0: 1900, x1: 2820 },
+    { id: 'deserter-post', name: { fa: 'پست فراری', en: 'Deserter Post' }, epithet: { fa: 'جایی که سوگند شکست', en: 'Where the oath broke' }, x0: 2820, x1: 3700 },
+    { id: 'ember-works', name: { fa: 'کارگاه اخگر', en: 'Ember Works' }, epithet: { fa: 'کوره هنوز کسی را می‌خواهد', en: 'The forge still wants someone' }, x0: 3700, x1: 4580 },
+    { id: 'inner-keep', name: { fa: 'دژ درونی', en: 'Inner Keep' }, epithet: { fa: 'نگهبان خاکستر اینجاست', en: 'The Ashen Warden waits' }, x0: 4580, x1: 5600 },
+  ],
+  shortcuts: [
+    { id: 'ashen-door', name: { fa: 'درِ کوره', en: 'Forge Door' }, nearX: 350, farX: 4580 },
+  ],
+  destructibles: [
+    { id: 'ashen-crate-1', kind: 'crate', x: 760, y: GY, w: 38, h: 38, loot: 'item:firebomb', name: { fa: 'صندوق مهمات', en: 'Munitions Crate' } },
+    { id: 'ashen-crate-2', kind: 'crate', x: 1500, y: GY, w: 38, h: 38, loot: 'souls:130', name: { fa: 'صندوق خاکستر', en: 'Ash Crate' } },
+    { id: 'ashen-wall-1', kind: 'wall', x: 3120, y: 246, w: 26, h: 140, loot: 'item:soul_shard', bonusSouls: 160, name: { fa: 'دیوار ترک‌خوردهٔ دژ', en: 'Cracked Keep Wall' } },
+    { id: 'ashen-crate-3', kind: 'crate', x: 3820, y: GY, w: 38, h: 38, loot: 'souls:190', name: { fa: 'صندوق اخگر', en: 'Ember Crate' } },
+  ],
+  backtracks: [
+    { id: 'ashen-seal-cache', kind: 'seal', x: 700, y: 208, reward: 'item:pale_iron', bonusSouls: 240, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ کوره', en: 'Sealed Forge Cache' } },
+    { id: 'ashen-dash-cache', kind: 'dash', x: 4260, y: 200, reward: 'souls:550', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف اخگر', en: 'Ember Rift Cache' } },
   ],
   story: {
     intro: {

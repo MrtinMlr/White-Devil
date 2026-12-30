@@ -30,15 +30,15 @@ export default {
     { x: 4200, y: 254, w: 150, h: 12, oneway: true },
   ],
   enemies: [
-    { type: 'thorn', x: 720, y: GY - 40 },
+    { type: 'thorn', x: 720, y: GY - 40, patrol: [560, 795] },
     { type: 'husk', x: 1250, y: GY - 40 },
     { type: 'thorn', x: 1520, y: GY - 40 },
     { type: 'shade', x: 1950, y: GY - 40 },
-    { type: 'husk', x: 2350, y: GY - 40 },
+    { type: 'husk', x: 2350, y: GY - 40, patrol: [2140, 2430] },
     { type: 'thorn', x: 2865, y: 208 },
     { type: 'husk', x: 3150, y: GY - 40, elite: true },
     { type: 'shade', x: 3600, y: GY - 40 },
-    { type: 'thorn', x: 3900, y: GY - 40 },
+    { type: 'thorn', x: 3900, y: GY - 40, patrol: [3740, 3930] },
     { type: 'shade', x: 4280, y: GY - 40 },
   ],
   shrines: [230, 2660, 4140],
@@ -84,6 +84,27 @@ export default {
     { kind: 'candle', x: 2660, y: GY }, { kind: 'mushroom', x: 3000, y: 248 },
     { kind: 'thorn-bush', x: 3460, y: GY }, { kind: 'dead-tree', x: 3920, y: GY },
     { kind: 'candle', x: 4140, y: GY }, { kind: 'mushroom', x: 4450, y: GY },
+  ],
+  zones: [
+    { id: 'thorn-edge', name: { fa: 'لبهٔ خار', en: 'Thorn Edge' }, epithet: { fa: 'جنگل، نامت را می‌داند', en: 'The forest knows your name' }, x0: 0, x1: 920 },
+    { id: 'gallows-grove', name: { fa: 'بیشهٔ دار', en: 'Gallows Grove' }, epithet: { fa: 'شاخه‌ها، طناب شده‌اند', en: 'Branches turned to rope' }, x0: 920, x1: 1750 },
+    { id: 'blood-roots', name: { fa: 'ریشه‌های خون', en: 'Blood Roots' }, epithet: { fa: 'زمین، گرم و تپنده', en: 'The earth, warm and beating' }, x0: 1750, x1: 2550 },
+    { id: 'witch-hollow', name: { fa: 'گودی جادوگر', en: 'Witch Hollow' }, epithet: { fa: 'بوی خاک و افسون', en: 'Soil and spellcraft' }, x0: 2550, x1: 3350 },
+    { id: 'spore-deep', name: { fa: 'ژرفای هاگ', en: 'Spore Deep' }, epithet: { fa: 'نفس‌ها سرخ می‌شوند', en: 'Breath turns red' }, x0: 3350, x1: 4050 },
+    { id: 'mother-tree', name: { fa: 'درخت مادر', en: 'Mother Tree' }, epithet: { fa: 'شکاف تاریک در ریشه‌هاست', en: 'A dark rift in the roots' }, x0: 4050, x1: 4600 },
+  ],
+  shortcuts: [
+    { id: 'crimson-door', name: { fa: 'ریشه‌در', en: 'Root Door' }, nearX: 330, farX: 4020 },
+  ],
+  destructibles: [
+    { id: 'crimson-crate-1', kind: 'crate', x: 680, y: GY, w: 38, h: 38, loot: 'souls:100', name: { fa: 'صندوق ریشه‌پوش', en: 'Rootbound Crate' } },
+    { id: 'crimson-wall-1', kind: 'wall', x: 2020, y: 250, w: 26, h: 140, loot: 'item:grave_ash', bonusSouls: 140, name: { fa: 'دیوار خارپوش', en: 'Thorn-Cracked Wall' } },
+    { id: 'crimson-crate-2', kind: 'crate', x: 2980, y: GY, w: 38, h: 38, loot: 'item:cleansing_salt', name: { fa: 'صندوق گیاه‌شناس', en: 'Herbalist Crate' } },
+    { id: 'crimson-crate-3', kind: 'crate', x: 3680, y: GY, w: 38, h: 38, loot: 'souls:170', name: { fa: 'صندوق هاگ', en: 'Spore Crate' } },
+  ],
+  backtracks: [
+    { id: 'crimson-seal-cache', kind: 'seal', x: 640, y: 214, reward: 'item:grave_ash', bonusSouls: 220, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ جنگل', en: 'Sealed Forest Cache' } },
+    { id: 'crimson-dash-cache', kind: 'dash', x: 3830, y: 206, reward: 'souls:500', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف مادر', en: 'Mother Rift Cache' } },
   ],
   story: {
     intro: {

@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0a0d14">
-<title>شیطان سپید | White Devil v7</title>
+<title>شیطان سپید | White Devil v7.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
@@ -28,6 +28,9 @@
 <symbol id="i-flame" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1.8c2.9 4.9 6.8 7.8 6.8 12.4a6.8 6.8 0 1 1-13.6 0C5.2 9.6 9.1 6.7 12 1.8zm0 17.6a3.4 3.4 0 0 0 3.4-3.6c0-2-1.7-3.4-3.4-5.6-1.7 2.2-3.4 3.6-3.4 5.6A3.4 3.4 0 0 0 12 19.4z"/></symbol>
 <symbol id="i-crossed" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 3l11 13M19 3L8 16M4 17l3 3M20 17l-3 3"/></g><path fill="currentColor" d="M12 14l2.2 3-2.2 4-2.2-4z"/></symbol>
 <symbol id="i-horn" viewBox="0 0 24 24"><path fill="#e0483a" d="M20.5 3.5C15 4 9.6 7.4 6.8 12.6c-1.5 2.8-1.9 5.9-1.2 8.9 2-4.9 4.9-8.9 8.9-11.9 2-1.5 4.2-2.6 6.6-3.4-.2-1-.4-1.9-.6-2.7z"/></symbol>
+<symbol id="i-dash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M2.5 7h8M1.5 12h10M2.5 17h8"/></g><path fill="currentColor" d="M13 3.5l8 8.5-8 8.5v-5.2l3.4-3.3L13 8.7z"/></symbol>
+<symbol id="i-skill" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1.6l2.1 5.6L20 5l-3.4 5.2 5.2 2.1-5.6 2.1L18.4 20l-5.2-3.4L11.1 22l-2.1-5.6L3.2 18.4l3.4-5.2L1.4 11.1 7 9 4.8 3.2l5.2 3.4z"/><circle cx="12" cy="12" r="3.1" fill="rgba(10,8,18,.65)"/><path fill="currentColor" d="M12 9.4l.9 1.7 1.7.9-1.7.9-.9 1.7-.9-1.7-1.7-.9 1.7-.9z"/></symbol>
+<symbol id="i-stance" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1.8l1.5 3.2h-3zM10.6 5h2.8v9.6h-2.8zM6.8 14.6h10.4v2.2H6.8zM10.9 16.8h2.2v3h-2.2z"/><circle cx="12" cy="21.4" r="1.7" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M4.6 6.4a8.6 8.6 0 0 1 3-3M19.4 17.6a8.6 8.6 0 0 1-3 3"/></symbol>
 <symbol id="i-halo" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4.6" fill="none" stroke="#f0d48a" stroke-width="2.4"/><ellipse cx="12" cy="12" rx="9" ry="4.6" fill="none" stroke="rgba(240,212,138,.35)" stroke-width="5"/></symbol>
 </defs></svg>
 <div id="wrap"><div id="stage">
@@ -80,12 +83,12 @@
   <button class="mi" id="continueBtn" data-i="continue">ادامه</button>
   <button class="mi sel" id="newBtn" data-i="newGame">بازی جدید</button>
   <button class="mi" id="setBtn" data-i="settings">تنظیمات</button>
-  <button class="mi" id="slotsBtn">ذخیره‌ها</button>
+  <button class="mi" id="slotsBtn" data-i="savesT">ذخیره‌ها</button>
   <button class="mi" id="extrasBtn" data-i="extras">درباره بازی</button>
   <button class="mi" id="langBtn">English</button>
  </nav>
  <div class="keys" data-i="keys">حرکت ←→ / A D • پرش Space • حمله J • غلت K • دفاع L • درمان Q • تعامل E • گام سایه V • توقف Esc • تمام‌صفحه F</div>
- <div class="foot"><span class="verBadge">v7 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
+ <div class="foot"><span class="verBadge">v7.1 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
 </div>
 <div class="panel hidden" id="settings"><div class="card">
  <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
@@ -99,12 +102,12 @@
    <option value="auto" data-i="auto">خودکار</option><option value="on" data-i="always">همیشه</option><option value="off" data-i="off">خاموش</option></select></div>
  <div class="row"><span data-i="btnSize">اندازه دکمه‌های لمسی</span><input type="range" id="sBtnSize" min="70" max="130"><output id="sBtnSizeVal"></output></div>
  <div class="row"><span data-i="btnOp">شفافیت دکمه‌های لمسی</span><input type="range" id="sBtnOp" min="40" max="100"><output id="sBtnOpVal"></output></div>
- <div class="row"><span data-i="qual">کیفیت نور و جلوه‌ها</span><select id="sQual2"><option value="0">سبک</option><option value="1">متوسط</option><option value="2">بالا</option></select></div>
- <div class="row"><span>کاهش حرکت</span><button class="switch" id="sReduced" role="switch"><i></i></button></div>
- <div class="row"><span>کنتراست بالا</span><button class="switch" id="sContrast" role="switch"><i></i></button></div>
- <div class="row"><span>اندازه متن</span><input type="range" id="sText" min="80" max="140"><output id="sTextVal"></output></div>
- <div class="row"><span>سختی</span><select id="sDiff"><option value="0">آسان</option><option value="1">معمولی</option><option value="2">سخت</option></select></div>
- <div class="row"><span>تغییر کلید حمله</span><button class="goldBtn small" id="remapAtk">J</button></div>
+ <div class="row"><span data-i="qual">کیفیت نور و جلوه‌ها</span><select id="sQual2"><option value="0" data-i="light">سبک</option><option value="1" data-i="mid">متوسط</option><option value="2" data-i="high">بالا</option></select></div>
+ <div class="row"><span data-i="reduced">کاهش حرکت</span><button class="switch" id="sReduced" role="switch"><i></i></button></div>
+ <div class="row"><span data-i="contrast">کنتراست بالا</span><button class="switch" id="sContrast" role="switch"><i></i></button></div>
+ <div class="row"><span data-i="textSize">اندازه متن</span><input type="range" id="sText" min="80" max="140"><output id="sTextVal"></output></div>
+ <div class="row"><span data-i="diff">سختی</span><select id="sDiff"><option value="0" data-i="easy">آسان</option><option value="1" data-i="normal">معمولی</option><option value="2" data-i="hard">سخت</option></select></div>
+ <div class="row"><span data-i="remap">تغییر کلید حمله</span><button class="goldBtn small" id="remapAtk">J</button></div>
  <div class="row"><span data-i="lang">زبان</span><select id="sLang"><option value="fa">فارسی</option><option value="en">English</option></select></div>
  <div class="row"><span data-i="full">تمام‌صفحه</span><button class="goldBtn small" id="fsBtn" data-i="enter">ورود</button></div>
  <nav class="menuList panelFoot"><button class="mi" id="setBack" data-i="back">بازگشت</button></nav>
@@ -120,10 +123,10 @@
  <h1 class="title" style="font-size:clamp(30px,6vw,48px)" data-i="paused">توقف</h1>
  <nav class="menuList">
   <button class="mi sel" id="resumeBtn" data-i="resume">ادامه</button>
-  <button class="mi" id="pauseMap">نقشه</button>
-  <button class="mi" id="pauseBag">کیف</button>
-  <button class="mi" id="pauseSkills">مهارت‌ها</button>
-  <button class="mi" id="pauseJournal">ژورنال</button>
+  <button class="mi" id="pauseMap" data-i="mapT">نقشه</button>
+  <button class="mi" id="pauseBag" data-i="bagT">کیف</button>
+  <button class="mi" id="pauseSkills" data-i="skillsT">مهارت‌ها</button>
+  <button class="mi" id="pauseJournal" data-i="journalT">ژورنال</button>
   <button class="mi" id="pauseSet" data-i="settings">تنظیمات</button>
   <button class="mi" id="quitBtn" data-i="quit">منوی اصلی</button>
  </nav>
@@ -152,7 +155,7 @@
  <svg class="flourish flip" aria-hidden="true"><use href="#i-flourish"/></svg>
  <p class="tagline" id="endTxt"></p>
  <nav class="menuList">
-  <button class="mi sel" id="ngPlusBtn">بازی تازه+ (NG+)</button>
+  <button class="mi sel" id="ngPlusBtn" data-i="ngPlus">بازی تازه+ (NG+)</button>
   <button class="mi" id="againBtn" data-i="again">بازی دوباره</button>
   <button class="mi" id="endQuit" data-i="quit">منوی اصلی</button>
  </nav>
@@ -163,23 +166,23 @@
  <svg class="flourish flip" aria-hidden="true"><use href="#i-flourish"/></svg>
  <div class="subtitle" data-i="subtitle">شیطان سپید</div>
  <div id="loadBarWrap"><div id="loadBar"></div></div>
- <div id="loadTxt">در حال آماده‌سازی…</div>
+ <div id="loadTxt" data-i="loading">در حال آماده‌سازی…</div>
  <p class="tagline" id="loadSub"></p>
  <p id="loadTip"></p>
 </div>
 <div class="panel hidden storyBar" id="story"><div class="dlg storyDlg">
  <span class="dlgName" id="storyTitle"></span>
  <p class="dlgText" id="storyTxt"></p>
- <nav class="menuList"><button class="mi sel" id="storyOk">ادامه ▾</button></nav>
+ <nav class="menuList"><button class="mi sel" id="storyOk" data-i="continue2">ادامه ▾</button></nav>
 </div></div>
 <div class="panel hidden" id="dialogue"><div class="dlg"><span class="dlgName" id="npcName"></span><p class="dlgText" id="npcTxt"></p><nav class="menuList" id="npcChoices"></nav></div></div>
-<div class="panel hidden" id="mapPanel"><div class="card wide"><div class="panelHead"><h2>نقشه جهان</h2><button class="closeX" data-close="mapPanel" aria-label="Close">✕</button></div><div id="mapBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="mapPanel">بازگشت</button></nav></div></div>
-<div class="panel hidden" id="bagPanel"><div class="card wide"><div class="panelHead"><h2>کیف و تجهیزات</h2><button class="closeX" data-close="bagPanel" aria-label="Close">✕</button></div><div id="bagBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="bagPanel">بازگشت</button></nav></div></div>
-<div class="panel hidden" id="skillsPanel"><div class="card wide"><div class="panelHead"><h2>مهارت‌ها</h2><button class="closeX" data-close="skillsPanel" aria-label="Close">✕</button></div><div id="skillsBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="skillsPanel">بازگشت</button></nav></div></div>
-<div class="panel hidden" id="journalPanel"><div class="card wide"><div class="panelHead"><h2>ژورنال و مأموریت‌ها</h2><button class="closeX" data-close="journalPanel" aria-label="Close">✕</button></div><div id="journalBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="journalPanel">بازگشت</button></nav></div></div>
-<div class="panel hidden" id="shopPanel"><div class="card wide"><div class="panelHead"><h2 id="shopTitle">فروشگاه</h2><button class="closeX" data-close="shopPanel" aria-label="Close">✕</button></div><div id="shopBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shopPanel">بازگشت</button></nav></div></div>
-<div class="panel hidden" id="slotsPanel"><div class="card"><div class="panelHead"><h2>ذخیره‌ها</h2><button class="closeX" data-close="slotsPanel" aria-label="Close">✕</button></div><div id="slotsBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="slotsPanel">بازگشت</button></nav></div></div>
-<div class="panel hidden" id="shrinePanel"><div class="card wide"><div class="panelHead"><h2>زیارتگاه</h2><button class="closeX" data-close="shrinePanel" aria-label="Close">✕</button></div><div id="shrineBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shrinePanel">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="mapPanel"><div class="card wide"><div class="panelHead"><h2 data-i="mapT">نقشه جهان</h2><button class="closeX" data-close="mapPanel" aria-label="Close">✕</button></div><div id="mapBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="mapPanel" data-i="back">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="bagPanel"><div class="card wide"><div class="panelHead"><h2 data-i="bagT">کیف و تجهیزات</h2><button class="closeX" data-close="bagPanel" aria-label="Close">✕</button></div><div id="bagBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="bagPanel" data-i="back">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="skillsPanel"><div class="card wide"><div class="panelHead"><h2 data-i="skillsT">مهارت‌ها</h2><button class="closeX" data-close="skillsPanel" aria-label="Close">✕</button></div><div id="skillsBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="skillsPanel" data-i="back">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="journalPanel"><div class="card wide"><div class="panelHead"><h2 data-i="journalT">ژورنال و مأموریت‌ها</h2><button class="closeX" data-close="journalPanel" aria-label="Close">✕</button></div><div id="journalBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="journalPanel" data-i="back">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="shopPanel"><div class="card wide"><div class="panelHead"><h2 id="shopTitle">فروشگاه</h2><button class="closeX" data-close="shopPanel" aria-label="Close">✕</button></div><div id="shopBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shopPanel" data-i="back">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="slotsPanel"><div class="card"><div class="panelHead"><h2 data-i="savesT">ذخیره‌ها</h2><button class="closeX" data-close="slotsPanel" aria-label="Close">✕</button></div><div id="slotsBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="slotsPanel" data-i="back">بازگشت</button></nav></div></div>
+<div class="panel hidden" id="shrinePanel"><div class="card wide"><div class="panelHead"><h2 data-i="shrineT">زیارتگاه</h2><button class="closeX" data-close="shrinePanel" aria-label="Close">✕</button></div><div id="shrineBody"></div><nav class="menuList panelFoot"><button class="mi" data-close="shrinePanel" data-i="back">بازگشت</button></nav></div></div>
 <div id="touch">
  <div id="stick"><div id="knob"></div></div>
  <div class="tbtn" id="bBlock" data-k="block" aria-label="Block"><svg><use href="#i-shield"/></svg></div>
@@ -188,7 +191,9 @@
  <div class="tbtn" id="bAtk" data-k="attack" aria-label="Attack"><svg><use href="#i-sword"/></svg></div>
  <div class="tbtn" id="bRoll" data-k="roll" aria-label="Roll"><svg><use href="#i-roll"/></svg></div>
  <div class="tbtn" id="bJump" data-k="jump" aria-label="Jump"><svg><use href="#i-jump"/></svg></div>
- <div class="tbtn" id="bDash" data-k="dash" aria-label="Shadow Dash"><svg><use href="#i-roll"/></svg></div>
+ <div class="tbtn" id="bDash" data-k="dash" aria-label="Shadow Dash"><svg><use href="#i-dash"/></svg></div>
+ <div class="tbtn" id="bSkill" data-k="skill" aria-label="Weapon Skill (focus)" style="right:calc(196px + env(safe-area-inset-right));bottom:14px;width:58px"><svg><use href="#i-skill"/></svg></div>
+ <div class="tbtn" id="bStance" data-k="stance" aria-label="Longsword Stance" style="right:calc(264px + env(safe-area-inset-right));bottom:84px;width:50px"><svg><use href="#i-stance"/></svg></div>
 </div>
 <div id="rotate">
  <div class="phone"></div>

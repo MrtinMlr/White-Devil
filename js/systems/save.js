@@ -22,7 +22,7 @@ export function defaultProgress() {
     weaponsOwned: ['longsword'], weaponUpgrades: {}, relics: [], relicsOwned: [],
     skills: [], items: {}, attrs: { vit: 0, end: 0, str: 0, arc: 0 },
     decisions: [], factions: { light: 0, forsaken: 0, abyss: 0 },
-    quests: {}, questState: {}, npcTrust: {}, codex: [], discovered: ['frostfall'],
+    quests: {}, questState: {}, questOutcomes: {}, discoveredQuests: [], npcTrust: {}, codex: [], discovered: ['frostfall'],
     shrinesLit: [], bossesDead: [], secrets: [], pickups: [], shortcuts: [],
     abilities: [], unsealedGates: [], roomsVisited: [], echo: null,
     ngPlus: 0, endings: [], tutorial: 0, extras: validateExtras(null) };
@@ -108,12 +108,23 @@ export function validateProgress(raw) {
         stage: Math.round(num(v.stage, 0, 0, QUEST_BY_ID[k].stages.length - 1)),
         count: Math.round(num(v.count, 0, 0, 999)),
         ...(v.claimed ? { claimed: true } : {}),
+        ...(QUEST_BY_ID[k].outcomes?.some(o => o.id === v.outcome)
+          ? { outcome: v.outcome } : {}),
         ...(v.failedReason ? { failedReason: String(v.failedReason).slice(0, 80) } : {}) };
       // keep legacy stage number in sync with questState
       p.quests[k] = status === 'ready' ? QUEST_BY_ID[k].stages.length
         : status === 'claimed' ? QUEST_BY_ID[k].stages.length + 1
         : p.questState[k].stage + 1;
     }
+  // v7.1 quest outcomes + secret-quest discovery (validated vs narrative)
+  p.questOutcomes = {};
+  if (s.questOutcomes && typeof s.questOutcomes === 'object')
+    for (const [k, v] of Object.entries(s.questOutcomes).slice(0, 40))
+      if (isKnown('quests', k) &&
+          QUEST_BY_ID[k].outcomes?.some(o => o.id === v))
+        p.questOutcomes[k] = v;
+  p.discoveredQuests = knownArr('quests', s.discoveredQuests, 40)
+    .filter(id => QUEST_BY_ID[id]?.secret);
   p.npcTrust = {}; if (s.npcTrust && typeof s.npcTrust === 'object')
     for (const [k, v] of Object.entries(s.npcTrust).slice(0, 40))
       if (isKnown('npcs', k)) p.npcTrust[k] = num(v, 0, -100, 100);
@@ -206,6 +217,7 @@ export function startNgPlus(progress) {
     relicsOwned: old.relicsOwned, skills: old.skills, items: old.items,
     attrs: old.attrs, factions: old.factions, npcTrust: old.npcTrust,
     codex: old.codex, abilities: old.abilities, endings: old.endings,
+    discoveredQuests: old.discoveredQuests,
     extras: old.extras,
     tutorial: old.tutorial, ngPlus: Math.min(9, old.ngPlus + 1),
   });

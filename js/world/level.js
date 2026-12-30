@@ -1,9 +1,15 @@
 import { G, P, resetPlayerTransientState } from '../core/state.js';
 import { rnd, clamp } from '../core/utils.js';
-import { setMusicIntensity, setRegionMusic } from '../audio.js';
+import { setMusicIntensity, setRegionMusic, setMoralityMusic, sfx,
+  playSpatial } from '../audio.js';
+import { burst, addShake, addDecal, updateDecals, clearDecals }
+  from '../systems/particles.js';
+import { toast } from '../ui/hud.js';
+import { saveProgress } from '../systems/save.js';
 import { scalingFor } from '../systems/difficulty.js';
 import { discoverCodexFor } from '../systems/narrative.js';
-import { ENEMY_RESISTANCES, ENEMY_LOOT, gateState } from '../systems/progression.js';
+import { ENEMY_RESISTANCES, ENEMY_LOOT, gateState, ITEMS, RELICS }
+  from '../systems/progression.js';
 import { handleQuestEvent, pollQuests } from '../systems/quests.js';
 // Region manager (v6): regions lazy-load via dynamic import() so the initial
 // download stays light; next region downloads when the current story ends.
@@ -14,6 +20,9 @@ export let plats = [];
 export let shrines = [];
 export let traps = [], movers = [], pickups = [], npcs = [], secrets = [];
 export let rooms = [], sealedGates = [];
+// v7.1 world slice: named sub-area zones, shortcut doors (open from the far
+// side), destructible walls/crates, ability-gated backtracking chests.
+export let zones = [], shortcuts = [], destructibles = [], backtracks = [];
 export const T = { run: 262, accelG: 4200, fricG: 3800, turnG: 5600, accelA: 2600,
   fricA: 900, grav: 1900, fallMul: 1.65, apexMul: 0.55, maxFall: 980,
   jumpV: -692, jumpCut: 0.45, coyote: 0.10, buffer: 0.12,
@@ -29,7 +38,150 @@ export const ENEMY_STATS = {
   cultist: { hp: 36, poise: 2, souls: 90, h: 40 }, wraith: { hp: 34, poise: 2, souls: 80, h: 34 },
   brute: { hp: 130, poise: 9, souls: 160, h: 50 }, acolyte: { hp: 52, poise: 3, souls: 110, h: 40 },
   thorn: { hp: 58, poise: 4, souls: 120, h: 40 }, ember: { hp: 70, poise: 5, souls: 150, h: 44 },
-  shade: { hp: 44, poise: 2, souls: 140, h: 38 }, dummy: { hp: 1e9, poise: 5, souls: 0, h: 48 } };
+  shade: { hp: 44, poise: 2, souls: 140, h: 38 }, dummy: { hp: 1e9, poise: 5, souls: 0, h: 48 },
+  // shieldbearer (combat slice FSM): heavy poise, guard-forward, cathedral/ashen
+  shieldbearer: { hp: 98, poise: 9, souls: 175, h: 44 } };
+// ------------------------------------------------ boss identity (v7.1)
+// One source for intro card + HP-bar identity (render.js) + replay routing.
+// ornament: 'crystal' | 'halo' | 'flame' | 'eye' drawn by render.js.
+export const BOSS_DEFS = {
+  'frost-guardian': { hp: 420, poise: 12, souls: 800, region: 'frostfall',
+    home: 4260, name: { fa: 'نگهبان دروازه', en: 'GATE GUARDIAN' } },
+  'pale-bishop': { hp: 520, poise: 10, souls: 1200, region: 'cathedral',
+    home: 4600, name: { fa: 'اسقف سپید', en: 'THE PALE BISHOP' } },
+  'ashen-warden': { hp: 680, poise: 16, souls: 1800, region: 'ashen',
+    home: 5020, name: { fa: 'نگهبان خاکستر', en: 'ASHEN WARDEN' } },
+  'abyss-sovereign': { hp: 900, poise: 18, souls: 3000, region: 'abyss',
+    home: 5380, name: { fa: 'فرمانروای مغاک', en: 'ABYSS SOVEREIGN' } } };
+export const BOSS_IDENTITY = {
+  'frost-guardian': { ornament: 'crystal', accent: '#bfe0ff', deep: '#2c5f8a',
+    fill: ['#eaf6ff', '#7fb6e8', '#1d4e79'],
+    epithet: { fa: 'سپرِ سپیده‌دمِ یخ‌زده', en: 'Shield of the Frozen Dawn' } },
+  'pale-bishop': { ornament: 'halo', accent: '#f0d48a', deep: '#8a6a1d',
+    fill: ['#fff3cf', '#e8c96a', '#7a5510'],
+    epithet: { fa: 'صدای زنگِ بی‌مؤمن', en: 'Voice of the Faithless Bell' } },
+  'ashen-warden': { ornament: 'flame', accent: '#ffb066', deep: '#8a3a10',
+    fill: ['#ffe0b8', '#f07a2e', '#6e2408'],
+    epithet: { fa: 'آتشِ کوره‌ای که خاموش نشد', en: 'Flame of the Undying Forge' } },
+  'abyss-sovereign': { ornament: 'eye', accent: '#c4a6ff', deep: '#4a2a8a',
+    fill: ['#e6d9ff', '#9a6aff', '#341266'],
+    epithet: { fa: 'تاجِ زیرِ همهٔ پایان‌ها', en: 'Crown Beneath Every Ending' } } };
+export const bossIdentity = id => BOSS_IDENTITY[id] || BOSS_IDENTITY['frost-guardian'];
+
+// ------------------------------------------- extras (defensive persistence)
+// v7.1 fields live on G.progress.extras. validateExtras() (extras.js, owned
+// by another slice) must preserve: shortcuts, broken, backtrackOpened,
+// bossIntroSeen, zonesSeen, bossReplay, challengeMods, challengeWins,
+// challengeBest, bossReplayWins. Until then they persist in-session and in
+// any save written before a reload-validate cycle. See integrator report.
+export function extrasState() {
+  const pr = G.progress;
+  if (!pr) return G._wdExtras || (G._wdExtras = {});
+  if (!pr.extras || typeof pr.extras !== 'object') pr.extras = {};
+  const ex = pr.extras;
+  for (const k of ['shortcuts', 'broken', 'backtrackOpened', 'bossIntroSeen',
+    'zonesSeen']) if (!Array.isArray(ex[k])) ex[k] = [];
+  for (const k of ['challengeWins', 'challengeBest', 'bossReplayWins'])
+    if (!ex[k] || typeof ex[k] !== 'object') ex[k] = {};
+  if (!ex.challengeMods || typeof ex.challengeMods !== 'object')
+    ex.challengeMods = {};
+  if (!ex.counters || typeof ex.counters !== 'object') ex.counters = {};
+  return ex;
+}
+const fa = () => G.lang === 'fa';
+export function showNotice(title, sub = '', accent = '#e8c877', dur = 3.2) {
+  G.notice = { title, sub, accent, t: 0, dur };
+}
+// Challenge modifiers: object {noHeal,noHit,weaponLock,timer} or string list
+// ['no-heal','no-hit','weapon-lock:greatsword','timer:90'] (menu-friendly).
+export function normalizeChallengeMods(mods) {
+  const out = { noHeal: false, noHit: false, weaponLock: null, timer: 0 };
+  if (Array.isArray(mods)) for (const m of mods) {
+    const [k, v] = String(m).split(':');
+    if (k === 'no-heal') out.noHeal = true;
+    else if (k === 'no-hit') out.noHit = true;
+    else if (k === 'weapon-lock') out.weaponLock = v || true;
+    else if (k === 'timer') out.timer = Math.max(0, +v || 0);
+  } else if (mods && typeof mods === 'object') {
+    out.noHeal = !!(mods.noHeal ?? mods['no-heal']);
+    out.noHit = !!(mods.noHit ?? mods['no-hit']);
+    out.weaponLock = mods.weaponLock ?? mods['weapon-lock'] ?? null;
+    out.timer = Math.max(0, +mods.timer || 0);
+  }
+  return out;
+}
+export const challengeModCount = m =>
+  (m.noHeal ? 1 : 0) + (m.noHit ? 1 : 0) +
+  (m.weaponLock ? 1 : 0) + (m.timer > 0 ? 1 : 0);
+export function challengeModLabels(m) {
+  const L = [];
+  if (m.noHeal) L.push(fa() ? 'بدون درمان' : 'NO HEAL');
+  if (m.noHit) L.push(fa() ? 'بدون آسیب' : 'NO HIT');
+  if (m.weaponLock) L.push((fa() ? 'قفل سلاح' : 'WEAPON LOCK') +
+    (typeof m.weaponLock === 'string' ? ' · ' + m.weaponLock : ''));
+  if (m.timer > 0) L.push((fa() ? 'زمان' : 'TIMER') + ' ' + m.timer + 's');
+  return L;
+}
+
+// ------------------------------------------------ cinematic camera (v7.1)
+// G.cinematic = {kind:'region'|'boss', t, dur, fromX, toX, name, sub,
+//   accent, ornament, full, startedAt}. render.js eases the camera
+//   player -> landmark/boss -> player and draws letterbox + ornate card.
+// Input is locked in updateWorld(); any key / tap skips (after 0.35s grace
+// so the press that triggered entry never eats the card).
+if (typeof addEventListener === 'function' && !G._cineSkipHook) {
+  G._cineSkipHook = true;
+  const skip = () => { G._skipCineAt = Date.now(); };
+  addEventListener('keydown', skip);
+  addEventListener('pointerdown', skip);
+}
+export function startCinematic(c) {
+  G._skipCineAt = 0;
+  G.cinematic = { t: 0, startedAt: Date.now(), ...c };
+  G.inputLock = true;
+  return G.cinematic;
+}
+export function endCinematic() {
+  const c = G.cinematic; G.cinematic = null; G.inputLock = false;
+  P.jbuf = P.atkBuf = P.rollBuf = P.healBuf = P.intBuf = P.dashBuf = 0;
+  if (c?.kind === 'boss' && G.boss && !G.boss.dead) {
+    G.boss.cd = Math.max(G.boss.cd || 0, 0.55); // fair first move
+    setMusicIntensity(2);
+  }
+}
+export function cinematicCamX(c, baseX) {
+  if (!c) return baseX;
+  const k = clamp(c.t / c.dur, 0, 1);
+  const ease = x => x * x * (3 - 2 * x);
+  const to = clamp(c.toX - 320, 0, Math.max(0, WORLD - 640));
+  if (k < 0.38) return c.fromX + (to - c.fromX) * ease(k / 0.38);
+  if (k < 0.72) return to;
+  return to + (baseX - to) * ease((k - 0.72) / 0.28);
+}
+// Boss intro: first meeting full card, repeats short. Skippable always.
+export function startBossIntro(e) {
+  const ex = extrasState();
+  const seen = ex.bossIntroSeen.includes(e.id);
+  if (!seen) { ex.bossIntroSeen.push(e.id); saveProgress(); }
+  const idn = bossIdentity(e.id);
+  playSpatial('boss', e.x, e.y + 24, { range: 980 });
+  addShake(seen ? 0.3 : 0.55);
+  burst(e.x, e.y + 30, seen ? 22 : 44, idn.accent, 190, 1.0, -30, 3);
+  return startCinematic({ kind: 'boss', dur: seen ? 1.9 : 3.4, full: !seen,
+    fromX: G.cam.x, toX: e.x, bossId: e.id, ornament: idn.ornament,
+    accent: idn.accent, name: e.name?.[G.lang] || e.id,
+    sub: idn.epithet[G.lang] });
+}
+function startRegionCinematic(data, spawnX, firstVisit) {
+  const lm = (data.landmarks || []).find(l => l.x > spawnX + 260) ||
+    (data.landmarks || [])[0];
+  const toX = lm ? lm.x : Math.min(spawnX + 720, WORLD - 200);
+  return startCinematic({ kind: 'region', dur: firstVisit ? 3.0 : 1.9,
+    full: firstVisit, fromX: G.cam.x, toX,
+    accent: data.palette?.accent || '#e8c877', ornament: 'diamond',
+    name: data.name?.[G.lang] || data.id,
+    sub: data.subtitle?.[G.lang] || '' });
+}
 const normPlat = p => Array.isArray(p) ? p.slice(0, 5)
   : [p.x, p.y, p.w, p.h ?? (p.y >= GY ? 120 : 12), p.oneway ? 0 : (p.solid ?? (p.y >= GY ? 1 : 0))];
 function mkEnemy(spec) {
@@ -43,7 +195,16 @@ function mkEnemy(spec) {
     cd: type === 'cult' || type === 'acolyte' ? 1 : 0, hurt: 0, home: spec.x,
     dead: false, hitDone: false, alert: 0, elite: !!spec.elite,
     souls: Math.round(st.souls * (spec.elite ? 3 : 1) * sc.soulsMul),
-    status: {}, role: spec.role || null,
+    status: {}, role: spec.role || null, h: st.h, _lastHp: hp,
+    // patrol (v7.1): waypoint walk while unalerted; updateWorld drives it,
+    // the enemy FSM (enemies.js) takes over the moment it perceives you.
+    // spec.patrol = [x1, x2] or {points:[[x,y],...], speed, pause}
+    patrol: spec.patrol ? {
+      points: (Array.isArray(spec.patrol) ? spec.patrol.map(x => [x, spec.y ?? (GY - st.h)])
+        : (spec.patrol.points || []).map(pt => Array.isArray(pt) ? pt : [pt.x, pt.y ?? (GY - st.h)])),
+      speed: (Array.isArray(spec.patrol) ? 34 : spec.patrol.speed) || 34,
+      pause: (Array.isArray(spec.patrol) ? 1.6 : spec.patrol.pause) ?? 1.6,
+      i: 0, wait: rnd() * 1.2 } : null,
     resistances: ENEMY_RESISTANCES[type] || null,
     loot: ENEMY_LOOT[type] || null, damageMul: sc.enemyDamageMul };
 }
@@ -63,6 +224,30 @@ export function applyRegion(data) {
     open: gateState(g, G.progress, false).open }));
   secrets = (data.secrets || []).map(s => ({ ...s,
     found: !!G.progress?.secrets.includes(s.id || `${data.id}:${s.x}`) }));
+  { // v7.1 world objects, persistence applied from extras
+    const ex = extrasState();
+    zones = (data.zones || data.rooms || []).map(z => ({ ...z }));
+    shortcuts = (data.shortcuts || []).map(sc => ({ ...sc,
+      open: ex.shortcuts.includes(sc.id) }));
+    destructibles = (data.destructibles || []).map(d => ({ ...d,
+      hp: d.hp || (d.kind === 'wall' ? 3 : 1),
+      maxhp: d.hp || (d.kind === 'wall' ? 3 : 1),
+      broken: ex.broken.includes(d.id), _hitAt: -9 }));
+    backtracks = (data.backtracks || []).map(b => ({ ...b,
+      opened: ex.backtrackOpened.includes(b.id) }));
+    // Unbroken destructibles + unopened backtrack barriers are real solid
+    // plats (physics reads the same array); breaking splices the plat out.
+    for (const d of destructibles) if (!d.broken) {
+      d._plat = [d.x - d.w / 2, d.y - d.h, d.w, d.h, 1]; plats.push(d._plat);
+    }
+    for (const b of backtracks) if (!b.opened && b.barrier) {
+      b._plat = [b.x + (b.barrier.dx || -34), b.y - (b.barrier.h || 140),
+        b.barrier.w || 22, b.barrier.h || 140, 1];
+      plats.push(b._plat);
+    }
+    G._zoneId = zoneAt(P.x)?.id || null; G.zoneCard = null; G.notice = null;
+    G.worldPrompt = null; clearDecals();
+  }
   G.enemies = (data.enemies || []).map(mkEnemy);
   if (data.training) { // training arena dummy: invulnerable, stats tracked
     G.training = G.training || { hits:0,total:0,last:0,max:0,combo:0,maxCombo:0,staggers:0,poise:5,lastAt:-9 };
@@ -72,15 +257,15 @@ export function applyRegion(data) {
       elite:false, souls:0, status:{} });
   }
   G.enemies.forEach(e => { if (e.type === 'wraith' || e.type === 'shade') e.y = Math.min(e.y, GY - 110); });
-  const BOSS_DEFS={ 'frost-guardian':{hp:420,poise:12,souls:800,name:{fa:'نگهبان دروازه',en:'GATE GUARDIAN'}},
-    'pale-bishop':{hp:520,poise:10,souls:1200,name:{fa:'اسقف سپید',en:'THE PALE BISHOP'}},
-    'ashen-warden':{hp:680,poise:16,souls:1800,name:{fa:'نگهبان خاکستر',en:'ASHEN WARDEN'}},
-    'abyss-sovereign':{hp:900,poise:18,souls:3000,name:{fa:'فرمانروای مغاک',en:'ABYSS SOVEREIGN'}} };
   const bossId = data.gate?.boss || data.boss?.id ||
     (data.id==='cathedral' ? 'pale-bishop' : null);
   const bdef = BOSS_DEFS[bossId] || {};
   G.bossDead = bossId ? !!G.progress?.bossesDead.includes(bossId) : false;
-  if (bossId && !G.bossDead) {
+  // Boss replay (v7.1): a defeated boss respawns for a rematch while
+  // extras.bossReplay names it; gate/progress truth (bossDead) is untouched.
+  const replay = extrasState().bossReplay;
+  const isReplay = !!(bossId && replay && replay.bossId === bossId);
+  if (bossId && (!G.bossDead || isReplay)) {
     const bx = data.boss?.x || (data.gate.x - 320);
     const hp = Math.round((data.boss?.hp || bdef.hp || 360) * scalingFor(G.S, G.progress).bossHpMul);
     G.boss = { type: 'boss', id: bossId, name: data.boss?.name || bdef.name || null, x: bx,
@@ -93,7 +278,8 @@ export function applyRegion(data) {
       // audit3 #4/#5/#6 per-boss mechanics state
       weakT: 0, weak: null, finisherT: 0, armor: bossId === 'frost-guardian' ? 120 : 0,
       maxArmor: bossId === 'frost-guardian' ? 120 : 0, armorBroken: false,
-      heat: 0, gravityT: 0, arenaShift: 0,
+      heat: 0, gravityT: 0, arenaShift: 0, h: 58, _lastHp: hp,
+      replay: isReplay, introDone: false, challenge: null,
       resistances: ENEMY_RESISTANCES.boss };
   } else G.boss = null;
   const wk=(data.npcs||[]).find(n=>n.id==='wounded-knight');
@@ -110,11 +296,13 @@ export function applyRegion(data) {
   shrines.forEach(s => s.lit = !!G.progress?.shrinesLit.includes(s.id));
   return data;
 }
-export async function loadRegion(id, spawnX) {
+export async function loadRegion(id, spawnX, opts = {}) {
   G.loading = true; G.ui.showLoading?.(id);
   try {
     const { loadRegion: lazy } = await import('./regions/index.js');
     const data = await lazy(id);
+    const sameRegion = G.regionData && G.region === id;
+    const firstVisit = !(G.progress?.discovered || []).includes(id);
     applyRegion(data);
     const sx = spawnX ?? data.spawn?.x ?? 170;
     P.x = P.safeX = sx; P.y = data.spawn?.y ?? GY - 42;
@@ -123,6 +311,12 @@ export async function loadRegion(id, spawnX) {
     G.cam.x = clamp(P.x - 320, 0, Math.max(0, WORLD - 640)); G.cam.y = 0;
     resetPlayerTransientState('respawn'); P.ifr = Math.max(P.ifr, 0.6);
     setMusicIntensity(0);
+    setMoralityMusic(P.mor);
+    G._zoneId = zoneAt(P.x)?.id || null;
+    // Region-entry cinematic: pan to a landmark and back, skippable.
+    // Same-region reloads (shrine rest / respawn) never replay it.
+    if (!sameRegion && !opts.noCinematic && G.state !== 'menu')
+      startRegionCinematic(data, sx, firstVisit);
     return data;
   } finally { G.loading = false; G.ui.hideLoading?.(); }
 }
@@ -180,4 +374,336 @@ export function fastTravelDestinations(progress) {
   for (const s of litShrines(progress))
     (byRegion[s.region] = byRegion[s.region] || []).push(s);
   return byRegion;
+}
+
+// ------------------------------------------------ zones (v7.1 sub-areas)
+export const zoneAt = x => zones.find(z => x >= z.x0 && x < z.x1) || null;
+function enterZone(z) {
+  G._zoneId = z.id;
+  const ex = extrasState(), key = `${G.region}:${z.id}`;
+  if (!ex.zonesSeen.includes(key)) ex.zonesSeen.push(key);
+  G.zoneCard = { name: z.name?.[G.lang] || z.id,
+    sub: z.epithet?.[G.lang] || '', accent: G.regionData?.palette?.accent,
+    t: 0, dur: 3.4 };
+  markRoomVisited(G.progress, G.region, P.x);
+}
+
+// ------------------------------------------------ rewards / loot
+export function grantReward(reward, bonusSouls = 0) {
+  const pr = G.progress; let label = '';
+  const [kind, val] = String(reward || '').split(':');
+  if (kind === 'souls') { P.souls += +val || 0; label = '+' + (+val || 0); }
+  else if (kind === 'item' && ITEMS[val]) {
+    if (pr) { pr.items = pr.items || {}; pr.items[val] = (pr.items[val] || 0) + 1; }
+    label = ITEMS[val].name[G.lang];
+  } else if (kind === 'relic' && RELICS[val]) {
+    if (pr && !pr.relicsOwned.includes(val)) pr.relicsOwned.push(val);
+    label = RELICS[val].name[G.lang];
+  } else if (kind === 'flask') {
+    P.maxFlasks = Math.min(8, P.maxFlasks + 1); P.flasks = P.maxFlasks;
+    label = fa() ? 'فلاسک بیشتر!' : 'Flask upgraded!';
+  }
+  if (bonusSouls) { P.souls += bonusSouls;
+    label += (label ? ' · ' : '') + '+' + bonusSouls; }
+  return label;
+}
+function removePlat(ref) {
+  if (!ref) return;
+  const i = plats.indexOf(ref); if (i >= 0) plats.splice(i, 1);
+}
+
+// ------------------------------------------------ destructibles
+function breakDestructible(d) {
+  d.broken = true; removePlat(d._plat);
+  const ex = extrasState();
+  if (!ex.broken.includes(d.id)) ex.broken.push(d.id);
+  const col = d.kind === 'wall' ? '#9aa4b4' : '#c9a44a';
+  burst(d.x, d.y - d.h / 2, 34, col, 210, 0.9, 340, 3);
+  burst(d.x, d.y - 8, 16, '#5a4a38', 140, 0.8, 300, 2);
+  addDecal(d.x, d.y + 2, 'rubble', Math.max(20, d.w * 0.8));
+  addShake(0.32); playSpatial('land', d.x, d.y - 20);
+  const label = grantReward(d.loot, d.bonusSouls || 0);
+  if (label) { showNotice(label, d.name?.[G.lang] || '', '#e8c877', 2.6);
+    G.floaters.push({ x: d.x, y: d.y - d.h - 14, txt: label, t: 0, col: '#f2d38a' }); }
+  sfx.soul?.(); saveProgress();
+}
+function hitDestructible(d, dmg) {
+  if (d.broken || G.time - d._hitAt < 0.26) return;
+  d._hitAt = G.time; d.hp -= dmg;
+  burst(d.x, d.y - d.h / 2, 12, d.kind === 'wall' ? '#c8d2e0' : '#e0b878',
+    150, 0.55, 260, 2);
+  playSpatial('clang', d.x, d.y - d.h / 2);
+  addShake(0.14);
+  if (d.hp <= 0) breakDestructible(d);
+  else G.floaters.push({ x: d.x, y: d.y - d.h - 10,
+    txt: '✦'.repeat(d.hp), t: 0, col: '#e8c877' });
+}
+
+// ------------------------------------------------ shortcuts + backtracking
+let doorCD = 0, noticeCD = 0;
+function useShortcut(sc, atFar) {
+  const ex = extrasState();
+  if (!sc.open) {
+    if (!atFar) { // near side: locked, the lever is on the far side
+      if (noticeCD <= 0) { noticeCD = 2.6;
+        showNotice(sc.name?.[G.lang] || '',
+          fa() ? 'از سوی دیگر باز می‌شود' : 'It opens from the other side',
+          '#c98a6a', 2.8);
+        playSpatial('clang', sc.nearX, GY - 60); }
+      return;
+    }
+    sc.open = true;
+    if (!ex.shortcuts.includes(sc.id)) ex.shortcuts.push(sc.id);
+    burst(sc.farX, GY - 70, 40, '#f2d38a', 180, 1.1, -50, 2);
+    addShake(0.35); sfx.shrine?.();
+    showNotice(fa() ? 'میان‌بر باز شد' : 'SHORTCUT OPENED',
+      sc.name?.[G.lang] || '', '#f2d38a', 3.4);
+    saveProgress(); return;
+  }
+  // travel through the opened door
+  const destX = atFar ? sc.nearX : sc.farX;
+  burst(P.x, P.y + 24, 26, '#f2d38a', 150, 0.8, -40, 2);
+  P.x = P.safeX = destX; P.y = GY - 42; P.vx = P.vy = 0;
+  P.dir = atFar ? 1 : -1; P.ifr = Math.max(P.ifr, 0.8);
+  G.cam.x = clamp(P.x - 320, 0, Math.max(0, WORLD - 640)); G.cam.y = 0;
+  doorCD = 0.9;
+  burst(P.x, P.y + 24, 26, '#f2d38a', 150, 0.8, -40, 2);
+  sfx.shrine?.();
+  const z = zoneAt(P.x); if (z && z.id !== G._zoneId) enterZone(z);
+  saveProgress();
+}
+function useBacktrack(b) {
+  const ex = extrasState();
+  const need = b.kind === 'dash' ? 'shadow-dash' : 'holy-seal';
+  if (!G.progress?.abilities?.includes(need)) {
+    if (noticeCD <= 0) { noticeCD = 2.6;
+      showNotice(b.name?.[G.lang] || '',
+        b.kind === 'dash'
+          ? (fa() ? 'به گام سایه نیاز دارد — از اسقف سپید' : 'Needs Shadow Dash — from the Pale Bishop')
+          : (fa() ? 'به مهر مقدس نیاز دارد — از نگهبان دروازه' : 'Needs the Holy Seal — from the Gate Guardian'),
+        b.kind === 'dash' ? '#b060ff' : '#f0d48a', 3.0);
+      playSpatial('telegraph', b.x, b.y - 40); }
+    return;
+  }
+  b.opened = true; removePlat(b._plat);
+  if (!ex.backtrackOpened.includes(b.id)) ex.backtrackOpened.push(b.id);
+  const col = b.kind === 'dash' ? '#b060ff' : '#f0d48a';
+  burst(b.x, b.y - 36, 44, col, 200, 1.1, -60, 3);
+  addDecal(b.x, b.y + 2, 'holy', 26);
+  addShake(0.3); sfx.shrine?.();
+  const label = grantReward(b.reward, b.bonusSouls || 0);
+  showNotice(label || (fa() ? 'گنجینه باز شد' : 'Cache opened'),
+    b.name?.[G.lang] || '', col, 3.4);
+  saveProgress();
+}
+
+// ------------------------------------------------ challenge reward (v7.1)
+// Called from updateWorld the frame the boss is seen dead (player.js owns
+// the kill path; this owns challenge/replay bookkeeping + bonus souls).
+function settleBossDown(e) {
+  e._settled = true;
+  const ex = extrasState(), ch = e.challenge;
+  if (e.replay) {
+    ex.bossReplayWins[e.id] = (ex.bossReplayWins[e.id] || 0) + 1;
+    ex.counters.bossReplayWins = (ex.counters.bossReplayWins || 0) + 1;
+    if (ex.bossReplay?.bossId === e.id) ex.bossReplay = null;
+  }
+  if (ch && challengeModCount(ch.mods) > 0) {
+    if (ch.failed) {
+      showNotice(fa() ? 'چالش ناتمام ماند' : 'CHALLENGE FAILED',
+        ch.failReason || '', '#c96a6a', 3.2);
+    } else {
+      const bonus = 200 + 250 * challengeModCount(ch.mods) +
+        (ch.mods.timer > 0 ? Math.round(Math.max(0, ch.timeLeft) * 5) : 0);
+      P.souls += bonus;
+      ex.challengeWins[e.id] = (ex.challengeWins[e.id] || 0) + 1;
+      ex.counters.challengeWins = (ex.counters.challengeWins || 0) + 1;
+      const secs = Math.round(ch.elapsed);
+      if (!ex.challengeBest[e.id] || secs < ex.challengeBest[e.id])
+        ex.challengeBest[e.id] = secs;
+      showNotice(fa() ? 'چالش کامل شد' : 'CHALLENGE COMPLETE',
+        `+${bonus} · ${challengeModLabels(ch.mods).join(' · ')}`,
+        bossIdentity(e.id).accent, 4.2);
+      G.floaters.push({ x: P.x, y: P.y - 30, txt: '+' + bonus, t: 0,
+        col: '#ffe9a8' });
+      sfx.shrine?.();
+    }
+  } else if (e.replay) {
+    showNotice(fa() ? 'بازپیکار پیروز شد' : 'REMATCH WON',
+      e.name?.[G.lang] || '', bossIdentity(e.id).accent, 3.4);
+  }
+  saveProgress();
+}
+
+// ------------------------------------------------ boss replay API (v7.1)
+// Menu/shrine/training entry point. Menu agent: close panels, then
+//   import { startBossReplay } from '../world/level.js'
+//   startBossReplay('pale-bishop', { noHeal: true, timer: 90 })
+// or window.WD_BOSS_REPLAY('pale-bishop', ['no-hit','timer:90']).
+// Only defeated bosses can be replayed; the rematch spawns you healed at
+// the arena approach. extras.bossReplay + extras.challengeMods are set.
+export function bossReplayList() {
+  const dead = G.progress?.bossesDead || [];
+  return Object.keys(BOSS_DEFS).map(id => ({ id,
+    name: BOSS_DEFS[id].name, region: BOSS_DEFS[id].region,
+    defeated: dead.includes(id),
+    wins: extrasState().bossReplayWins[id] || 0,
+    challengeWins: extrasState().challengeWins[id] || 0,
+    bestTime: extrasState().challengeBest[id] || null }));
+}
+export async function startBossReplay(bossId, mods) {
+  const def = BOSS_DEFS[bossId];
+  if (!def) return { ok: false, reason: 'unknown-boss' };
+  if (!(G.progress?.bossesDead || []).includes(bossId))
+    return { ok: false, reason: 'not-defeated' };
+  const ex = extrasState();
+  const norm = normalizeChallengeMods(mods ?? ex.challengeMods);
+  ex.challengeMods = norm;
+  ex.bossReplay = { bossId, region: def.region, mods: norm,
+    startedAt: Date.now() };
+  saveProgress();
+  G.state = 'play';
+  await loadRegion(def.region, def.home - 460, { noCinematic: true });
+  P.hp = P.maxhp; P.flasks = P.maxFlasks; P.st = P.maxSt;
+  const labels = challengeModLabels(norm);
+  showNotice(fa() ? 'بازپیکار' : 'REMATCH',
+    (def.name[G.lang] || bossId) +
+      (labels.length ? ' · ' + labels.join(' · ') : ''),
+    bossIdentity(bossId).accent, 3.4);
+  return { ok: true, bossId, region: def.region, mods: norm };
+}
+export function cancelBossReplay() {
+  const ex = extrasState(); const was = ex.bossReplay;
+  ex.bossReplay = null; saveProgress();
+  return { ok: true, cancelled: was?.bossId || null };
+}
+G.bossReplayApi = { startBossReplay, cancelBossReplay, bossReplayList };
+if (typeof window !== 'undefined') {
+  window.WD_BOSS_REPLAY = startBossReplay;
+  window.WD_START_BOSS_REPLAY = startBossReplay;
+  window.WD_CANCEL_BOSS_REPLAY = cancelBossReplay;
+  window.WD_BOSS_REPLAY_LIST = bossReplayList;
+}
+
+// ------------------------------------------------ world tick (v7.1)
+// Driven from render.js draw() with the sim dt (loop.js is another slice;
+// integrator may instead call updateWorld(dt) from loop update and delete
+// the render call — the dt guard makes a double call in one frame a no-op).
+let lastWorldT = -1;
+export function updateWorld(dt) {
+  if (G.state !== 'play' || G.loading || !(dt > 0)) return;
+  if (Math.abs(G.time - lastWorldT) < 1e-6) return;
+  lastWorldT = G.time;
+  dt = Math.min(dt, 0.05);
+  doorCD = Math.max(0, doorCD - dt); noticeCD = Math.max(0, noticeCD - dt);
+  updateDecals(dt);
+  if (G.zoneCard) { G.zoneCard.t += dt;
+    if (G.zoneCard.t >= G.zoneCard.dur) G.zoneCard = null; }
+  if (G.notice) { G.notice.t += dt;
+    if (G.notice.t >= G.notice.dur) G.notice = null; }
+  // morality music follows the hero (audio scheduler also polls)
+  G._morT = (G._morT || 0) - dt;
+  if (G._morT <= 0) { G._morT = 0.6; setMoralityMusic(P.mor); }
+
+  // cinematic: lock input, allow skip, advance
+  const cine = G.cinematic;
+  if (cine) {
+    cine.t += dt;
+    P.jbuf = P.atkBuf = P.rollBuf = P.healBuf = P.intBuf = P.dashBuf = 0;
+    if (P.onG) P.vx = 0;
+    P.ifr = Math.max(P.ifr, 0.25);
+    const skip = G._skipCineAt && G._skipCineAt > cine.startedAt + 350;
+    if (skip || cine.t >= cine.dur) { G._skipCineAt = 0; endCinematic(); }
+    G.worldPrompt = null;
+    return; // world holds its breath during the card
+  }
+
+  // zone entry toast (hysteresis: must be 20px inside the new zone)
+  const z = zoneAt(P.x);
+  if (z && z.id !== G._zoneId && P.x > z.x0 + 20 && P.x < z.x1 - 20 &&
+      !P.dead) enterZone(z);
+  else if (z && !G._zoneId) G._zoneId = z.id;
+
+  // damage decals from hp drops (enemies, boss, hero)
+  const track = (e, feetY, kind) => {
+    if (e._lastHp === undefined) { e._lastHp = e.hp; return; }
+    if (e.hp < e._lastHp - 0.5) {
+      const big = e.dead || e.hp <= 0;
+      addDecal(e.x, feetY, kind, big ? 30 : 15);
+      if (big && kind === 'blood') addDecal(e.x + 18, feetY, 'blood', 18);
+    }
+    e._lastHp = e.hp;
+  };
+  for (const e of G.enemies) if (e.type !== 'dummy')
+    track(e, Math.min(GY, e.y + (e.h || 40)) + 2,
+      e.type === 'ember' ? 'scorch' : 'blood');
+  if (G.boss) track(G.boss, GY + 2, 'blood');
+  track(P, Math.min(GY, P.y + 42) + 2, 'blood');
+  if (G.boss?.dead && !G.boss._settled) settleBossDown(G.boss);
+
+  // patrols: walk waypoints while unalerted; FSM owns them once alerted
+  for (const e of G.enemies) {
+    const pat = e.patrol;
+    if (!pat || e.dead || e.state === 'stagger' || e.state === 'windup' ||
+        e.state === 'active') continue;
+    const adx = Math.abs(P.x - e.x);
+    if ((e.alert || 0) > 0.35 || adx < 240) continue; // perceived: FSM rules
+    if (pat.wait > 0) { pat.wait -= dt; continue; }
+    const pt = pat.points[pat.i % pat.points.length];
+    if (!pt) continue;
+    const dx = pt[0] - e.x;
+    if (Math.abs(dx) < 8) {
+      pat.i = (pat.i + 1) % pat.points.length;
+      pat.wait = pat.pause;
+      e.dir = pat.points[pat.i][0] >= e.x ? 1 : -1;
+      continue;
+    }
+    e.dir = Math.sign(dx);
+    e.x += e.dir * pat.speed * dt;
+    e.home = e.x; // wander-home follows the patrol, no rubber-banding
+  }
+
+  // destructibles: melee arc / heavy / plunge / shadow dash breaks them
+  const swinging = P.atkT !== undefined && !P.dead;
+  for (const d of destructibles) {
+    if (d.broken) continue;
+    const cx = d.x, cy = d.y - d.h / 2;
+    if (swinging) {
+      const hx = P.x + P.dir * 46, hy = P.y + 20;
+      if (Math.abs(hx - cx) < d.w / 2 + 26 && Math.abs(hy - cy) < d.h / 2 + 30)
+        hitDestructible(d, P.atkKind === 'heavy' || P.atkKind === 'plunge' ? 2 : 1);
+    }
+    if (!d.broken && P.dashT !== undefined &&
+        Math.abs(P.x - cx) < d.w / 2 + 16 && P.y + 42 > d.y - d.h &&
+        P.y < d.y) hitDestructible(d, d.kind === 'crate' ? 99 : 2);
+  }
+
+  // interactables: shortcut doors + backtracking chests (E / tap prompt)
+  G.worldPrompt = null;
+  let near = null;
+  for (const sc of shortcuts) {
+    if (Math.abs(P.x - sc.nearX) < 46) near = { sc, atFar: false, x: sc.nearX };
+    else if (Math.abs(P.x - sc.farX) < 46) near = { sc, atFar: true, x: sc.farX };
+  }
+  let nearChest = null;
+  for (const b of backtracks) if (!b.opened &&
+      Math.abs(P.x - b.x) < 58 && Math.abs(P.y + 42 - b.y) < 76)
+    nearChest = b;
+  if (nearChest) {
+    const need = nearChest.kind === 'dash' ? 'shadow-dash' : 'holy-seal';
+    const has = !!G.progress?.abilities?.includes(need);
+    G.worldPrompt = { x: nearChest.x, y: nearChest.y - 92, locked: !has,
+      text: has ? (fa() ? 'E — گشودن گنجینه' : 'E — Open the cache')
+        : (nearChest.kind === 'dash'
+            ? (fa() ? 'شکاف تاریک — گام سایه لازم است' : 'Dark rift — needs Shadow Dash')
+            : (fa() ? 'مُهر مقدس لازم است' : 'Needs the Holy Seal')) };
+    if (P.intBuf > 0) { P.intBuf = 0; useBacktrack(nearChest); }
+  } else if (near && doorCD <= 0) {
+    const { sc, atFar } = near;
+    G.worldPrompt = { x: near.x, y: GY - 168, locked: !sc.open && !atFar,
+      text: sc.open ? (fa() ? 'E — گذر از میان‌بر' : 'E — Take the shortcut')
+        : atFar ? (fa() ? 'E — باز کردن میان‌بر' : 'E — Open the shortcut')
+        : (fa() ? 'میان‌بر — از سوی دیگر باز می‌شود' : 'Shortcut — opens from the other side') };
+    if (P.intBuf > 0) { P.intBuf = 0; useShortcut(sc, atFar); }
+  }
 }

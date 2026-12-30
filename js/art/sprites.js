@@ -498,6 +498,66 @@ export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
     if(e&&e.hurt>0)for(let i=0;i<6;i++)
       px(g,x-16+hashN(i*11+t)*32,y-52+hashN(i*5)*30,3,2,'#e2c98a');
   }
+  else if (type === 'shieldbearer') { // tower-shield knight: the shield IS the read
+    const wind = st === 'windup', act = st === 'active', stag = st === 'stagger';
+    const bob = Math.sin(t * 2.6 + x * 0.01) * 1.1;
+    const lean = wind ? -5 : act ? 11 : stag ? -7 : 2;
+    const hipY = y - 27 + bob, shY = y - 47 + bob, shX = X(lean);
+    // tattered crimson cape behind
+    poly(g, [[shX - dir * 8, shY], [X(-24), y - 5], [X(-15), y - 11],
+             [X(-7), y - 4], [X(2), shY + 16]], F('#5d1622'));
+    poly(g, [[shX - dir * 8, shY], [X(-17), y - 8], [X(-4), shY + 14]], F('#7d2434'));
+    // armored legs, braced stance
+    limb(g, x, hipY, X(13), y - 3, 9, F('#3c4454'), F('#141a24'), F('#5d6a80'));
+    limb(g, x, hipY, X(-12), y - 3, 9, F('#2c3342'), F('#141a24'));
+    boot(g, X(13), y - 2, dir, F('#1c222e'), F('#0e121a'));
+    boot(g, X(-12), y - 2, dir, F('#1c222e'), F('#0e121a'));
+    // cuirass with gold trim
+    poly(g, [[shX - 13, shY], [shX + 13, shY], [x + 10, hipY + 2], [x - 10, hipY + 2]], F('#4a5468'));
+    poly(g, [[shX - 13, shY], [shX, shY], [x - 2, hipY], [x - 10, hipY + 2]], F('#66738a'));
+    linePx(g, shX - 11, shY + 5, shX + 11, shY + 5, 2, F('#c49a3f'));
+    px(g, x - 11, hipY - 2, 22, 5, F('#241a12')); px(g, x - 3, hipY - 2, 6, 5, F('#e8c877'));
+    // great helm + crimson plume, glowing slit eyes
+    const hx = shX + dir * 2, hy = shY - 9 + (stag ? 4 : 0);
+    px(g, hx - 8, hy - 9, 16, 17, F('#57637a')); px(g, hx - 8, hy - 9, 16, 4, F('#8a97ae'));
+    px(g, hx - 8, hy + 3, 16, 3, F('#2c3342'));
+    px(g, hx + dir * 1, hy - 1, 4, 3, '#ffb040'); px(g, hx - dir * 5, hy - 1, 3, 3, '#ffb040');
+    for (let i = 0; i < 5; i++)
+      linePx(g, hx - dir * i * 2, hy - 9, hx - dir * (10 + i * 3),
+             hy - 16 - i * 2 + Math.sin(t * 6 + i) * 2, 3, F(i % 2 ? '#7d2434' : '#a02030'));
+    // spear arm couched behind the shield, tip past its edge
+    const spearY = shY + (wind ? 2 : 10);
+    limb(g, shX + dir * 8, shY + 6, X(16), spearY + 4, 7, F('#4a5468'), F('#141a24'));
+    linePx(g, X(-4), spearY + 12, X(act ? 44 : 38), spearY - 2, 4, F('#3a2c1c'));
+    poly(g, [[X(act ? 44 : 38), spearY - 5], [X(act ? 54 : 48), spearY - 1],
+             [X(act ? 44 : 38), spearY + 3]], F('#d7e2f0'));
+    // TOWER SHIELD: tall, gold-rimmed, cross emblem; drops when guard-broken
+    const drop = stag ? 13 : wind ? -3 : 0;
+    const sx0 = X(9), sx1 = X(27), sy0 = y - 56 + bob + drop, sy1 = y - 4 + drop * 0.4;
+    const lo = Math.min(sx0, sx1), hi = Math.max(sx0, sx1);
+    poly(g, [[lo, sy0], [hi, sy0], [hi, sy1 - 8], [(lo + hi) / 2, sy1], [lo, sy1 - 8]], F('#2c3342'));
+    poly(g, [[lo + 2, sy0 + 2], [hi - 2, sy0 + 2], [hi - 2, sy1 - 9],
+             [(lo + hi) / 2, sy1 - 3], [lo + 2, sy1 - 9]], F('#4a5468'));
+    poly(g, [[lo + 2, sy0 + 2], [(lo + hi) / 2, sy0 + 2], [(lo + hi) / 2, sy1 - 3],
+             [lo + 2, sy1 - 9]], F('#5d6a80'));
+    linePx(g, lo + 1, sy0 + 1, hi - 1, sy0 + 1, 3, F('#e8c877')); // gold rim
+    linePx(g, lo + 1, sy0, lo + 1, sy1 - 8, 2, F('#c49a3f'));
+    linePx(g, hi - 1, sy0, hi - 1, sy1 - 8, 2, F('#c49a3f'));
+    const cx = (lo + hi) / 2; // gothic cross emblem + boss
+    px(g, cx - 2, sy0 + 8, 4, 30, F('#e8c877'));
+    px(g, cx - 7, sy0 + 16, 14, 4, F('#e8c877'));
+    px(g, cx - 3, sy0 + 15, 6, 6, F('#7d1420')); px(g, cx - 1, sy0 + 17, 2, 2, '#ff8090');
+    for (const [rx, ry] of [[3, 5], [15, 5], [3, 42], [15, 42]])
+      px(g, lo + rx, sy0 + ry, 2, 2, F('#d7e2f0')); // rivets
+    const guard = e && e.guard !== undefined ? e.guard : 100;
+    if (guard < 65) { // dents + cracks as guard posture falls
+      linePx(g, lo + 4, sy0 + 12, cx, sy0 + 24, 2, F('#141a24'));
+      linePx(g, hi - 4, sy0 + 30, cx + 2, sy0 + 40, 2, F('#141a24')); }
+    if (guard < 35) linePx(g, lo + 3, sy0 + 34, hi - 3, sy0 + 20, 2, F('#0e121a'));
+    if (wind) glowDither(g, cx, sy0 + 18, 16, '255,176,64', 0.35 + 0.3 * Math.sin(t * 24));
+    if (stag) for (let i = 0; i < 3; i++)
+      px(g, hx - 10 + i * 9, hy - 18 + Math.sin(t * 9 + i * 2.1) * 2, 3, 3, '#ffe9a8');
+  }
   else if (type === 'brute') {
     const wind = st === 'windup', act = st === 'active', stag = st === 'stagger';
     const bob = Math.sin(t * 2.4 + x * 0.01) * 1.2, lean = wind ? -7 : act ? 10 : stag ? -5 : 3;
