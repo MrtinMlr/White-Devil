@@ -1,0 +1,426 @@
+// Characters v4 — articulated pixel figures (sprite-animation / game-visuals).
+// Hero ~56px tall: hood, shadowed face + glowing eyes, layered cloak with
+// wave secondary motion, pauldron, sash, belt, boots, big shining sword.
+// Guard stance: sword held UP in ready position (Martin's order).
+// Poses interpolate with eased phase curves; anticipation/action/recovery
+// beats per attack. Morality swaps cloak/eyes and adds horns or halo.
+import { PAL, px, poly, linePx, dither, glowDither, clampN, hashN } from './pixel.js';
+
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const easeIn = t => t * t * t;
+const easeIO = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const mix = (a, b, t) => a + (b - a) * t;
+const clamp01 = v => clampN(v, 0, 1);
+
+export function heroPose(P, T) {
+  const base = { vx: P.vx, vy: P.vy, runPh: P.runPh, landT: P.landT, landV: P.landV || 0,
+                 hurt: P.hurt, block: !!P.block, healT: P.healT, deadT: P.deadT || 0 };
+  if (P.dead) return { ...base, mode: 'dead' };
+  if (P.rollT !== undefined) return { ...base, mode: 'roll', rollP: clamp01(P.rollT / T.rollTime) };
+  if (P.atkT !== undefined) {
+    const a = T.atk[P.combo];
+    const seg = P.atkT < a.ant ? 'ant' : P.atkT < a.ant + a.act ? 'act' : 'rec';
+    const p = seg === 'ant' ? P.atkT / a.ant
+            : seg === 'act' ? (P.atkT - a.ant) / a.act
+            : clamp01((P.atkT - a.ant - a.act) / a.rec);
+    return { ...base, mode: 'attack', combo: P.combo, seg, p: clamp01(p) };
+  }
+  if (P.healT > 0) return { ...base, mode: 'heal', healP: 1 - P.healT / 0.75 };
+  if (P.hurt > 0.10) return { ...base, mode: 'hurt' };
+  if (P.block) return { ...base, mode: 'block' };
+  if (!P.onG) return { ...base, mode: P.vy < -60 ? 'jump' : P.vy > 140 ? 'fall' : 'apex' };
+  if (Math.abs(P.vx) > 36) return { ...base, mode: 'run' };
+  return { ...base, mode: 'idle' };
+}
+
+function heroPalette(mor, flash) {
+  if (flash) { const w = '#ffffff'; return { ink: w, cloak: w, cloakD: w, cloakL: w, hood: w,
+    armor: w, armorD: w, armorL: w, sash: w, skin: w, hair: w, eye: '#ff5040', gold: w, boot: w, leg: w }; }
+  if (mor < -25) return { ink: '#140a10', cloak: '#5a1622', cloakD: '#380d16', cloakL: '#7d2434',
+    hood: '#2b1420', armor: '#4a3a44', armorD: '#2e222c', armorL: '#7a5f6e', sash: '#d82438',
+    skin: '#caa27e', hair: '#e8e2da', eye: '#ff3040', gold: '#c49a3f', boot: '#241418', leg: '#2c1e26' };
+  if (mor > 25) return { ink: '#1c1a24', cloak: '#e9e2cc', cloakD: '#b8ab8a', cloakL: '#fffaf0',
+    hood: '#d8cdb0', armor: '#c9d4e2', armorD: '#7d92a8', armorL: '#f4f8ff', sash: '#c9a44a',
+    skin: '#dcb08a', hair: '#ffffff', eye: '#7fd4ff', gold: '#e8c877', boot: '#4a3a28', leg: '#6a5f4a' };
+  return { ink: '#14101c', cloak: '#a8b0bc', cloakD: '#5d6675', cloakL: '#eef1f4',
+    hood: '#333e4a', armor: '#7d8ea3', armorD: '#45536a', armorL: '#c3d2e2', sash: '#b01e2e',
+    skin: '#d9a878', hair: '#f2f4f6', eye: '#ffb040', gold: '#e8c877', boot: '#241a12', leg: '#3c3542' };
+}
+
+/* thick shaded limb: outline, body, top highlight */
+function limb(g, x1, y1, x2, y2, w, c, cD, cL) {
+  linePx(g, x1, y1, x2, y2, w + 2, cD || c);
+  linePx(g, x1, y1, x2, y2, w, c);
+  if (cL) linePx(g, x1, y1 - 1, x2, y2 - 1, Math.max(1, w - 4), cL);
+}
+function boot(g, x, y, dir, c, cD) { // x,y = ankle; toe forward
+  px(g, x - 3, y - 5, 6, 6, c); px(g, x - 3, y - 5, 6, 2, cD);
+  px(g, x + (dir > 0 ? 0 : -7), y - 2, 7, 3, c);
+  px(g, x - 3, y + 1, 8, 1, cD);
+}
+function drawSword(g, hx, hy, dir, ang, len, mor, trail) {
+  const dx = Math.sin(ang) * dir, dy = -Math.cos(ang);
+  const tipx = hx + dx * len, tipy = hy + dy * len;
+  if (trail) { // arc smear: fan of translucent blade ghosts
+    for (let i = 1; i <= 4; i++) {
+      const a = ang - trail * i * 0.16, tx = hx + Math.sin(a) * dir * len, ty = hy - Math.cos(a) * len;
+      g.globalAlpha = 0.20 - i * 0.04;
+      poly(g, [[hx, hy], [tipx, tipy], [tx, ty]], mor < -25 ? '#ff8090' : '#cfe4ff');
+    }
+    g.globalAlpha = 1;
+  }
+  const nx = -dy * dir, ny = dx * dir; // blade normal
+  // blade: dark edge, steel body, bright fuller shine, tip
+  poly(g, [[hx + nx * 3.4, hy + ny * 3.4], [tipx, tipy], [hx - nx * 3.4, hy - ny * 3.4]], '#39424e');
+  poly(g, [[hx + nx * 2.4, hy + ny * 2.4], [tipx - dx * 3, tipy - dy * 3], [hx - nx * 2.4, hy - ny * 2.4]], '#aebfd2');
+  linePx(g, hx + nx * 0.7, hy + ny * 0.7, tipx - dx * 6, tipy - dy * 6, 2, '#f4f9ff');
+  linePx(g, hx - nx * 1.2, hy - ny * 1.2, tipx - dx * 9, tipy - dy * 9, 1, '#6d8098');
+  // crossguard + grip + pommel gem
+  linePx(g, hx + nx * 6, hy + ny * 6, hx - nx * 6, hy - ny * 6, 3, '#8a6420');
+  linePx(g, hx + nx * 6, hy + ny * 6, hx - nx * 6, hy - ny * 6, 1, '#e8c877');
+  linePx(g, hx, hy, hx - dx * 7, hy - dy * 7, 3, '#3a2a1c');
+  px(g, hx - dx * 9 - 2, hy - dy * 9 - 2, 4, 4, mor < -25 ? '#d82438' : mor > 25 ? '#ffe9a8' : '#b01e2e');
+  return [tipx, tipy];
+}
+
+export function drawHero(g, x, y, dir, pose, t, mor, flash) {
+  const C = heroPalette(mor, flash);
+  const X = dx => x + dir * dx;
+  // ground shadow
+  dither(g, x - 15, y - 2, 30, 4, 'rgba(20,24,36,.35)', 3);
+
+  /* ---- pose parameters ---- */
+  const breath = Math.sin(t * 2.3) * 1.1;
+  let crouch = 0, lean = 0, headDrop = 0;
+  let hand = [11, -36 + breath * 0.5], swordAng = 0.48 + Math.sin(t * 2.3) * 0.045, trail = 0;
+  let footF = [9, 0], footB = [-9, 0], kneeF = 5, kneeB = 3, armB = [-8, -26];
+  const wind = clampN(-pose.vx * dir / 262, -1, 1); // cloak wind: + = trailing
+
+  if (pose.mode === 'idle') { crouch = 1 + breath * 0.5; lean = 1.5; }
+  else if (pose.mode === 'run') {
+    const ph = pose.runPh * Math.PI * 2, sp = clamp01(Math.abs(pose.vx) / 262);
+    crouch = 2 + Math.abs(Math.sin(ph)) * 2; lean = 5 * sp;
+    footF = [Math.sin(ph) * 14, -Math.max(0, Math.cos(ph)) * 8];
+    footB = [Math.sin(ph + Math.PI) * 14, -Math.max(0, Math.cos(ph + Math.PI)) * 8];
+    kneeF = 6 + Math.max(0, -Math.cos(ph)) * 5; kneeB = 6 + Math.max(0, Math.cos(ph)) * 5;
+    hand = [10, -35 + Math.sin(ph * 2) * 1.6]; swordAng = 0.36 + Math.sin(ph) * 0.10;
+    armB = [-9 + Math.sin(ph) * 6, -27 + Math.cos(ph) * 2];
+  }
+  else if (pose.mode === 'jump') { crouch = -1; lean = 3; footF = [8, -7]; footB = [-7, -3];
+    kneeF = 8; kneeB = 6; hand = [11, -40]; swordAng = 0.82; armB = [-10, -34]; }
+  else if (pose.mode === 'apex') { crouch = 1; lean = 2; footF = [9, -4]; footB = [-8, -2];
+    hand = [11, -38]; swordAng = 0.55; armB = [-10, -30]; }
+  else if (pose.mode === 'fall') { crouch = 2; lean = 4; footF = [10, -2]; footB = [-6, -9];
+    kneeF = 7; kneeB = 9; hand = [12, -34]; swordAng = -0.18; armB = [-11, -38]; }
+  else if (pose.mode === 'block') { crouch = 4; lean = 2; footF = [11, 0]; footB = [-11, 0];
+    hand = [15, -34]; swordAng = 0.06; armB = [4, -30]; }
+  else if (pose.mode === 'hurt') { crouch = 3; lean = -6; headDrop = 3;
+    hand = [6, -28]; swordAng = -0.75; footF = [7, 0]; footB = [-12, 0]; armB = [-13, -24]; }
+  else if (pose.mode === 'heal') {
+    const p = Math.sin(clamp01(pose.healP) * Math.PI);
+    crouch = 13 * p; lean = 3 * p; headDrop = 5 * p;
+    footF = [10, 0]; footB = [-6, 0]; kneeF = 9; kneeB = 2;
+    hand = [7, -30 - 6 * p]; swordAng = 2.9; // planted point-down
+    armB = [2, -18];
+    if (p > 0.15) glowDither(g, x, y - 30, 30, '255,205,110', 0.30 * p);
+  }
+  else if (pose.mode === 'attack') {
+    const { combo, seg, p } = pose;
+    // keyframes: [handX, handY, swordAng, lean, crouch] guard -> windup -> strike -> guard
+    const guard = [11, -36, 0.48, 1.5, 1];
+    const keys = [
+      { wind: [2, -46, -2.35, -4, 3], hit: [15, -30, 1.15, 7, 4] },   // overhead chop
+      { wind: [14, -24, 1.95, 5, 4], hit: [8, -44, -1.55, -2, 1] },   // rising backhand
+      { wind: [0, -36, -1.15, -5, 4], hit: [24, -34, 1.52, 10, 5] },  // lunge thrust
+    ][combo];
+    let k;
+    if (seg === 'ant') { const e = easeOut(p); k = keys.wind.map((v, i) => mix(guard[i], v, e)); }
+    else if (seg === 'act') { const e = easeIn(p); k = keys.hit.map((v, i) => mix(keys.wind[i], v, e));
+      trail = (combo === 1 ? -1 : 1) * (0.4 + p); }
+    else { const e = easeIO(p); k = guard.map((v, i) => mix(keys.hit[i], v, e)); }
+    hand = [k[0], k[1]]; swordAng = k[2]; lean = k[3]; crouch = k[4];
+    footF = [11 + lean * 0.5, 0]; footB = [-11, 0]; kneeF = 6; kneeB = 3;
+    armB = [-10 - lean, -28];
+  }
+  if (pose.landT > 0 && pose.mode !== 'attack') { // landing squash, volume preserved
+    const s = clamp01(pose.landT / 0.16) * clamp01(pose.landV / 620);
+    crouch += 6 * s; lean += 2 * s;
+  }
+
+  if (pose.mode === 'roll') return drawRoll(g, x, y, dir, pose.rollP, t, C, mor);
+  if (pose.mode === 'dead') return drawDead(g, x, y, dir, pose.deadT, t, C, mor);
+
+  const hipY = y - 27 + crouch, shY = y - 45 + crouch + breath * 0.4;
+  const hipX = X(lean * 0.3), shX = X(lean);
+
+  /* ---- cloak (behind): layered wave, folds, jagged hem ---- */
+  const sway = Math.sin(t * 3.0) * 2 + wind * 13 + (pose.mode === 'fall' ? -6 : 0);
+  const hemY = y - 4 - (pose.mode === 'fall' ? 12 : 0) - Math.max(0, -wind) * 4;
+  const cloakPts = [[shX - dir * 3, shY + 2]];
+  for (let i = 0; i <= 4; i++) {
+    const f = i / 4;
+    cloakPts.push([X(-10 - sway * f - Math.sin(t * 4.2 + i * 1.4) * 2.2 * f),
+                   mix(shY + 4, hemY, f) + (i % 2 ? 2 : 0)]);
+  }
+  cloakPts.push([X(2), hemY - 3], [X(6), mix(shY, hemY, 0.55)], [shX + dir * 5, shY + 3]);
+  poly(g, cloakPts.map(([pxx, pyy]) => [pxx - dir * 2, pyy + 1]), C.ink);
+  poly(g, cloakPts, C.cloakD);
+  poly(g, cloakPts.map(([pxx, pyy], i) => [pxx + dir * (i ? 2 : 0), pyy - (i ? 1 : 0)]), C.cloak);
+  for (let i = 1; i <= 3; i++) { // fold lines
+    const f = i / 4;
+    linePx(g, shX - dir * 2, shY + 6, X(-6 - sway * f) + dir * 3, mix(shY + 6, hemY, f + 0.18), 1, C.cloakD);
+  }
+  linePx(g, shX - dir * 4, shY + 3, X(-10 - sway), hemY, 2, C.cloakL); // lit back edge
+
+  /* ---- back arm + back leg (darker) ---- */
+  limb(g, shX - dir * 2, shY + 4, X(armB[0]), y + armB[1] + crouch * 0.4, 5, C.armorD, C.ink);
+  px(g, X(armB[0]) - 2, y + armB[1] + crouch * 0.4 - 2, 5, 5, C.skin);
+  const leg = (foot, knee, dark) => {
+    const fx = X(foot[0]), fy = y + foot[1];
+    const kx = (hipX + fx) / 2 + dir * knee, ky = (hipY + fy) / 2 - 1;
+    limb(g, hipX, hipY, kx, ky, 6, dark ? C.ink : C.leg, C.ink, null);
+    limb(g, kx, ky, fx, fy - 3, 5, dark ? C.leg : C.armorD, C.ink, dark ? null : C.armorL);
+    px(g, kx - 3, ky - 3, 6, 5, dark ? C.armorD : C.armorL); // knee cop
+    boot(g, fx, fy - 1, dir, C.boot, C.ink);
+  };
+  leg(footB, kneeB, true);
+
+  /* ---- torso: armor, sash, belt, tassets ---- */
+  poly(g, [[shX - dir * 8, shY], [shX + dir * 8, shY + 1], [hipX + dir * 7, hipY + 2],
+           [hipX - dir * 7, hipY + 2]], C.armorD);
+  poly(g, [[shX - dir * 6, shY + 1], [shX + dir * 7, shY + 2], [hipX + dir * 6, hipY],
+           [hipX - dir * 5, hipY]], C.armor);
+  poly(g, [[shX - dir * 6, shY + 1], [shX + dir * 1, shY + 1], [hipX - dir * 1, hipY],
+           [hipX - dir * 5, hipY]], C.armorL); // chest light
+  linePx(g, shX + dir * 6, shY + 6, hipX - dir * 5, hipY - 2, 4, C.sash); // sash
+  linePx(g, shX + dir * 6, shY + 3, hipX - dir * 5, hipY - 5, 1, C.gold);
+  px(g, hipX - 8, hipY - 1, 16, 4, '#3a2a1c'); // belt
+  px(g, hipX + dir * 2 - 2, hipY - 1, 5, 4, C.gold); px(g, hipX + dir * 2 - 1, hipY, 3, 2, '#8a6420');
+  for (let i = -1; i <= 1; i++) // tassets
+    poly(g, [[hipX + dir * i * 6 - 3, hipY + 3], [hipX + dir * i * 6 + 3, hipY + 3],
+             [hipX + dir * i * 6 + 2, hipY + 10], [hipX + dir * i * 6 - 2, hipY + 10]],
+         i === 0 ? C.armor : C.armorD);
+  leg(footF, kneeF, false);
+
+  /* ---- head: hood, shadow face, glowing eyes, hair, horns/halo ---- */
+  const hx = shX + dir * 2, hy = shY - 7 + headDrop;
+  if (mor > 18) { // halo
+    const s = clamp01((mor - 18) / 70), hyy = hy - 13 + Math.sin(t * 2.4) * 1.4;
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2;
+      px(g, hx + Math.cos(a) * (8 + 3 * s), hyy + Math.sin(a) * 3, 2, 2, '#f0d48a'); }
+    glowDither(g, hx, hyy, 14, '255,224,150', 0.25);
+  }
+  poly(g, [[hx - dir * 11, hy + 8], [hx - dir * 10, hy - 8], [hx - dir * 3, hy - 14],
+           [hx + dir * 7, hy - 12], [hx + dir * 11, hy - 3], [hx + dir * 9, hy + 8],
+           [hx, hy + 11]], C.ink);
+  poly(g, [[hx - dir * 10, hy + 7], [hx - dir * 9, hy - 8], [hx - dir * 3, hy - 13],
+           [hx + dir * 7, hy - 11], [hx + dir * 10, hy - 3], [hx + dir * 8, hy + 7],
+           [hx, hy + 10]], C.hood); // hood mass, point trailing back
+  poly(g, [[hx - dir * 9, hy - 7], [hx - dir * 3, hy - 13], [hx + dir * 6, hy - 11],
+           [hx + dir * 4, hy - 9], [hx - dir * 4, hy - 9]], C.cloakL); // hood rim light
+  px(g, hx - dir * 1, hy - 7, dir * 9, 14, '#100c16'); // shadowed face
+  px(g, hx + dir * 2, hy - 1, 3, 2, C.eye); px(g, hx + dir * 7, hy - 1, 2, 2, C.eye); // glowing eyes
+  glowDither(g, hx + dir * 4, hy, 7, mor < -25 ? '255,48,64' : '255,190,90', 0.35);
+  // white hair strands escaping the hood
+  linePx(g, hx + dir * 8, hy - 4, hx + dir * 10, hy + 7 + Math.sin(t * 3.4) * 1.5, 2, C.hair);
+  linePx(g, hx - dir * 5, hy + 2, hx - dir * 8 - sway * 0.3, hy + 12, 2, C.hair);
+  if (mor < -18) { // horns grow with darkness
+    const s = clamp01((-mor - 18) / 70), hl = 5 + 8 * s;
+    for (const sgn of [1, -1]) {
+      const bx = hx + dir * sgn * 3, by = hy - 10;
+      poly(g, [[bx - 2, by + 2], [bx + dir * (2 + hl * 0.5), by - hl], [bx + 3, by + 2]], '#d8cbb2');
+      poly(g, [[bx, by], [bx + dir * (2 + hl * 0.5), by - hl], [bx + 2, by]], '#8a7a5e');
+    }
+  }
+  // scarf / cloak clasp
+  px(g, shX - 7, shY - 2, 14, 4, C.cloakD); px(g, shX + dir * 3 - 2, shY - 2, 4, 4, C.gold);
+
+  /* ---- front pauldron + arm + sword (guard: blade UP) ---- */
+  const handX = X(hand[0]), handY = y + hand[1] + crouch * 0.35;
+  const elbX = (shX + handX) / 2 + dir * 2, elbY = (shY + handY) / 2 + 6;
+  limb(g, shX + dir * 4, shY + 3, elbX, elbY, 6, C.armor, C.ink, C.armorL);
+  limb(g, elbX, elbY, handX, handY, 5, C.armorD, C.ink);
+  for (let i = 0; i < 3; i++) // layered pauldron lames
+    px(g, shX + dir * 1 - 6 + i, shY - 3 + i * 4, 13 - i * 2, 4, i ? C.armor : C.armorL);
+  px(g, shX + dir * 5, shY - 4, 3, 3, C.gold); // pauldron rivet
+  drawSword(g, handX, handY, dir, swordAng, 43, mor, trail);
+  px(g, handX - 3, handY - 3, 6, 6, C.skin); px(g, handX - 3, handY - 3, 6, 2, C.armorD); // gauntlet hand
+  if (pose.mode === 'heal') { // flask raised
+    const fx = X(6), fy = y - 40 + crouch;
+    px(g, fx - 3, fy, 6, 8, '#7d1420'); px(g, fx - 1, fy - 3, 3, 3, C.gold);
+    px(g, fx - 2, fy + 2, 2, 4, '#e0485a');
+  }
+  if (pose.mode === 'block') { // deflect shimmer on the blade line
+    g.globalAlpha = 0.35 + 0.2 * Math.sin(t * 9);
+    linePx(g, handX + dir * 4, handY - 26, handX + dir * 4, handY + 14, 2, '#cfe4ff');
+    g.globalAlpha = 1;
+  }
+}
+
+function drawRoll(g, x, y, dir, p, t, C, mor) {
+  const cx = x, cy = y - 15, r = 15;
+  g.save(); g.translate(cx, cy); g.rotate(dir * p * Math.PI * 2);
+  // tucked ball: cloak wrap, hood, sash flash, sword tucked along body
+  for (let yy = -r; yy < r; yy += 2) { const w = Math.sqrt(r * r - yy * yy);
+    px(g, -w, yy, w * 2, 2, yy > 2 ? C.cloakD : C.cloak); }
+  for (let yy = -r; yy < r; yy += 2) { const w = Math.sqrt(r * r - yy * yy);
+    px(g, -w, yy, 3, 2, C.ink); px(g, w - 3, yy, 3, 2, C.ink); }
+  dither(g, -r + 4, 4, r * 2 - 8, r - 6, C.cloakD, 3);
+  linePx(g, -r + 3, 6, r - 3, -8, 5, C.sash);
+  px(g, dir * 4, -11, 10, 10, C.hood); px(g, dir * 9, -6, 3, 2, C.eye); // hood + eye
+  linePx(g, -dir * 12, 8, dir * 13, -12, 3, '#aebfd2'); // tucked blade
+  linePx(g, -dir * 12, 8, dir * 13, -12, 1, '#f4f9ff');
+  px(g, -8, 8, 7, 6, C.boot); px(g, 4, 10, 7, 6, C.boot);
+  g.restore();
+}
+
+function drawDead(g, x, y, dir, deadT, t, C, mor) {
+  const fall = easeIO(clamp01(deadT / 0.7)); // crumple, then dissolve into souls
+  const dissolve = clamp01((deadT - 0.8) / 0.9);
+  g.globalAlpha = 1 - dissolve * 0.75;
+  const ly = y - 4, spread = fall;
+  poly(g, [[x - dir * 26 * spread, ly], [x - dir * 10, ly - 14 + 8 * fall],
+           [x + dir * 8, ly - 10 + 6 * fall], [x + dir * 24 * spread, ly]], C.cloakD);
+  poly(g, [[x - dir * 20 * spread, ly - 2], [x, ly - 13 + 8 * fall], [x + dir * 18 * spread, ly - 2]], C.cloak);
+  px(g, x + dir * 16 * spread - 6, ly - 9 + 5 * fall, 12, 9, C.hood); // fallen hood
+  px(g, x + dir * 20 * spread, ly - 5 + 5 * fall, 3, 2, C.eye);
+  linePx(g, x - dir * 6, ly - 6, x + dir * 14 * spread, ly - 3, 5, C.sash);
+  drawSword(g, x + dir * 30, ly - 2, dir, 1.45, 34, mor, 0); // dropped blade
+  g.globalAlpha = 1;
+  for (let i = 0; i < 14; i++) { // soul motes rising
+    const h1 = hashN(i * 7 + 1), h2 = hashN(i * 13 + 5);
+    const rise = ((t * 0.35 + h2) % 1) * 46;
+    g.globalAlpha = (0.25 + dissolve) * (1 - rise / 46);
+    px(g, x + (h1 - 0.5) * 44 + Math.sin(t * 2 + i) * 3, ly - 6 - rise, 2, 2,
+       mor < -25 ? '#ff8090' : '#ffe9a8');
+  }
+  g.globalAlpha = 1;
+}
+
+/* ---------------- enemies ---------------- */
+export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
+  const st = e ? e.state : 'idle', stT = e ? e.st : 0;
+  const X = dx => x + dir * dx;
+  dither(g, x - 14, y - 2, 28, 4, 'rgba(20,24,36,.35)', 3);
+  const F = c => flash ? '#ffffff' : c;
+
+  if (type === 'husk') {
+    const bob = Math.sin(t * 5 + x * 0.01) * 1.4;
+    const wind = st === 'windup', act = st === 'active', rec = st === 'recover';
+    const lean = wind ? -4 : act ? 9 : rec ? 5 : 3;
+    const hipY = y - 25 + bob, shY = y - 42 + bob, shX = X(lean);
+    // tattered cloak
+    poly(g, [[shX, shY], [X(-13), y - 6], [X(-7), y - 12], [X(-2), y - 5], [X(3), shY + 12]], F('#4a3f30'));
+    // legs shambling
+    const ph = t * 6 + x;
+    limb(g, x, hipY, X(8 + Math.sin(ph) * 4), y - 2, 6, F('#3a3228'), F('#17131f'));
+    limb(g, x, hipY, X(-8 + Math.sin(ph + 3) * 4), y - 2, 6, F('#2e2820'), F('#17131f'));
+    // torso ribs + rusted armor
+    poly(g, [[shX - 8, shY], [shX + 8, shY], [x + 6, hipY], [x - 6, hipY]], F('#6b5a4a'));
+    for (let i = 0; i < 3; i++) linePx(g, shX - 6, shY + 6 + i * 5, shX + 6, shY + 6 + i * 5, 2, F('#cfc8b4'));
+    // skull head, glowing eyes
+    const hx = shX + dir * 3, hy = shY - 8;
+    px(g, hx - 6, hy - 7, 12, 13, F('#cfc8b4')); px(g, hx - 6, hy - 7, 12, 3, F('#e8e2cc'));
+    px(g, hx + dir * 1, hy - 2, 3, 3, '#ff4030'); px(g, hx - dir * 4, hy - 2, 2, 3, '#ff4030');
+    px(g, hx - 4, hy + 4, 8, 2, F('#9a927c')); // jaw teeth
+    for (let i = 0; i < 4; i++) px(g, hx - 4 + i * 2, hy + 4, 1, 3, F('#17131f'));
+    linePx(g, hx - 5, hy - 8, hx - 9, hy + 4, 2, F('#8a8272')); // lank hair
+    // sword arm: telegraph raise + glint, slash arc, slump
+    const ang = wind ? mix(0.6, -2.3, easeOut(clamp01(stT / 0.55)))
+              : act ? mix(-2.3, 1.25, easeIn(clamp01(stT / 0.14)))
+              : rec ? 1.0 : 0.55 + Math.sin(t * 5) * 0.1;
+    const handX = X(wind ? 4 : act ? 14 : 10), handY = shY + (wind ? -6 : 8);
+    limb(g, shX + dir * 4, shY + 3, handX, handY, 5, F('#9a927c'), F('#17131f'));
+    drawSword(g, handX, handY, dir, ang, 32, -60, act ? 1.2 : 0);
+    if (wind) { const gl = 0.5 + 0.5 * Math.sin(t * 26); // telegraph glint
+      glowDither(g, handX + Math.sin(ang) * dir * 30, handY - Math.cos(ang) * 30, 10, '255,64,48', 0.5 * gl); }
+  }
+  else if (type === 'cultist') {
+    const bob = Math.sin(t * 2.6 + x * 0.01) * 1.8;
+    const wind = st === 'windup', rec = st === 'recover';
+    const charge = wind ? clamp01(stT / 0.8) : 0;
+    // robe with wavy hem
+    const hem = [];
+    for (let i = 0; i <= 5; i++) hem.push([x - 15 + i * 6, y - 2 - Math.abs(Math.sin(t * 3 + i * 1.7)) * 4]);
+    poly(g, [[x - 9, y - 44 + bob], [x + 9, y - 44 + bob], ...hem.reverse()], F('#33234f'));
+    poly(g, [[x - 9, y - 44 + bob], [x - 2, y - 44 + bob], [x - 6, y - 4], [x - 14, y - 4]], F('#4a3570'));
+    linePx(g, x, y - 40 + bob, x, y - 8, 2, F('#e8c877')); // gold trim
+    // hood + mask
+    const hy = y - 50 + bob;
+    poly(g, [[x - 9, hy + 8], [x - 7, hy - 6], [x, hy - 12], [x + 7, hy - 6], [x + 9, hy + 8]], F('#201536'));
+    px(g, x - 5, hy - 5, 10, 11, F('#e8ddc8')); // pale mask
+    px(g, x + dir * 1, hy - 1, 3, 2, '#b060ff'); px(g, x - dir * 4, hy - 1, 2, 2, '#b060ff');
+    px(g, x - 1, hy + 3, 2, 4, F('#8a7a5e'));
+    // staff + charging orb
+    const sx = X(16), topY = y - 62 + bob - charge * 6;
+    linePx(g, sx, y - 2, sx, topY + 6, 3, F('#3a2a1c'));
+    limb(g, X(6), y - 38 + bob, sx, y - 30 + bob, 5, F('#4a3570'), F('#17131f'));
+    const orbR = 5 + charge * 7 + Math.sin(t * 6) * 1.2;
+    glowDither(g, sx, topY, orbR * 2.4, '176,96,255', 0.35 + charge * 0.45);
+    px(g, sx - orbR / 2, topY - orbR / 2, orbR, orbR, rec ? '#5a4a7a' : '#c99aff');
+    px(g, sx - 2, topY - 2, 4, 4, '#ffffff');
+    if (wind) for (let i = 0; i < 5; i++) { const a = t * 7 + i * 1.26; // spiralling charge
+      px(g, sx + Math.cos(a) * (10 + charge * 8), topY + Math.sin(a) * 8, 2, 2, '#c99aff'); }
+  }
+  else { // boss — Gate Guardian, ~84px
+    const bob = Math.sin(t * 1.8) * 1.6;
+    const wind = st === 'windup', act = st === 'active', rec = st === 'recover';
+    const phase = e ? e.phase : 1, awake = e ? e.awake : true;
+    const lean = wind ? -6 : act ? 12 : rec ? 6 : 2;
+    const hipY = y - 38 + bob, shY = y - 64 + bob, shX = X(lean);
+    if (phase >= 2 && awake) glowDither(g, x, y - 42, 52, phase === 3 ? '255,48,80' : '176,96,255', 0.16);
+    // great cape
+    const sway = Math.sin(t * 2.2) * 4;
+    poly(g, [[shX - dir * 8, shY], [X(-30 - sway), y - 6], [X(-18), y - 14], [X(-8), y - 4],
+             [X(6), shY + 16]], F('#241a30'));
+    poly(g, [[shX - dir * 8, shY], [X(-24 - sway), y - 10], [X(-6), shY + 14]], F('#6e2434'));
+    // armored legs
+    limb(g, x, hipY, X(13), y - 3, 10, F('#3a3049'), F('#17131f'), F('#5a4a6e'));
+    limb(g, x, hipY, X(-13), y - 3, 10, F('#2c2438'), F('#17131f'));
+    boot(g, X(13), y - 2, dir, F('#241a30'), F('#17131f'));
+    boot(g, X(-13), y - 2, dir, F('#241a30'), F('#17131f'));
+    // torso: plate, glowing core, belt
+    poly(g, [[shX - 15, shY], [shX + 15, shY], [x + 11, hipY + 2], [x - 11, hipY + 2]], F('#4a3d5e'));
+    poly(g, [[shX - 15, shY], [shX, shY], [x - 2, hipY], [x - 11, hipY + 2]], F('#77688f'));
+    const core = awake ? 0.55 + 0.45 * Math.sin(t * 3.4) : 0.15;
+    glowDither(g, shX + dir * 2, shY + 14, 17, '255,60,90', 0.4 * core);
+    px(g, shX + dir * 2 - 4, shY + 10, 8, 8, F('#ff3050')); px(g, shX + dir * 2 - 2, shY + 12, 4, 4, '#ffd0da');
+    px(g, x - 12, hipY - 2, 24, 5, F('#241a30')); px(g, x - 3, hipY - 2, 6, 5, F('#c49a3f'));
+    // horned helm, burning eyes (dim while asleep)
+    const hx = shX + dir * 3, hy = shY - 11;
+    for (const sgn of [1, -1]) poly(g, [[hx + sgn * 6, hy - 6], [hx + sgn * 17, hy - 20],
+                                        [hx + sgn * 9, hy - 2]], F('#b8ab90'));
+    px(g, hx - 9, hy - 9, 18, 17, F('#8a7c62')); px(g, hx - 9, hy - 9, 18, 4, F('#b8ab90'));
+    px(g, hx - 7, hy + 1, 14, 7, F('#241a30')); // visor shadow
+    if (awake) { px(g, hx + dir * 1, hy + 3, 4, 3, '#ff3050'); px(g, hx - dir * 6, hy + 3, 3, 3, '#ff3050');
+      glowDither(g, hx, hy + 4, 11, '255,48,80', 0.4); }
+    px(g, hx - 2, hy + 8, 4, 6, F('#c49a3f')); // crest jewel
+    // huge sword: overhead telegraph, slam arc, recover drag
+    const tele = phase === 3 ? 0.45 : phase === 2 ? 0.55 : 0.65;
+    const ang = wind ? mix(0.5, -2.55, easeOut(clamp01(stT / tele)))
+              : act ? mix(-2.55, 1.35, easeIn(clamp01(stT / 0.16)))
+              : rec ? 1.15 : awake ? 0.45 + Math.sin(t * 1.8) * 0.08 : 1.5;
+    const handX = X(wind ? 6 : act ? 20 : 16), handY = shY + (wind ? -10 : 12);
+    for (let i = 0; i < 3; i++) px(g, shX + dir * 6 - 9 + i * 2, shY - 5 + i * 6, 19 - i * 3, 6,
+                                   F(i ? '#3a3049' : '#55466a')); // massive pauldron
+    limb(g, shX + dir * 10, shY + 6, handX, handY, 8, F('#55466a'), F('#17131f'));
+    drawSword(g, handX, handY, dir, ang, 54, -80, act ? 1.4 : 0);
+    if (wind) glowDither(g, handX + Math.sin(ang) * dir * 50, handY - Math.cos(ang) * 50,
+                         13, '255,48,80', 0.45 + 0.3 * Math.sin(t * 24));
+  }
+}
+
+export function drawWounded(g, x, y, t) {
+  const br = Math.sin(t * 1.6) * 1;
+  dither(g, x - 24, y - 3, 48, 4, 'rgba(120,18,28,.5)', 3); // blood in snow
+  px(g, x - 16, y - 2, 30, 2, '#6e1420');
+  // lying body: cloak, torso rising with breath, reaching arm, head
+  poly(g, [[x - 24, y], [x - 12, y - 9 + br], [x + 6, y - 11 + br], [x + 20, y]], '#5d4a38');
+  poly(g, [[x - 14, y - 2], [x - 2, y - 12 + br], [x + 10, y - 3]], '#77604a');
+  px(g, x + 12, y - 13 + br, 11, 10, '#c9a689'); // head
+  px(g, x + 12, y - 14 + br, 11, 4, '#3a2c20'); // hair
+  px(g, x + 19, y - 8 + br, 2, 2, '#241a12'); // eye
+  limb(g, x + 6, y - 9 + br, x + 26, y - 16 + Math.sin(t * 1.6) * 2, 4, '#a37f5c', '#3a2c20'); // reaching
+  px(g, x - 22, y - 5, 12, 5, '#453626'); // legs under cloak
+  px(g, x - 4, y - 8 + br, 8, 5, '#7d1420'); // wound
+}

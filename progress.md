@@ -1,0 +1,73 @@
+# White Devil | شیطان سپید — progress
+
+Original prompt: Martin — «همه چیز رو کامل بساز و بهترین نسخه رو بساز» + use all installed game skills precisely. v2 was too artificial/low quality, animations slow, HUD bad.
+
+## Loop (browser-game-prototype)
+- 3s premise: a man with a big sword crosses a snowy pass; every kill/choice pushes him toward devil or angel.
+- 10s first win: shrine, then first husk dies in a 3-hit combo, souls +60, "first blood" toast.
+- Decision/risk/progression: spare or finish the wounded man (±30 morality, horns/halo + cloak change immediately); stamina gates roll/attack/block; souls, shrines, boss gate.
+- Fail + instant restart: death screen, one tap respawn at shrine (keep morality, lose 30% souls).
+
+## v3 rebuild (2026-12-30)
+- Art: 640x360, pale dawn palette like Blasphemous reference, faceted snow mountains (3 parallax ranges), cathedral ruins, gnarled dead trees, snow pines, fog, golden reliquary shrines, sprite-map hero/enemies/boss/wounded with morality palette swaps.
+- Animation/feel: fixed 60Hz step, seconds-based timers, snappy accel/friction, coyote+buffer+variable jump, attack anticipation/active/recovery with buffered combo + roll-cancel, hit-stop, trauma shake, distance-driven run cycle + footstep sync.
+- HUD/menu: ornate gold medallion, segmented HP + damage ghost, stamina, horn↔halo morality meter, flasks, souls plaque, Hollow Knight-style menu, dialogue-box choice, FA letter-spacing fix.
+- Audio: adaptive intensity 0/1/2 (explore/combat/boss layers, smooth fades), D harmonic minor choir pads, funeral bells, wind, war drums; randomized layered SFX; compressor, no autoplay.
+- Architecture: input actions abstraction, enemy/boss FSM (idle/windup/active/recover), EventBus, pooled particles, culling, `window.render_game_to_text()`, `window.advanceTime(ms)`, F fullscreen.
+- Level: shrine teach → husk → platforms → cultist → wounded choice → shrine → escalation → 3-phase boss → gate endings (angel/devil/human).
+
+## QA (game-feel-qa + develop-web-game)
+Headless Chromium, real keyboard input + deterministic advanceTime:
+- 61 fps desktop; move 500px/1.4s+jump; combo 15/17/25 kills husk, +60 souls.
+- Mash: no crash/soft-lock. Idle by husk 3s: -28 hp (pressure real, telegraphed).
+- Choice: spare → morality +30, halo visible. Boss wakes at gate, bar shows.
+- Death → respawn full hp. Portrait rotate prompt shows; landscape hides.
+- Touch buttons truly round (55–80px). Zero page errors (only sandbox font-CDN tunnel failures; fonts degrade to Georgia/Tahoma).
+- Screenshots: shots/v3-menu.png, v3-game.png, v3-boss.png, v3-choice.png, v3-phone.png, v3-portrait.png, v3-settings.png, v3-death.png.
+- Verdict: mechanically sound, fun unverified until Martin plays on his phone.
+
+## Next
+Martin phone test → publish approval → more worlds/NPCs/upgrades, recorded music.
+
+## v4 multi-file + character rebuild (2026-12-30)
+- Restructure: single 121KB index.html -> index.html shell + css/style.css +
+  21 ES modules (core/engine/input/audio/art/entities/world/systems/ui/render),
+  no build step, GitHub Pages + local http server. v3 kept as legacy-v3.html.
+  Honest speed note: runtime speed neutral (60fps play before and after in
+  headless), first load has ~23 small requests instead of 1, repeat loads
+  benefit from per-file caching; win is organization/maintainability.
+- Hero rebuilt as articulated ~56px pixel figure (js/art/sprites.js):
+  hood + shadowed face + glowing eyes, layered cloak with wave secondary
+  motion and fold lines, pauldron lames, sash, belt, tassets, boots, big
+  shining sword held UP in ready guard (idle/run/jump), breathing idle,
+  distance-driven run with lean + cloak trail, jump anticipation/apex/fall/
+  land squash, 3-hit combo (overhead chop / rising backhand / lunge thrust)
+  with wind-up, arc trail, follow-through back to guard, roll tuck with
+  cloak wrap, hurt stagger, death crumple + soul dissolve, kneeling heal
+  with planted sword + flask, block/parry deflect pose. Morality variants:
+  horns + dark-red cloak + red eyes / halo + light cloak + blue eyes.
+- Enemies/boss redrawn to match: husk skull + ribs + telegraph glint +
+  slash arc, cultist mask + charging orb spiral, Gate Guardian horned helm,
+  glowing core, cape, phase aura, overhead telegraph + slam arc.
+- All v3 systems kept: menu, settings persisted, FA/EN, gothic HUD,
+  morality choice, shrines, 3-phase boss, adaptive 3-layer music + randomized
+  SFX, touch joystick + round gold buttons, portrait rotate + fullscreen
+  landscape, death/respawn, demo endings, render_game_to_text/advanceTime.
+
+## QA v4 (headless Chromium, local http server, real keyboard input)
+- 60 fps in play (same as v3 measured same way); menu 32 fps headless
+  (software rendering; unchanged from v3 behaviour).
+- Run 363px/0.9s; 3-hit combo killed first husk, +60 souls, morality -2;
+  heal 40->82 hp; mash 33 inputs no crash/soft-lock; idle beside husk
+  100->86 hp in 3.2s (telegraphed pressure); choice spare -> morality 28,
+  halo form; devil form at -80 (horns/red cloak); boss wakes + windup at
+  gate, boss bar shows; death -> respawn full hp at shrine x=250.
+- Touch buttons truly round 50-80px; portrait rotate prompt shows.
+- Zero page errors; only sandbox font-CDN tunnel failure (fonts fall back
+  to Georgia/Tahoma in sandbox, load normally on Pages).
+- Screenshots viewed and iterated (sword guard direction, cloak contrast,
+  leg/boot proportions, hood light, roll roundness, boss contrast):
+  shots/v4-menu.png, v4-game.png, v4-boss.png, v4-choice.png, v4-phone.png,
+  v4-portrait.png, v4-settings.png, v4-death.png, v4-combat.png and hero
+  close-ups v4-hero-{idle,run,jump,attack,roll,block,heal,angel,devil}.png.
+- Not pushed/deployed. Next: Martin phone test, then publish approval.
