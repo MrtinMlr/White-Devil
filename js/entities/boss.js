@@ -263,7 +263,7 @@ export function updateBoss(e, dt) {
     (e.challenge?.mods.ngPlus ? 1.18 : 1)));
   if (e.state === 'windup') { e.st += dt; e.vx = 0;
     const tele = atk.tele * (e.phase === 3 ? 0.78 : 1) * sc.telegraphMul;
-    if (e.st >= tele) { setSt('active'); playSpatial('swing', e.x, e.y + 24);
+    if (e.st >= tele) { setSt('active'); sfx.bossSwing(e.x, e.y + 24); // boss's own swing, not player's
       if (e.id === 'ashen-warden') e.heat = clamp((e.heat || 0) + 14, 0, 100);
       if (e.atkName === 'leap' || e.atkName === 'slam') {
         e.vy = e.atkName === 'slam' ? -380 : -600; e.vx = e.dir * 200; }
@@ -281,7 +281,7 @@ export function updateBoss(e, dt) {
           kind: e.atkName === 'flameWave' ? 'flame' : 'wave', ground: true,
           damage: dmgOf(atk.dmg), damageType: 'fire',
           status: 'burn', buildup: 35 });
-        playSpatial('land', e.x, GY); addShake(0.4);
+        sfx.bossSlam(e.x, GY); addShake(0.4); // boss slam, not player land
         addDecal(e.x + e.dir * 44, GY + 2, 'scorch', 30); }
       if (e.atkName === 'gravity') { e.gravityT = 1.6; sfx.enemyTelegraph('boss',e.x,e.y);
         burst(e.x, e.y + 20, 30, '#f0d48a', 160, 0.8, 0, 2); }
@@ -325,7 +325,7 @@ export function updateBoss(e, dt) {
     const dur = e.atkName === 'charge' ? 0.42
       : e.atkName === 'slam' ? 0.9 : 0.2;
     if (e.atkName === 'slam' && e.onG && e.st > 0.25 && !e.landed) {
-      e.landed = true; playSpatial('land', e.x, GY); addShake(0.55);
+      e.landed = true; sfx.bossSlam(e.x, GY); addShake(0.55);
       addDecal(e.x, GY + 2, 'scorch', 34);
       burst(e.x, e.y + 58, 26, '#d7e2f0', 190, 0.6, 160, 2);
       if (adx < 105 && P.onG && !e.hitDone) { e.hitDone = true;

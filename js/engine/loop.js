@@ -14,7 +14,7 @@ import { latchInputs } from '../input.js';
 import { draw } from '../render.js';
 import { saveProgress } from '../systems/save.js';
 import { ITEMS, RELICS, gateState, unsealGate, normalizeProjectile,
-  resolveProjectileHit, stepProjectile } from '../systems/progression.js';
+  resolveProjectileHit, stepProjectile, grantItem } from '../systems/progression.js';
 import { RELIC_ALIASES } from '../systems/extras.js';
 import { questEvent, questPoll, tickExtras, recordEchoOutcome,
   checkAchievements } from '../systems/live.js';
@@ -196,7 +196,7 @@ export function update(dt) { G.time += dt;
           P.flasks = P.maxFlasks; toast(G.lang === 'fa' ? 'فلاسک بیشتر!' : 'Flask upgraded!'); }
         else { const itemId = p.kind === 'key' ? 'shrine_key'
             : p.kind === 'shard' ? 'soul_shard' : 'stamina_tonic';
-          if (pr) pr.items[itemId] = (pr.items[itemId] || 0) + 1;
+          if (pr) { const g = grantItem(pr, itemId, 1, { overflowSouls: true }); P.souls += g.soulsDelta; }
           questEvent({ type: 'collect', item: itemId, count: 1 });
           toast(ITEMS[itemId].name[G.lang]); }
         sfx.soul(); burst(p.x, p.y, 18, '#f2d38a', 120, 0.8, -50, 2); saveProgress(); } });
@@ -212,7 +212,7 @@ export function update(dt) { G.time += dt;
           if (pr && !pr.relicsOwned.includes(val)) pr.relicsOwned.push(val);
           toast((G.lang === 'fa' ? 'راز پیدا شد: ' : 'Secret: ') + RELICS[val].name[G.lang]);
         } else if (kind === 'item' && ITEMS[val]) {
-          if (pr) pr.items[val] = (pr.items[val] || 0) + 1;
+          if (pr) { const g = grantItem(pr, val, 1, { overflowSouls: true }); P.souls += g.soulsDelta; }
           questEvent({ type: 'collect', item: val, count: 1 });
           toast(ITEMS[val].name[G.lang]);
         } else { P.souls += +val || 200; toast('+' + (+val || 200)); }
@@ -267,7 +267,7 @@ export function update(dt) { G.time += dt;
           const [rk, rv] = String(sealNear.reward || '').split(':');
           if (rk === 'souls') { P.souls += +rv || 0; toast('+' + (+rv || 0)); }
           else if (rk === 'item' && ITEMS[rv] && G.progress) {
-            G.progress.items[rv] = (G.progress.items[rv] || 0) + 1;
+            { const g = grantItem(G.progress, rv, 1, { overflowSouls: true }); P.souls += g.soulsDelta; }
             questEvent({ type: 'collect', item: rv, count: 1 });
             toast(ITEMS[rv].name[G.lang]); }
           else toast(fa ? 'مهر شکست' : 'Seal broken');

@@ -38,7 +38,23 @@ import { G, P } from './core/state.js';
      (solid plats + walls in G.regionData) when the caller does not pass
      an explicit occlusion value.
    - Failure-proof: no AudioContext / fetch / decode failure can break
-     the game; every path is guarded and falls back to silence.       */
+     the game; every path is guarded and falls back to silence.
+   - Retry reconnect (v8.2): `region` only names the region whose stems
+     are actually playing; the desired region is tracked separately, so a
+     failed region load is retried by tick instead of being marked done.
+     When a retried asset finally decodes, onAssetLoaded() reconnects
+     whatever needed it (combat/boss stem, ambience sublayer incl. wind,
+     morality stem); tick also reconciles missing layers as a backstop.
+   - Settings test panel API (v8.2, for menu.js integrator):
+       await playTestBus('music')     // real explore stem of the current
+                                      // (or opts.region) region, on the
+                                      // music bus at stem gain
+       await playTestBus('ambience')  // real wind + creatures layers on
+                                      // the ambience bus
+     opts: {seconds=6, region}. Returns {bus, assets, stop()} or null
+     when muted / no context / load failed. A new test replaces the old
+     one; stopTestBus() ends it early. It never touches regionNodes, so
+     the game mix keeps playing underneath.                        */
 const REGIONS = ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss'];
 const ROOT_TO_REGION = { 146.83: 'frostfall', 174.61: 'cathedral', 164.81: 'crimson',
   130.81: 'ashen', 116.54: 'abyss' }; // setRegionMusic only passes {root,mode,tempo}
@@ -90,7 +106,12 @@ export const AudioSys = (() => {
   const VOICE_CAP = AUDIO_GAIN_STAGING.voiceCap;
   const LOAD_CONCURRENCY = AUDIO_GAIN_STAGING.loadConcurrency;
   const PCM_BUDGET = AUDIO_GAIN_STAGING.pcmBudgetMB * 1048576;
-  let region = null, regionNodes = null, regionToken = 0, regionRetryAt = 0;
+  // region = stems actually playing; desiredRegion = where we want to be.
+  // Keeping them apart is the v8.2 retry fix: a failed load must not mark
+  // the target region as already playing.
+  let region = null, desiredRegion = null, regionNodes = null;
+  let regionToken = 0, regionRetryAt = 0, regionLoadingFor = null;
+  let testNodes = null;
   let moralityNodes = {}, moralityLoading = new Set();
   let duckUntil = 0, ducked = false, pauseDucked = false;
   let lastCombat = -1, lastBoss = -1, lastMixKey = '';
@@ -230,6 +251,7 @@ export const AudioSys = (() => {
       cacheBuffer(name, buf);
       job.resolve(buf);
       flushSfxQueue(name);
+      onAssetLoaded(name); // reconnect stems/layers that were waiting on it
     } catch (e) {
       const aborted = muted || gen !== generation ||
         (e && (e.name === 'AbortError' || e.code === 20));
@@ -272,6 +294,7 @@ export const AudioSys = (() => {
     'sfx/roll-2', 'sfx/dash', 'sfx/heal', 'sfx/hurt-2', 'sfx/die', 'sfx/spare',
     'sfx/kill', 'sfx/telegraph', 'sfx/shoot', 'sfx/shrine', 'sfx/soul',
     'sfx/pickup', 'sfx/gate', 'sfx/unlock', 'sfx/boss-phase',
+    'sfx/boss-swing', 'sfx/boss-slam',
     'sfx/ui-back', 'sfx/ui-denied');
   for (const s of ['snow', 'stone', 'wood', 'leaves', 'ash']) {
     TIER1.push(`sfx/step-${s}-1`);
@@ -316,8 +339,11 @@ export const AudioSys = (() => {
       trim.connect(AC.destination);
       const limiter = AC.createDynamicsCompressor();
       limiter.threshold.value = AUDIO_GAIN_STAGING.limiterThresholdDb;
-      limiter.knee.value = 4; limiter.ratio.value = 20;
-      limiter.attack.value = 0.002; limiter.release.value = 0.18;
+      // Closest to brickwall DynamicsCompressor gets (hard knee, max
+      // ratio, fastest attack); the real ceiling guarantee is asset
+      // headroom (decoded true peak <= -1dBTP, see manifest) + trim.
+      limiter.knee.value = 0; limiter.ratio.value = 20;
+      limiter.attack.value = 0.001; limiter.release.value = 0.12;
       limiter.connect(trim);
       const comp = AC.createDynamicsCompressor();
       comp.threshold.value = -26; comp.knee.value = 18; comp.ratio.value = 2.5;
@@ -388,7 +414,8 @@ export const AudioSys = (() => {
       generation++; regionToken++;
       stopTick();
       // Stop loops + voices now (not just gain 0): no CPU, no tails.
-      stopLoopNodes(regionNodes); regionNodes = null;
+      stopLoopNodes(regionNodes); regionNodes = null; region = null;
+      stopTestBus();
       stopLoopNodes({ extra: moralityNodes }); moralityNodes = {};
       moralityLoading.clear();
       for (const rec of [...voices]) { try { rec.src.stop(); } catch (e) {} }
@@ -442,6 +469,8 @@ export const AudioSys = (() => {
   function priorityFor(name, opts = {}) {
     if (Number.isFinite(opts.priority)) return opts.priority;
     if (/parry/.test(name)) return 95;
+    if (/boss-slam/.test(name)) return 88;
+    if (/boss-swing/.test(name)) return 65;
     if (/boss-|boss-phase|\/die$/.test(name)) return 92;
     if (/hurt|kill/.test(name)) return 85;
     if (/block|clang|heal|shrine|gate/.test(name)) return 75;
@@ -576,17 +605,28 @@ export const AudioSys = (() => {
       n.src.onended = () => { try { n.src.disconnect(); n.g.disconnect(); } catch (e) {} };
     }
   }
+  const backingOff = name => {
+    const r = retryState.get(name);
+    return !!(r && r.nextAt > nowMs());
+  };
   async function ensureRegion() {
     if (!AC || muted || !started) return;
-    const want = REGIONS.includes(G.region) ? G.region : (region || 'frostfall');
-    if (regionNodes && regionNodes.region === want) return;
-    if (nowMs() < regionRetryAt) return; // load failed recently; backoff
+    const want = REGIONS.includes(desiredRegion) ? desiredRegion
+      : REGIONS.includes(G.region) ? G.region : (region || 'frostfall');
+    desiredRegion = want;
+    if (regionNodes && regionNodes.region === want) { reconcileLoops(); return; }
+    if (regionLoadingFor === want) return; // one in-flight switch at a time
+    if (nowMs() < regionRetryAt) return; // load failed recently; tick retries
     const token = ++regionToken;
+    regionLoadingFor = want;
     // Only explore + wind up front (~33MB PCM); the rest is lazy.
     const [explore, wind] = await Promise.all([
       loadAsset(`music/${want}`, 95), loadAsset(`ambience/${want}-wind`, 70)]);
+    if (regionLoadingFor === want) regionLoadingFor = null;
     if (token !== regionToken || muted || !AC) return;
-    if (!explore) { regionRetryAt = nowMs() + 2500; return; } // keep old region
+    if (!explore) { // keep old region playing; desiredRegion stays `want`,
+      regionRetryAt = nowMs() + 1200; return; } // so tick retries the switch
+    regionRetryAt = 0;
     const t = AC.currentTime + 0.05;
     const nodes = { region: want, stems: {}, amb: {}, startedAt: t, token };
     nodes.stems.explore = loopSource(explore, buses.music, 0, t);
@@ -594,39 +634,68 @@ export const AudioSys = (() => {
     if (wind) { nodes.amb.wind = loopSource(wind, buses.ambience, 0, t);
       nodes.amb.wind.g.gain.setTargetAtTime(AMB_GAIN.wind, t, 1.1); }
     const old = regionNodes;
-    regionNodes = nodes; region = want;
+    regionNodes = nodes; region = want; // only now is it "playing"
     lastCombat = -1; lastBoss = -1; lastMixKey = '';
     applyIntensity(); applyMoralityMix();
-    if (old) { fadeOutNodes(old, 2.5);
+    if (old && old !== nodes) { fadeOutNodes(old, 2.5);
       setTimeout(() => {  // free decoded PCM of the region we left
         if (regionNodes && regionNodes.region === old.region) return;
         for (const n of [`music/${old.region}`, `music/${old.region}-combat`,
           `music/${old.region}-boss`, ...AMB_LAYERS.map(l => `ambience/${old.region}-${l}`)])
           evictBuffer(n);
       }, 2900); }
-    // Remaining ambience layers trickle in at low priority.
-    for (const layer of ['creatures', 'tone'])
-      loadAsset(`ambience/${want}-${layer}`, 35).then(buf => {
-        if (!buf || muted || !regionNodes || regionNodes.token !== token ||
-            regionNodes.amb[layer]) return;
-        const at = AC.currentTime + 0.05;
-        regionNodes.amb[layer] = loopSource(buf, buses.ambience, 0, at,
-          at - regionNodes.startedAt);
-        regionNodes.amb[layer].g.gain.setTargetAtTime(AMB_GAIN[layer], at, 1.4);
-      });
+    // Remaining ambience layers trickle in at low priority; a failed one
+    // reconnects via onAssetLoaded()/reconcileLoops() after its retry.
+    for (const layer of AMB_LAYERS) ensureAmbLayer(layer);
+  }
+  async function ensureAmbLayer(layer) {
+    const nodes = regionNodes;
+    if (!AC || muted || !nodes || nodes.amb[layer] ||
+        nodes['loading_amb_' + layer]) return;
+    const name = `ambience/${nodes.region}-${layer}`;
+    if (backingOff(name)) { scheduleRetry(name, 35); return; }
+    nodes['loading_amb_' + layer] = true;
+    const buf = await loadAsset(name, layer === 'wind' ? 70 : 35);
+    nodes['loading_amb_' + layer] = false;
+    if (!buf || muted || regionNodes !== nodes || nodes.amb[layer]) return;
+    const at = AC.currentTime + 0.05;
+    nodes.amb[layer] = loopSource(buf, buses.ambience, 0, at,
+      at - nodes.startedAt);
+    nodes.amb[layer].g.gain.setTargetAtTime(AMB_GAIN[layer], at, 1.4);
   }
   async function ensureIntensityStem(kind) { // 'combat' | 'boss', lazy
     const nodes = regionNodes;
     if (!AC || muted || !nodes || nodes.stems[kind] || nodes['loading_' + kind]) return;
+    const name = `music/${nodes.region}-${kind}`;
+    if (backingOff(name)) { scheduleRetry(name, 80); return; }
     nodes['loading_' + kind] = true;
-    const buf = await loadAsset(`music/${nodes.region}-${kind}`, 80);
+    const buf = await loadAsset(name, 80);
     nodes['loading_' + kind] = false;
     if (!buf || muted || regionNodes !== nodes || nodes.stems[kind]) return;
     const t = AC.currentTime + 0.05;
     // Start at the explore stem's loop offset: stems stay sample-synced
-    // even though this one decoded minutes later.
+    // even though this one decoded minutes later (e.g. after a retry).
     nodes.stems[kind] = loopSource(buf, buses.music, 0, t, t - nodes.startedAt);
     lastCombat = -1; lastBoss = -1; applyIntensity();
+  }
+  // Backstop + reconnect: anything the current mix needs but is missing
+  // (failed first load, retry landed in cache, intensity rose) gets
+  // (re)attached here. Cheap: every ensure* guards on presence/backoff.
+  function reconcileLoops() {
+    if (!AC || muted || !started) return;
+    if (!regionNodes || regionNodes.region !== desiredRegion) {
+      ensureRegion(); return;
+    }
+    for (const layer of AMB_LAYERS) ensureAmbLayer(layer);
+    if (intensity >= 1) ensureIntensityStem('combat');
+    if (intensity >= 2) ensureIntensityStem('boss');
+  }
+  function onAssetLoaded(name) {
+    if (!AC || muted || !started) return;
+    if (name.startsWith('music/morality-')) { applyMoralityMix(); return; }
+    if (desiredRegion && name === `music/${desiredRegion}` &&
+        regionNodes?.region !== desiredRegion) { regionRetryAt = 0; ensureRegion(); return; }
+    reconcileLoops();
   }
   function applyIntensity() {
     if (!AC || !regionNodes) return;
@@ -646,6 +715,8 @@ export const AudioSys = (() => {
      one load (race guard), mute invalidates via generation. */
   async function ensureMoralityStem(kind) {
     if (!AC || muted || moralityNodes[kind] || moralityLoading.has(kind)) return;
+    if (backingOff(`music/morality-${kind}`)) {
+      scheduleRetry(`music/morality-${kind}`, 45); return; }
     moralityLoading.add(kind);
     const gen = generation;
     const buf = await loadAsset(`music/morality-${kind}`, 45);
@@ -679,7 +750,10 @@ export const AudioSys = (() => {
     // legacy call: setRegionMusic({root, mode, tempo}) from level.js.
     // Root identifies the region; G.region (polled in tick) is authoritative.
     const byRoot = m && ROOT_TO_REGION[Math.round(m.root * 100) / 100];
-    if (byRoot && byRoot !== region) { region = byRoot; ensureRegion(); }
+    // Set the DESIRED region only; `region` flips when stems actually
+    // start, so a failed load is retried instead of looking done.
+    if (byRoot && byRoot !== desiredRegion) {
+      desiredRegion = byRoot; regionRetryAt = 0; ensureRegion(); }
   }
   const preloadRegion = r => { if (REGIONS.includes(r) && !muted) {
     loadAsset(`music/${r}`, 60); loadAsset(`ambience/${r}-wind`, 40); } };
@@ -693,8 +767,13 @@ export const AudioSys = (() => {
      Polls region (G.region), morality, pause-duck and dialogue-duck release. */
   function tick() {
     if (!AC || muted || userPaused || document.hidden) return;
-    if (REGIONS.includes(G.region) && G.region !== region) { region = G.region; ensureRegion(); }
-    else if (!regionNodes) ensureRegion();
+    // G.region is authoritative for where we WANT to be; never pre-mark
+    // it as playing (that was the retry bug: old stems kept `regionNodes`
+    // truthy, so a failed switch was never retried).
+    if (REGIONS.includes(G.region) && G.region !== desiredRegion) {
+      desiredRegion = G.region; regionRetryAt = 0;
+    }
+    reconcileLoops(); // region switch + missing stem/layer reconnect
     applyMoralityMix();
     const shouldPauseDuck = G.state === 'pause';
     if (shouldPauseDuck !== pauseDucked) { pauseDucked = shouldPauseDuck; applyDuck(); }
@@ -706,6 +785,56 @@ export const AudioSys = (() => {
   function startTick() { if (!tickTimer && !muted && !userPaused) tickTimer = setInterval(tick, 400); }
   function stopTick() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
 
+  /* ---------------- settings test panel: real stems ----------------
+     playTestBus('music'|'ambience', {seconds=6, region}) auditions the
+     REAL region stems on their bus at normal stem gain (not an SFX
+     stand-in), then fades out. Returns {bus, assets, stop()} or null. */
+  function stopTestBus() {
+    if (!testNodes) return false;
+    const nodes = testNodes; testNodes = null;
+    clearTimeout(nodes.timer);
+    if (AC) {
+      const t = AC.currentTime;
+      for (const n of nodes.parts) {
+        try { n.g.gain.cancelScheduledValues(t);
+          n.g.gain.setTargetAtTime(0, t, 0.12); n.src.stop(t + 0.5); } catch (e) {}
+        n.src.onended = () => { try { n.src.disconnect(); n.g.disconnect(); } catch (e) {} };
+      }
+    }
+    return true;
+  }
+  async function playTestBus(bus, opts = {}) {
+    if (!AC || muted || failed || !['music', 'ambience'].includes(bus)) return null;
+    const r = REGIONS.includes(opts.region) ? opts.region
+      : (regionNodes?.region || desiredRegion ||
+         (REGIONS.includes(G.region) ? G.region : 'frostfall'));
+    const plan = bus === 'music'
+      ? [{ name: `music/${r}`, gain: STEM_GAIN.explore }]
+      : [{ name: `ambience/${r}-wind`, gain: AMB_GAIN.wind },
+         { name: `ambience/${r}-creatures`, gain: AMB_GAIN.creatures }];
+    const bufs = await Promise.all(plan.map(p => loadAsset(p.name, 85)));
+    if (muted || !AC || !bufs[0]) return null;
+    stopTestBus();
+    maybeResume();
+    const seconds = clampN(+opts.seconds || 6, 1, 30);
+    const t = AC.currentTime + 0.05;
+    // Phase-align with the playing region stems when testing the same
+    // region, so the audition sums coherently instead of comb-filtering.
+    const offset = regionNodes && regionNodes.region === r
+      ? t - regionNodes.startedAt : 0;
+    const parts = [];
+    plan.forEach((p, i) => {
+      if (!bufs[i]) return;
+      const n = loopSource(bufs[i], buses[bus], 0, t, offset);
+      n.g.gain.setTargetAtTime(p.gain, t, 0.35);
+      parts.push(n);
+    });
+    if (!parts.length) return null;
+    testNodes = { bus, assets: plan.map(p => p.name), parts,
+      timer: setTimeout(stopTestBus, seconds * 1000) };
+    return { bus, assets: [...testNodes.assets], stop: stopTestBus };
+  }
+
   /* ---------------- sfx bank (legacy names preserved) ---------------- */
   const WEAPON_SET = new Set(['greatsword', 'longsword', 'daggers', 'unarmed']);
   const weapon = () => { const w = G.progress?.weapon || 'longsword';
@@ -713,10 +842,13 @@ export const AudioSys = (() => {
   const SURFACES = ['snow', 'stone', 'wood', 'leaves', 'ash'];
   function normalizeSurface(surface) {
     if (SURFACES.includes(surface)) return surface;
-    if (surface === 'forest' || surface === 'crimson') return 'leaves';
-    if (surface === 'cathedral' || surface === 'abyss') return 'stone';
-    if (surface === 'frostfall') return 'snow';
-    if (surface === 'ashen') return 'ash';
+    // material-field aliases (plats/movers may carry material: 'metal'…)
+    const alias = { forest: 'leaves', crimson: 'leaves', grass: 'leaves',
+      cathedral: 'stone', abyss: 'stone', metal: 'stone', iron: 'stone',
+      rock: 'stone', marble: 'stone', crystal: 'stone', frostfall: 'snow',
+      ice: 'snow', ashen: 'ash', sand: 'ash', dirt: 'ash', ember: 'ash',
+      plank: 'wood', timber: 'wood', branch: 'wood' };
+    if (alias[surface]) return alias[surface];
     return REGION_SURFACE[G.region] || 'snow';
   }
   const sfx = {
@@ -760,6 +892,16 @@ export const AudioSys = (() => {
     boss(id) { // real boss id -> identity sting (queued if not decoded yet)
       playBuffer(BOSS_IDS.has(id) ? `sfx/boss-${id}` : 'sfx/boss-phase',
         { gain: 0.95, jitter: false });
+    },
+    // Bosses have their OWN swing/slam assets (v8.2) — never the player's
+    // swing/land. Spatial when x/y given (boss.js), plain otherwise.
+    bossSwing(x, y) {
+      return Number.isFinite(x) ? playSpatial('sfx/boss-swing', x, y)
+        : playBuffer('sfx/boss-swing');
+    },
+    bossSlam(x, y) {
+      return Number.isFinite(x) ? playSpatial('sfx/boss-slam', x, y)
+        : playBuffer('sfx/boss-slam', { jitter: false });
     },
     shrine() { playBuffer('sfx/shrine', { jitter: false }); },
     heal() { playBuffer('sfx/heal', { jitter: false }); },
@@ -811,7 +953,8 @@ export const AudioSys = (() => {
     else playBuffer(name.startsWith('sfx/') ? name : 'sfx/' + name, { spatial: sp });
     return sp;
   }
-  const audioState = () => ({ started, muted, userPaused, failed, region, intensity,
+  const audioState = () => ({ started, muted, userPaused, failed, region,
+    desiredRegion, testBus: testNodes ? testNodes.bus : null, intensity,
     voices: voices.size, buffers: buffers.size,
     loading: loadActive, loadQueued: loadQueue.length, sfxQueued: sfxQueue.length,
     pcmMB: +(pcmBytes / 1048576).toFixed(1),
@@ -825,13 +968,14 @@ export const AudioSys = (() => {
     setMoralityMusic, playSpatial, moralityMix, spatialize, occlusionFromGeometry,
     normalizeSurface, setBusVolume, getBusVolumes, effectiveGains,
     setMuted, isMuted, setPaused, playSfx, playDialogue, duckDialogue, preloadRegion,
+    playTestBus, stopTestBus,
     audioState, get AC() { return AC; } };
 })();
 
 export const { initAudio, startMusic, sfx, setVolumes, setMusicIntensity, setRegionMusic,
   setMoralityMusic, playSpatial, moralityMix, spatialize, occlusionFromGeometry,
   setBusVolume, getBusVolumes, setMuted, isMuted, setPaused, playSfx, playDialogue,
-  duckDialogue, preloadRegion, audioState } = AudioSys;
+  duckDialogue, preloadRegion, playTestBus, stopTestBus, audioState } = AudioSys;
 export const sfxAt = playSpatial; // alias for enemy/boss call sites
 // Audio events: game emits names, audio maps them. Optional payload:
 // audioEvent('enemy.telegraph', {type:'husk', x, y}) etc.
@@ -844,6 +988,8 @@ export const audioEvent = (name, payload = {}) => {
   if (name === 'enemy.telegraph') return sfx.enemyTelegraph(payload.type, payload.x, payload.y);
   if (name === 'enemy.attack') return sfx.enemyAttack(payload.type, payload.x, payload.y);
   if (name === 'boss.intro') return sfx.boss(payload.id || payload.boss);
+  if (name === 'boss.swing') return sfx.bossSwing(payload.x, payload.y);
+  if (name === 'boss.slam') return sfx.bossSlam(payload.x, payload.y);
   if (name === 'dialogue.line') return playDialogue(payload.npc || payload.who, payload.reaction);
   const k = map[name];
   if (k && sfx[k]) sfx[k](payload.id || payload.boss);

@@ -2,7 +2,7 @@ import { G,P } from '../core/state.js';
 import { $,clamp,approach,rnd,Bus } from '../core/utils.js';
 import { I18N } from '../core/i18n.js';
 import { sfx,setMusicIntensity } from '../audio.js';
-import { WORLD,GY,T,shrines,plats } from '../world/level.js';
+import { WORLD,GY,T,shrines,plats,movers } from '../world/level.js';
 import { actHeld,moveAxis,downHeld } from '../input.js';
 import { collide } from '../engine/physics.js';
 import { burst,addShake } from '../systems/particles.js';
@@ -10,7 +10,7 @@ import { toast } from '../ui/hud.js';
 import { saveProgress,clearSave } from '../systems/save.js';
 import { shiftMorality,endingKey,MORALITY,moralityForm,recordDecision } from '../systems/morality.js';
 import { WEAPONS,computeStats,STATUS_DEFS,ENEMY_LOOT,ITEMS,damageAfterResistance,
- weaponStateOf,startShadowDash,tickShadowDash,makeProjectile } from '../systems/progression.js';
+ weaponStateOf,startShadowDash,tickShadowDash,makeProjectile,grantItem } from '../systems/progression.js';
 import { WEAPON_SKILLS,weaponSkillUse,masteryLevel,socketEffects,setEffects,
  masteryEffects,stanceEffects,rollDrops,dailyModifierEffects } from '../systems/extras.js';
 import { resolveBossDamage,finisherAvailable,executeFinisher } from './boss.js';
@@ -20,14 +20,25 @@ import { scalingFor } from '../systems/difficulty.js';
 import { questEvent,combatHit,combatKill,combatParry,combatHurt,extras,
  recordPlayerDeath,checkAchievements,flaskUsed,challengeEvent } from '../systems/live.js';
 import { audioEvent } from '../audio.js';
-// Footstep/landing surface from the actual ground under the hero:
-// one-way ledges are wood planks; solid ground takes the region surface.
+// Footstep/landing surface from the actual ground under the hero
+// (v8.2): movers first (they carry the rider), then plats. An explicit
+// material/surface field wins (mover.material, region plat .material,
+// or plats array [5]); otherwise default by kind: elevator/activated
+// movers are stone, falling/pingpong platforms wood; one-way ledges
+// take the region surface (wood only in crimson), solid ground too.
 function groundSurface(){const feet=P.y+42;
- for(const p of plats){if(P.x>p[0]-4&&P.x<p[0]+p[2]+4&&Math.abs(p[1]-feet)<6)
-  return p[4]?({frostfall:'snow',cathedral:'stone',crimson:'leaves',
-   ashen:'ash',abyss:'stone'}[G.region]||'stone'):'wood'}
- return {frostfall:'snow',cathedral:'stone',crimson:'leaves',
-  ashen:'ash',abyss:'stone'}[G.region]||'stone'}
+ const regionSurf={frostfall:'snow',cathedral:'stone',crimson:'leaves',
+  ashen:'ash',abyss:'stone'}[G.region]||'stone';
+ for(const m of movers||[]){if(P.x>m.x-4&&P.x<m.x+m.w+4&&Math.abs(m.y-feet)<8)
+  return m.material||m.surface||({elevator:'stone',activated:'stone',
+   falling:'wood',pingpong:'wood'}[m.kind]||'wood')}
+ for(const p of plats){if(P.x>p[0]-4&&P.x<p[0]+p[2]+4&&Math.abs(p[1]-feet)<6){
+  if(p[5])return p[5];
+  const spec=(G.regionData?.plats||[]).find(q=>!Array.isArray(q)&&
+   q.x===p[0]&&q.y===p[1]&&q.w===p[2]);
+  if(spec?.material||spec?.surface)return spec.material||spec.surface;
+  return p[4]?regionSurf:(G.region==='crimson'?'wood':regionSurf)}}
+ return regionSurf}
 // Frame-rate independent exponential approach: fast start, soft settle.
 // Linear approach() felt stiff (instant start/stop); this curves both ends.
 const damp=(v,target,rate,dt)=>v+(target-v)*(1-Math.exp(-rate*dt));
@@ -309,11 +320,11 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
   const loot=ENEMY_LOOT[e.type];const pr=G.progress;
   if(loot&&pr)for(const d of loot.drops)if(rnd()<d.chance){
     const n=d.min+Math.floor(rnd()*(d.max-d.min+1));
-    pr.items[d.item]=(pr.items[d.item]||0)+n;
+    {const g=grantItem(pr,d.item,n,{overflowSouls:true});P.souls+=g.soulsDelta}
     questEvent({type:'collect',item:d.item,count:n});
     if(ITEMS[d.item])toast(ITEMS[d.item].name[G.lang]+' ×'+n)}
   if(pr&&e.type!=='boss')for(const d of rollDrops(e.type,G.region).items)
-    {pr.items[d.item]=(pr.items[d.item]||0)+d.count;
+    {const g=grantItem(pr,d.item,d.count,{overflowSouls:true});P.souls+=g.soulsDelta;
      questEvent({type:'collect',item:d.item,count:d.count});
      if(ITEMS[d.item])toast(ITEMS[d.item].name[G.lang]+' ×'+d.count)}
   if(pr)discoverCodexFor(pr,e.type==='boss'?'boss':'enemy',e.type==='boss'?e.id:e.type);
@@ -325,7 +336,7 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
   if(e.type==='boss'){if(!e.arenaBoss)G.bossDead=true;$('bossbar').classList.add('hidden');
     if(pr&&e.id&&!e.arenaBoss&&!pr.bossesDead.includes(e.id)){pr.bossesDead.push(e.id);
       const soulItem=BOSS_SOUL_ITEM[e.id];
-      if(soulItem&&ITEMS[soulItem]){pr.items[soulItem]=(pr.items[soulItem]||0)+1;
+      if(soulItem&&ITEMS[soulItem]){const g=grantItem(pr,soulItem,1,{overflowSouls:true});P.souls+=g.soulsDelta;
         toast(ITEMS[soulItem].name[G.lang])}
       const ab=BOSS_ABILITY[e.id];
       if(ab&&!pr.abilities.includes(ab)){pr.abilities.push(ab);

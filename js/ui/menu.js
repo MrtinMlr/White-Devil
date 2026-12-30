@@ -2,7 +2,7 @@ import { G, P, resetPlayerTransientState } from '../core/state.js';
 import { $, clamp, W, Bus } from '../core/utils.js';
 import { I18N, applyLang } from '../core/i18n.js';
 import { audio, sfx, AudioSys, setVolumes, playDialogue, setBusVolume,
-  getBusVolumes, setMuted, isMuted, playSfx, audioState } from '../audio.js';
+  getBusVolumes, setMuted, isMuted, playSfx, audioState, playTestBus } from '../audio.js';
 import { WORLD, GY, shrines, reset, loadRegion, ENEMY_STATS } from '../world/level.js';
 import { burst, addShake } from '../systems/particles.js';
 import { toast, setBossName, applyHudPrefs } from './hud.js';
@@ -15,7 +15,7 @@ import { WEAPONS, RELICS, SKILLS, SKILL_BY_ID, ITEMS, canUnlock, equipRelic,
   DEFAULT_RELIC_SLOTS, weaponStateOf, upgradeWeapon, infuseWeapon,
   craftItem, sellItem, sellPrice, sellableItems, upgradeCost, INFUSIONS,
   CRAFT_RECIPES, makePlayerProjectile, weaponTier, REGION_MATERIAL_DROPS,
-  ENEMY_RESISTANCES, ENEMY_LOOT } from '../systems/progression.js';
+  ENEMY_RESISTANCES, ENEMY_LOOT, computeStats, grantItem, canGrantItem } from '../systems/progression.js';
 import { NPCS, QUESTS, ENDINGS, FACTIONS, visibleCodex,
   codexCompletion, npcGreeting } from '../systems/narrative.js';
 import { startQuest, claimQuest, questStatus, visibleQuests,
@@ -31,7 +31,8 @@ import { validateExtras, ACHIEVEMENTS, BOSS_SOUL_CHOICES, bossSoulChoice,
   arenaAbort, arenaAdvance, dailyChallenge, DAILY_MODIFIERS,
   BOSS_IDS, BOSS_DEFS, BOSS_REPLAY_MODS, formatTime,
   speedrunStart, speedrunSplit, speedrunFinish, speedrunElapsed,
-  recordGhostSample, pruneGhost, regionDropTable, resolveStance, STANCES }
+  recordGhostSample, pruneGhost, regionDropTable, resolveStance, STANCES,
+  socketEffects, setEffects, masteryEffects, masteryLevel, stanceEffects }
   from '../systems/extras.js';
 import { extras, questEvent, checkAchievements,
   recordEchoOutcome, challengeEvent } from '../systems/live.js';
@@ -349,7 +350,10 @@ export function syncLangBits() {
 // G.S) and are merged back here from the raw stored object. audio()
 // already honours G.S.master/ambience/dialogue/ui/muted (0..100).
 const EXTRA_SET = { master: 92, ambience: 70, dialogue: 90, ui: 80,
-  muted: false, hudScale: 100, hudMode: 'full', touchPreset: 'classic' };
+  muted: false, hudScale: 100, hudMode: 'full', touchPreset: 'classic',
+  touchLayout: {} };
+export const TOUCH_IDS = ['stick', 'bAtk', 'bJump', 'bRoll', 'bBlock',
+  'bHeal', 'bDash', 'bSkill', 'bAct', 'bStance'];
 let extraMerged = false;
 function mergeExtraSettings() {
   if (extraMerged) return; extraMerged = true;
@@ -365,6 +369,16 @@ function mergeExtraSettings() {
     G.S.hudMode = 'full';
   if (!['classic', 'compact', 'raised', 'lefty'].includes(G.S.touchPreset))
     G.S.touchPreset = 'classic';
+  // audit7 touch layout editor positions: {id:{x,y}} in % of the stage,
+  // validated/clamped on merge so a corrupt blob cannot lose a button.
+  const layout = {};
+  if (G.S.touchLayout && typeof G.S.touchLayout === 'object')
+    for (const id of TOUCH_IDS) {
+      const p = G.S.touchLayout[id];
+      if (p && Number.isFinite(+p.x) && Number.isFinite(+p.y))
+        layout[id] = { x: clamp(+p.x, 0, 92), y: clamp(+p.y, 0, 88) };
+    }
+  G.S.touchLayout = layout;
 }
 
 // v8.1 per-input control guides (audit6): keyboard (live from ACTIONS +
@@ -438,8 +452,8 @@ function grantReward(reward) {
     pr.relicsOwned.push(reward.relic);
     toast('◆ ' + RELICS[reward.relic].name[L()]); }
   if (reward.item && ITEMS[reward.item])
-    pr.items[reward.item] = Math.min(ITEMS[reward.item].stack,
-      (pr.items[reward.item] || 0) + (reward.itemCount || 1));
+    { const g = grantItem(pr, reward.item, reward.itemCount || 1,
+        { overflowSouls: true }); P.souls += g.soulsDelta; }
 }
 function discoverSecretsToast() {
   if (!G.progress) return;
@@ -701,10 +715,87 @@ export function applyTouchVars() { const t = $('touch'); if (!t) return;
   t.style.setProperty('--btnOp', G.S.btnOp / 100);
   t.classList.toggle('preset-compact', preset === 'compact');
   t.classList.toggle('preset-raised', preset === 'raised');
-  t.classList.toggle('preset-lefty', preset === 'lefty'); }
+  t.classList.toggle('preset-lefty', preset === 'lefty');
+  // audit7: custom dragged positions override the preset per button
+  const layout = G.S.touchLayout || {};
+  for (const id of TOUCH_IDS) {
+    const el = $(id); if (!el) continue;
+    const p = layout[id];
+    if (p) {
+      el.style.left = p.x + '%'; el.style.top = p.y + '%';
+      el.style.right = 'auto'; el.style.bottom = 'auto';
+    } else {
+      el.style.left = ''; el.style.top = '';
+      el.style.right = ''; el.style.bottom = '';
+    }
+  } }
+// audit7 touch layout editor: drag any touch button/stick; positions
+// (% of stage) save on release into G.S.touchLayout via saveSettings.
+// Capture-phase handlers on #touch keep input.js game bindings from
+// firing while editing.
+let touchEditing = false;
+export function startTouchEdit() {
+  mergeExtraSettings();
+  const t = $('touch'), bar = $('touchEditBar');
+  if (!t || !bar) return;
+  touchEditing = true;
+  t.classList.add('on', 'editing');
+  bar.classList.remove('hidden');
+  syncLangBits();
+}
+export function endTouchEdit() {
+  touchEditing = false;
+  $('touch')?.classList.remove('editing');
+  $('touchEditBar')?.classList.add('hidden');
+  saveSettings(); updateTouch();
+}
+export function resetTouchLayout() {
+  mergeExtraSettings();
+  G.S.touchLayout = {};
+  applyTouchVars(); saveSettings();
+  toast(T('چیدمان لمسی بازنشانی شد', 'Touch layout reset'));
+}
+function bindTouchEditor() {
+  const t = $('touch'); if (!t) return;
+  let drag = null;
+  t.addEventListener('pointerdown', e => {
+    if (!touchEditing) return;
+    const el = e.target.closest('.tbtn,#stick');
+    e.preventDefault(); e.stopPropagation();
+    if (!el) return;
+    const r = el.getBoundingClientRect(), stage = t.getBoundingClientRect();
+    drag = { el, id: el.id, dx: e.clientX - r.left,
+      dy: e.clientY - r.top, stage };
+    el.classList.add('dragging');
+    try { t.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+  }, true);
+  t.addEventListener('pointermove', e => {
+    if (!touchEditing || !drag) return;
+    e.preventDefault(); e.stopPropagation();
+    const { stage } = drag;
+    const x = clamp((e.clientX - drag.dx - stage.left) /
+      stage.width * 100, 0, 92);
+    const y = clamp((e.clientY - drag.dy - stage.top) /
+      stage.height * 100, 0, 88);
+    G.S.touchLayout[drag.id] = { x: +x.toFixed(2), y: +y.toFixed(2) };
+    applyTouchVars();
+  }, true);
+  const end = e => {
+    if (!touchEditing) return;
+    e.stopPropagation();
+    if (drag) { drag.el.classList.remove('dragging'); drag = null;
+      saveSettings(); }
+  };
+  t.addEventListener('pointerup', end, true);
+  t.addEventListener('pointercancel', end, true);
+  if ($('touchEditBtn')) $('touchEditBtn').onclick = startTouchEdit;
+  if ($('touchResetBtn')) $('touchResetBtn').onclick = resetTouchLayout;
+  if ($('touchEditDone')) $('touchEditDone').onclick = endTouchEdit;
+  if ($('touchEditReset')) $('touchEditReset').onclick = resetTouchLayout;
+}
 export function updateTouch() { const coarse = matchMedia('(pointer:coarse)').matches;
-  $('touch').classList.toggle('on',
-    G.state === 'play' && (G.S.touch === 'on' || (G.S.touch === 'auto' && coarse))); }
+  $('touch').classList.toggle('on', touchEditing ||
+    (G.state === 'play' && (G.S.touch === 'on' || (G.S.touch === 'auto' && coarse)))); }
 function applyProgressToPlayer() {
   const pr = G.progress;
   P.mor = pr.mor; P.souls = pr.souls; P.flasks = pr.flasks;
@@ -886,6 +977,16 @@ const REGION_NAMES = { frostfall: ['گذرگاه یخبندان', 'Frostfall Pas
   crimson: ['جنگل سرخ', 'Crimson Forest'], ashen: ['قلعه خاکستر', 'Ashen Fortress'],
   abyss: ['مغاک', 'The Abyss'] };
 let mapZoom = 1, mapSel = null, mapDataCache = null;
+// audit7 map pan: drag offset in px, clamped to the zoom overflow so
+// the world can never be dragged off-stage. Reset on recenter/zoom-out.
+let mapPan = { x: 0, y: 0 };
+const clampMapPan = stage => {
+  const w = stage?.clientWidth || 800, h = stage?.clientHeight || 360;
+  const mx = Math.max(0, (mapZoom - 1) * w / 2);
+  const my = Math.max(0, (mapZoom - 1) * h / 2);
+  mapPan.x = clamp(mapPan.x, -mx, mx);
+  mapPan.y = clamp(mapPan.y, -my, my);
+};
 const MAP_ANCHOR = { frostfall: [1, 54], cathedral: [15, 12],
   crimson: [34, 52], ashen: [52, 10], abyss: [68, 48] };
 const MAP_TINT = { frostfall: '#2e3d55', cathedral: '#3d3a2e',
@@ -967,21 +1068,25 @@ function renderMap() {
         const visited = (pr.roomsVisited || []).includes(`${id}:${room.id}`);
         const cur = id === G.region && curRoom && room.id === curRoom.id;
         if (cur) playerMark = `<div class="wd-playerMark" style="left:${x + w / 2}%;top:${y}%"></div>`;
-        const segs = known && visited ? (room.geometry || []).slice(0, 48).map(g => {
+        // audit7: NO truncation — every geometry segment and icon the
+        // room really has is drawn (slice(0,48)/slice(0,4) silently
+        // dropped platforms/shrines in dense rooms).
+        const segs = known && visited ? (room.geometry || []).map(g => {
           const r = room.rect;
           const lx = (g.at[0] - r.nx) / r.nw * 100, ly = (g.at[1] - r.ny) / r.nh * 100;
           const sw = Math.max(2, g.size[0] / r.nw * 100), sh = Math.max(3, g.size[1] / r.nh * 100);
           return `<span style="position:absolute;left:${lx}%;top:${ly}%;width:${sw}%;height:${sh}%;background:${g.solid ? '#d8c9a0' : '#8fa8c8'};opacity:.75;border-radius:1px"></span>`;
         }).join('') : '';
-        const ico = !known ? '' : (room.icons || [])
-          .filter(i2 => i2.kind !== 'secret' || !i2.found)
-          .slice(0, 4).map((i2, k) => {
+        const roomIcons = !known ? [] : (room.icons || [])
+          .filter(i2 => i2.kind !== 'secret' || !i2.found);
+        const icoSize = roomIcons.length > 6 ? 9 : roomIcons.length > 4 ? 11 : 13;
+        const ico = roomIcons.map(i2 => {
             const [sym, col] = MAP_ICO[i2.kind] || MAP_ICO.secret;
             const dim = (i2.kind === 'shrine' && !i2.lit) || i2.dead;
             const r = room.rect;
             const ix = Math.min(88, Math.max(8, (i2.at[0] - r.nx) / r.nw * 100));
             const iy = Math.min(88, Math.max(10, (i2.at[1] - r.ny) / r.nh * 100));
-            return `<svg class="wd-roomIco" style="color:${col};opacity:${dim ? .45 : 1};left:${ix}%;top:${iy}%;width:13px;height:13px"><use href="#${sym}"/></svg>`;
+            return `<svg class="wd-roomIco" style="color:${col};opacity:${dim ? .45 : 1};left:${ix}%;top:${iy}%;width:${icoSize}px;height:${icoSize}px"><use href="#${sym}"/></svg>`;
           }).join('');
         return `<button type="button" data-mapregion="${id}"
           class="wd-room ${known ? '' : 'undisc'} ${known && !visited ? 'unvisited' : ''} ${cur ? 'cur' : ''}"
@@ -1013,9 +1118,10 @@ function renderMap() {
       </div>
       <div class="wd-mapStage">${MAP_PAINT}
         <div class="wd-mapWorld" id="wdMapWorld"
-          style="transform:scale(${mapZoom});transform-origin:${mapZoom > 1 ? '50% 55%' : '50% 50%'}">
+          style="transform:translate(${mapPan.x}px,${mapPan.y}px) scale(${mapZoom});transform-origin:50% 50%">
           ${roomsHtml}${playerMark}
         </div>
+        ${mapZoom > 1 ? `<div class="wd-mapPanHint">${fa() ? 'بکش تا جابه‌جا شود' : 'Drag to pan'}</div>` : ''}
         <div class="wd-mapCtl">
           <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
           <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
@@ -1047,11 +1153,48 @@ function renderMap() {
       b.onclick = () => { mapSel = b.dataset.mapregion; renderMap(); });
     $('mapBody').querySelectorAll('[data-zoom]').forEach(b =>
       b.onclick = () => {
-        if (b.dataset.zoom === 'in') mapZoom = Math.min(2.2, mapZoom + 0.45);
+        if (b.dataset.zoom === 'in') mapZoom = Math.min(2.6, mapZoom + 0.45);
         else if (b.dataset.zoom === 'out') mapZoom = Math.max(1, mapZoom - 0.45);
-        else { mapZoom = 1; mapSel = G.region; }
+        else { mapZoom = 1; mapPan = { x: 0, y: 0 }; mapSel = G.region; }
+        clampMapPan($('mapBody').querySelector('.wd-mapStage'));
         renderMap();
       });
+    // audit7 map pan: pointer-drag on the stage moves the zoomed world
+    // (transform only, no re-render per move); a real drag suppresses
+    // the region-button click it ends on. Wheel zooms around centre.
+    { const stage = $('mapBody').querySelector('.wd-mapStage');
+      const world = $('wdMapWorld');
+      if (stage && world) {
+        let drag = null, dragged = false;
+        stage.addEventListener('pointerdown', e => {
+          if (e.target.closest('[data-zoom]')) return;
+          drag = { x: e.clientX, y: e.clientY,
+            px: mapPan.x, py: mapPan.y }; dragged = false;
+        });
+        stage.addEventListener('pointermove', e => {
+          if (!drag || mapZoom <= 1) return;
+          const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+          if (!dragged && Math.hypot(dx, dy) < 6) return;
+          dragged = true;
+          world.style.transition = 'none'; // pan follows the finger 1:1
+          mapPan.x = drag.px + dx; mapPan.y = drag.py + dy;
+          clampMapPan(stage);
+          world.style.transform =
+            `translate(${mapPan.x}px,${mapPan.y}px) scale(${mapZoom})`;
+        });
+        const endDrag = () => { drag = null; };
+        stage.addEventListener('pointerup', endDrag);
+        stage.addEventListener('pointercancel', endDrag);
+        stage.addEventListener('click', e => {
+          if (dragged) { e.preventDefault(); e.stopPropagation();
+            dragged = false; }
+        }, true);
+        stage.addEventListener('wheel', e => {
+          e.preventDefault();
+          mapZoom = clamp(mapZoom + (e.deltaY < 0 ? 0.3 : -0.3), 1, 2.6);
+          clampMapPan(stage); renderMap();
+        }, { passive: false });
+      } }
     $('mapBody').querySelectorAll('[data-travel]').forEach(b =>
       b.onclick = async () => { const t = fastTravelTarget(G.progress, b.dataset.travel);
         if (!t) { toast(fa() ? 'زیارتگاه روشنی آنجا نیست' : 'No lit shrine there'); return; }
@@ -1103,25 +1246,62 @@ function bagToolbarHtml() {
       <select data-bagtool="filter" aria-label="${T('نمایش', 'Show')}">${opts(filterOpts, tool.filter)}</select></label>
   </div>`;
 }
-function cmpRow(label, mine, theirs, suffix = '') {
-  const d = mine - theirs;
-  const cls = d > 0 ? 'up' : d < 0 ? 'down' : 'same';
+function cmpRow(label, mine, theirs, suffix = '', invert = false) {
+  const d = Math.round((mine - theirs) * 10) / 10;
+  const good = invert ? d < 0 : d > 0, bad = invert ? d > 0 : d < 0;
+  const cls = good ? 'up' : bad ? 'down' : 'same';
   const arrow = d > 0 ? '▲' : d < 0 ? '▼' : '=';
   return `<div class="wd-cmpRow"><span>${label}</span>
     <span>${mine}${suffix} <span class="${cls}">${arrow}${d ? ' ' + Math.abs(d) : ''}</span></span></div>`;
 }
+// audit7: compare numbers are the REAL derived stats — same inputs as
+// player.js stats() (attrs/relics/skills/morality + this weapon's own
+// upgrade level, infusion, sockets, mastery, stance, set effects via
+// computeStats), not the raw base combo table. Parameterised so the
+// candidate weapon/relic set can be priced without equipping it.
+function statsFor(pr, weaponId, relics = pr.relics) {
+  const attrs = { vit: 10 + (pr.attrs?.vit || 0),
+    end: 10 + (pr.attrs?.end || 0), str: 10 + (pr.attrs?.str || 0),
+    arc: 10 + (pr.attrs?.arc || 0) };
+  const ws = weaponStateOf(pr, weaponId);
+  const ex = pr.extras || {};
+  return computeStats({}, weaponId, relics || [], pr.skills || [],
+    attrs, P.mor, { upgradeLevel: ws.level, infusion: ws.infusion,
+      effectMaps: [socketEffects(ex.sockets || {}, weaponId),
+        setEffects(relics || []),
+        masteryEffects(weaponId,
+          masteryLevel(ex.mastery?.[weaponId] || 0)),
+        stanceEffects(ex.stance || 'balanced', P.mor)] });
+}
+const atkTotal = a => a.damage + (a.elementalDamage || 0);
 function weaponCompareHtml(pr, wSel) {
   const eq = WEAPONS[pr.weapon];
+  const mine = statsFor(pr, wSel.id);
+  const combo = mine.attacks.combo.reduce((t, c) => t + atkTotal(c), 0);
+  const phys = mine.attacks.combo.reduce((t, c) => t + c.damage, 0);
+  const elem = combo - phys;
+  const wState = weaponStateOf(pr, wSel.id);
+  const head = `<h5>${T('آسیب واقعی', 'Real damage')} · +${wState.level}` +
+    (wState.infusion
+      ? ' · ' + esc(INFUSIONS[wState.infusion].name[L()]) : '') +
+    ` · ${T('مقیاس', 'Scaling')} ×${mine.attackPower.toFixed(2)}</h5>
+    <div class="wd-cmpRow"><span>${T('کمبو (فیزیکی+عنصری)', 'Combo (phys+elem)')}</span>
+      <span>${combo} <span class="same">(${phys}${elem ? '+' + elem : ''})</span></span></div>
+    <div class="wd-cmpRow"><span>${T('ضربه سنگین', 'Heavy hit')}</span>
+      <span>${atkTotal(mine.attacks.heavy)}</span></div>`;
   if (!eq || eq.id === wSel.id)
-    return `<div class="wd-compare"><h5>${T('سلاح تجهیز شده', 'Equipped weapon')}</h5></div>`;
-  const sum = (w, k) => w.combo.reduce((t, c) => t + c[k], 0);
+    return `<div class="wd-compare">${head}</div>`;
+  const theirs = statsFor(pr, eq.id);
+  const tCombo = theirs.attacks.combo.reduce((t, c) => t + atkTotal(c), 0);
   const rng = w => Math.max(...w.combo.map(c => c.range));
-  return `<div class="wd-compare">
+  const stam = st => st.attacks.combo.reduce((t, c) => t + c.stamina, 0);
+  return `<div class="wd-compare">${head}
     <h5>${T('مقایسه با', 'Compared with')} ${esc(eq.name[L()])} ◆</h5>
-    ${cmpRow(T('آسیب کمبو', 'Combo damage'), sum(wSel, 'damage'), sum(eq, 'damage'))}
-    ${cmpRow(T('ضربه سنگین', 'Heavy hit'), wSel.heavy.damage, eq.heavy.damage)}
+    ${cmpRow(T('آسیب کمبو', 'Combo damage'), combo, tCombo)}
+    ${cmpRow(T('ضربه سنگین', 'Heavy hit'),
+      atkTotal(mine.attacks.heavy), atkTotal(theirs.attacks.heavy))}
     ${cmpRow(T('برد', 'Range'), rng(wSel), rng(eq))}
-    ${cmpRow(T('استقامت کمبو', 'Combo stamina'), sum(wSel, 'stamina'), sum(eq, 'stamina'))}
+    ${cmpRow(T('استقامت کمبو', 'Combo stamina'), stam(mine), stam(theirs), '', true)}
   </div>`;
 }
 function relicCompareHtml(pr, rSel, cap, used) {
@@ -1141,7 +1321,38 @@ function relicCompareHtml(pr, rSel, cap, used) {
   const rows = worn.filter(r => r.id !== rSel.id).map(r =>
     `<div class="wd-cmpRow"><span>◆ ${esc(r.name[L()])}</span>
       <span>${esc(relicFx(r))} · ◆${r.slotCost}</span></div>`).join('');
-  return `<div class="wd-compare">${head}${rows ||
+  // audit7 relic delta: real derived-stat change of wearing (or
+  // removing) this relic, priced through computeStats incl. set
+  // bonuses — not just the effect text. Shown even when it does not
+  // fit, labelled as the would-be change.
+  const before = statsFor(pr, pr.weapon, pr.relics);
+  const after = statsFor(pr, pr.weapon, eq
+    ? pr.relics.filter(id => id !== rSel.id)
+    : [...pr.relics, rSel.id]);
+  const deltaDefs = [
+    ['maxHp', T('جان', 'HP'), 0], ['maxStamina', T('استقامت', 'Stamina'), 0],
+    ['damageMul', T('ضریب آسیب', 'Damage ×'), 2],
+    ['defense', T('دفاع', 'Defense'), 2],
+    ['flaskHeal', T('درمان فلاسک', 'Flask heal'), 0],
+    ['moveSpeed', T('سرعت', 'Speed'), 0],
+    ['critChance', T('شانس ضربه بحرانی', 'Crit chance'), 2],
+    ['soulsGainMul', T('ضریب روح', 'Souls ×'), 2],
+    ['relicSlots', T('اسلات یادگار', 'Relic slots'), 0]];
+  const deltaRows = deltaDefs
+    .filter(([k]) => Math.abs(after[k] - before[k]) > 0.001)
+    .map(([k, label, dec]) => {
+      const d = after[k] - before[k];
+      const cls = d > 0 ? 'up' : 'down';
+      return `<div class="wd-cmpRow"><span>${label}</span>
+        <span>${before[k].toFixed(dec)} → ${after[k].toFixed(dec)}
+        <span class="${cls}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(dec)}</span></span></div>`;
+    }).join('');
+  const delta = `<h5>${eq ? T('با برداشتنش', 'If removed')
+      : fits ? T('با پوشیدنش', 'If worn')
+      : T('اگر جا می‌شد', 'If it fit')}</h5>` +
+    (deltaRows || `<div class="wd-cmpRow"><span>${
+      T('تغییر عددی ندارد', 'No numeric change')}</span></div>`);
+  return `<div class="wd-compare">${head}${delta}${rows ||
     `<div class="wd-cmpRow"><span>${T('هیچ یادگاری پوشیده نشده', 'Nothing worn yet')}</span></div>`}</div>`;
 }
 function renderBag() {
@@ -1158,21 +1369,27 @@ function renderBag() {
   if (!bagSel.item || !pr.items[bagSel.item])
     bagSel.item = itemEntries[0]?.[0] || null;
   // ---- weapons: icon slots + detail
-  const wSel = WEAPONS[bagSel.weapon];
-  const wOwned = wSel.id === 'none' || pr.weaponsOwned.includes(wSel.id);
-  const wState = weaponStateOf(pr, wSel.id);
-  const { socks } = socketRowHtml(pr, wSel.id);
   const wTool = bagTools.weapons;
+  const realCombo = id => statsFor(pr, id).attacks.combo
+    .reduce((t, c) => t + atkTotal(c), 0);
   const weaponList = Object.values(WEAPONS)
     .filter(w => wTool.filter === 'all' ||
       (wTool.filter === 'owned') === (w.id === 'none' || pr.weaponsOwned.includes(w.id)))
     .sort((a, b) => wTool.sort === 'name'
       ? a.name[L()].localeCompare(b.name[L()])
-      : wTool.sort === 'damage'
-        ? b.combo.reduce((t, c) => t + c.damage, 0) -
-          a.combo.reduce((t, c) => t + c.damage, 0)
+      : wTool.sort === 'damage' ? realCombo(b.id) - realCombo(a.id)
         : (pr.weaponsOwned.includes(b.id) ? 1 : 0) -
           (pr.weaponsOwned.includes(a.id) ? 1 : 0));
+  // audit7 filter/selection sync: if the filter hides the selected
+  // entry, selection moves to the first visible one — the detail pane
+  // must never describe an item the grid is not showing.
+  if (weaponList.length &&
+      !weaponList.some(w => w.id === bagSel.weapon))
+    bagSel.weapon = weaponList[0].id;
+  const wSel = WEAPONS[bagSel.weapon];
+  const wOwned = wSel.id === 'none' || pr.weaponsOwned.includes(wSel.id);
+  const wState = weaponStateOf(pr, wSel.id);
+  const { socks, sum: sockSum } = socketRowHtml(pr, wSel.id);
   const weaponSlots = weaponList.map(w => {
     const owned = w.id === 'none' || pr.weaponsOwned.includes(w.id);
     return `<button type="button" data-selweapon="${w.id}"
@@ -1186,7 +1403,8 @@ function renderBag() {
       ${wState.infusion ? chip(INFUSIONS[wState.infusion].name[L()]) : ''}
       ${pr.weapon === wSel.id ? chip(fa() ? 'تجهیز شده' : 'Equipped', 'good') : ''}</h4>
     <p>${esc(wSel.desc[L()])}</p>
-    <div style="margin-top:6px">${socks}</div>
+    <div style="margin-top:6px">${socks}${
+      sockSum.filled.length ? ' ' + fxChips(sockSum.effects) : ''}</div>
     ${weaponCompareHtml(pr, wSel)}
     <div class="wd-actions">${wOwned
       ? `<button type="button" class="wd-act gold" data-weapon="${wSel.id}" ${pr.weapon === wSel.id ? 'disabled' : ''}>${fa() ? 'تجهیز' : 'Equip'}</button>`
@@ -1212,6 +1430,9 @@ function renderBag() {
         : rTool.sort === 'cost' ? a.slotCost - b.slotCost
         : (pr.relicsOwned.includes(b.id) ? 1 : 0) -
           (pr.relicsOwned.includes(a.id) ? 1 : 0));
+  if (displayRelics.length &&
+      !displayRelics.some(r => r.id === bagSel.relic))
+    bagSel.relic = displayRelics[0].id; // filter/selection sync (audit7)
   const relicGrid = (displayRelics.length ? displayRelics : []).map(r => {
     const owned = pr.relicsOwned.includes(r.id), eq = pr.relics.includes(r.id);
     return `<button type="button" data-selrelic="${r.id}"
@@ -1244,6 +1465,12 @@ function renderBag() {
             (RARITY_RANK[ITEMS[a[0]]?.rarity] || 0)
           : (ITEMS[a[0]]?.name[L()] || a[0])
               .localeCompare(ITEMS[b[0]]?.name[L()] || b[0]));
+  // filter/selection sync (audit7): hidden selection -> first visible;
+  // empty filter -> no selection, detail says so instead of lying.
+  if (displayItems.length &&
+      !displayItems.some(([id]) => id === bagSel.item))
+    bagSel.item = displayItems[0][0];
+  if (!displayItems.length && iTool.filter !== 'all') bagSel.item = null;
   const padCount = Math.max(16, Math.ceil(displayItems.length / 8) * 8);
   const itemGrid = displayItems.map(([id, n]) =>
     `<button type="button" data-selitem="${id}"
@@ -1270,6 +1497,9 @@ function renderBag() {
         ${it.effect ? `<button type="button" class="wd-act gold" data-use="${id}">${fa() ? 'مصرف' : 'Use'}</button>` : ''}
         ${sp ? `<button type="button" class="wd-act" data-sell="${id}">${fa() ? 'فروش' : 'Sell'} · ✦ ${sp}</button>` : ''}
         ${soulChoices}</div></div>`;
+  } else if (!displayItems.length && itemEntries.length) {
+    itemDetail = `<div class="wd-lore"><h4>${fa() ? 'چیزی با این فیلتر نیست' : 'Nothing matches this filter'}</h4>
+      <p>${fa() ? 'فیلتر نمایش را عوض کن تا بقیهٔ کیف دیده شود.' : 'Change the Show filter to see the rest of the bag.'}</p></div>`;
   } else {
     itemDetail = `<div class="wd-lore"><h4>${fa() ? 'کیف خالی است' : 'The bag is empty'}</h4>
       <p>${fa() ? 'در راه، چیزهایی برای برداشتن پیدا می‌کنی.' : 'The road will provide things worth carrying.'}</p></div>`;
@@ -1615,7 +1845,7 @@ function applyEffect(effect) {
           (QUESTS.find(q => q.id === b)?.title[L()] || b));
         questEvent({ type: 'talk', npc: curNpc?.id }); } }
     else if (kind === 'item' && a === 'give' && pr) {
-      pr.items[b] = (pr.items[b] || 0) + 1;
+      { const g = grantItem(pr, b, 1, { overflowSouls: true }); P.souls += g.soulsDelta; }
       questEvent({ type: 'collect', item: b, count: 1 }); }
     else if (kind === 'shop') setTimeout(() => openShop(a), 60);
     else if (kind === 'map' && a === 'unlock' && pr && !pr.discovered.includes(b))
@@ -1698,8 +1928,10 @@ export function openShop(npcId) {
   $('shopBody').querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
     const price = +b.dataset.price;
     if (P.souls < price) { fail(); return; }
+    if (!canGrantItem(pr, b.dataset.buy, 1).ok) {
+      toast(fa ? 'کیف پر است' : 'Bag full'); return; }
     P.souls -= price;
-    pr.items[b.dataset.buy] = (pr.items[b.dataset.buy] || 0) + 1;
+    grantItem(pr, b.dataset.buy, 1);
     questEvent({ type: 'collect', item: b.dataset.buy, count: 1 });
     toast(fa ? 'خریده شد' : 'Purchased'); openShop(npcId); saveProgress(); });
   $('shopBody').querySelectorAll('[data-attr]').forEach(b => b.onclick = () => {
@@ -1824,7 +2056,7 @@ export function bind() {
   applyTouchVars();
 }
 export function initMenu() {
-  injectWd71Style(); syncLangBits();
+  injectWd71Style(); syncLangBits(); bindTouchEditor();
   G.slot = clamp(+store.get('wd-slot') || 0, 0, 2);
   bind();
   $('flasks').innerHTML = '<div class="flask"></div>'.repeat(3);
@@ -1932,10 +2164,12 @@ export function initMenu() {
       if (bus === 'dialogue') played = playDialogue('pilgrim');
       else if (bus === 'ui') { sfx.ui(); played = true; }
       else if (bus === 'sfx') played = playSfx('sfx/clang-1', { bus: 'sfx' });
-      else if (bus === 'ambience')
-        played = playSfx('sfx/shrine', { bus: 'ambience', jitter: false });
-      else if (bus === 'music')
-        played = playSfx('sfx/soul', { bus: 'music', jitter: false });
+      else if (bus === 'ambience' || bus === 'music') {
+        played = true; // real stems, async load
+        playTestBus(bus).then(r => { if (!r) {
+          const stat = $('audioTestStat');
+          if (stat) stat.textContent = T('هنوز در حال آماده‌سازی است، دوباره بزنید',
+            'still preparing — tap again'); } }); }
       const st = audioState(), vol = getBusVolumes();
       const stat = $('audioTestStat');
       if (stat) stat.textContent =
@@ -2008,8 +2242,18 @@ function renderBagExtras(pr) {
         pr.relicsOwned.includes(id) ? 'color:#cfc2a0' : 'opacity:.45'}">${
         pr.relics.includes(id) ? '◆' : '◇'} ${esc(RELICS[id]?.name[L()] || id)}</span>`
       ).join(' · ');
+    // audit7 set progress: worn/owned counts + exactly what the next
+    // tier needs (pieces worn, not just owned, activate a set).
+    const ownedN = def.pieces.filter(id =>
+      pr.relicsOwned.includes(id)).length;
+    const nextTier = sp.activeTier >= 3 ? 0 : sp.activeTier >= 2 ? 3 : 2;
+    const progressLine = nextTier
+      ? T(`پوشیده ${sp.pieces}/${sp.total} · داشته ${ownedN}/${sp.total} · ${nextTier - sp.pieces} تکهٔ پوشیدهٔ دیگر تا پاداش ${nextTier} تکه`,
+          `Worn ${sp.pieces}/${sp.total} · owned ${ownedN}/${sp.total} · wear ${nextTier - sp.pieces} more for the ${nextTier}-piece bonus`)
+      : T(`کامل — هر ${sp.total} تکه پوشیده شده`,
+          `Complete — all ${sp.total} pieces worn`);
     return `<div class="cell ${sp.activeTier ? 'sel' : ''}"><b>✦ ${esc(def.name[L()])} ${pips(sp.pieces, sp.total)}</b>
-      ${pieces}<br>
+      ${pieces}<br><span style="color:#cfc2a0">${progressLine}</span><br>
       ${chip(T('۲ تکه', '2 pieces') + ': ' + formatEffects(def.bonuses[2], L()).join('، '), sp.activeTier >= 2 ? 'good' : 'dim')}
       ${chip(T('۳ تکه', '3 pieces') + ': ' + formatEffects(def.bonuses[3], L()).join('، '), sp.activeTier >= 3 ? 'good' : 'dim')}
       ${sp.activeTier ? `<br><b style="display:inline">${T('فعال', 'Active')}:</b> ${fxChips(sp.effects)}` : ''}</div>`;
@@ -2019,6 +2263,24 @@ function renderBagExtras(pr) {
     `<div class="wd-split"><span><b>${esc(REGION_NAMES[d.region][fa() ? 0 : 1])}</b>
      · ${esc(itemName(d.item))}</span><span class="gold">${Math.round(d.chance * 100)}%</span></div>`).join('');
 
+  // audit7 build presets: 3 slots (weapon + worn relics + stance),
+  // stored locally (wd-build-presets) so no save-schema change is
+  // needed; loading only equips what is still owned and fits slots.
+  const presets = store.getJSON('wd-build-presets', [null, null, null]);
+  const presetCards = [0, 1, 2].map(i => {
+    const bp = Array.isArray(presets) ? presets[i] : null;
+    const desc = bp && WEAPONS[bp.weapon]
+      ? `${esc(WEAPONS[bp.weapon].name[L()])} · ${(bp.relics || [])
+          .filter(id => RELICS[id])
+          .map(id => esc(RELICS[id].name[L()])).join(' · ') ||
+          T('بدون یادگار', 'no relics')}`
+      : T('خالی — ساخت فعلی را ذخیره کن', 'Empty — save the current build');
+    return `<div class="cell ${bp ? '' : 'dim'}"><b>◆ ${T('ساخت', 'Build')} ${i + 1}</b>
+      <br>${desc}<br>
+      <button data-bpsave="${i}">${T('ذخیرهٔ فعلی', 'Save current')}</button>
+      ${bp ? `<button data-bpload="${i}">${T('بارگذاری', 'Load')}</button>
+      <button data-bpdel="${i}">${T('حذف', 'Delete')}</button>` : ''}</div>`;
+  }).join('');
   body.insertAdjacentHTML('beforeend',
     secHead('⚔', T('حالت جنگی و سلاح', 'Stance & Weapon')) +
     `<div class="grid"><div class="cell"><b>${esc(WEAPONS[pr.weapon].name[L()])} ${tierBadge(ws.level)}</b>
@@ -2029,6 +2291,8 @@ function renderBagExtras(pr) {
         : T('متوازن', 'Balanced')))}
       ${chip(T('مسیر', 'Path') + ': ' + morStance.name[L()])}
       <br><button data-stance="1">${T('تغییر حالت جنگی (T)', 'Toggle stance (T)')}</button></div></div>` +
+    secHead('◆', T('ساخت‌های ذخیره‌شده', 'Build Presets')) +
+    `<div class="grid">${presetCards}</div>` +
     secHead('✦', T('مجموعه‌های یادگار', 'Relic Sets')) +
     `<div class="grid">${sets}</div>` +
     secHead('⚒', T('ساخت در راه', 'Field Crafting')) +
@@ -2044,6 +2308,37 @@ function renderBagExtras(pr) {
       ? T('تهاجمی', 'Aggressive') : T('متوازن', 'Balanced')));
     renderBag(); saveProgress();
   };
+  const writePresets = list =>
+    store.setJSON('wd-build-presets', list.slice(0, 3));
+  body.querySelectorAll('[data-bpsave]').forEach(b => b.onclick = () => {
+    const list = store.getJSON('wd-build-presets', [null, null, null]);
+    list[+b.dataset.bpsave] = { weapon: pr.weapon,
+      relics: [...pr.relics], stance };
+    writePresets(list);
+    toast(T('ساخت ذخیره شد', 'Build saved')); renderBag();
+  });
+  body.querySelectorAll('[data-bpload]').forEach(b => b.onclick = () => {
+    const bp = (store.getJSON('wd-build-presets', []) || [])
+      [+b.dataset.bpload];
+    if (!bp) return;
+    if (WEAPONS[bp.weapon] &&
+        (bp.weapon === 'none' || pr.weaponsOwned.includes(bp.weapon)))
+      pr.weapon = bp.weapon;
+    let worn = [];
+    for (const id of bp.relics || []) {
+      if (!RELICS[id] || !pr.relicsOwned.includes(id)) continue;
+      const r = equipRelic(worn, id, stats().relicSlots);
+      if (r.ok) worn = r.equipped;
+    }
+    pr.relics = worn;
+    if (bp.stance) ex.stance = bp.stance;
+    applyStats(); toast(T('ساخت بارگذاری شد', 'Build loaded'));
+    renderBag(); saveProgress();
+  });
+  body.querySelectorAll('[data-bpdel]').forEach(b => b.onclick = () => {
+    const list = store.getJSON('wd-build-presets', [null, null, null]);
+    list[+b.dataset.bpdel] = null; writePresets(list); renderBag();
+  });
   bindCraft(body, renderBag);
 }
 function renderJournalExtras(pr) {
@@ -2191,7 +2486,11 @@ function renderShrineExtras(pr, shrine) {
     const { ws, sum, socks } = socketRowHtml(pr, wid);
     const gemBtns = Object.values(GEMS).map(g => {
       const have = pr.items[g.fromItem] || 0;
-      return `<button data-socket="${wid}:${g.id}" ${have && sum.empty ? '' : 'disabled'}
+      // audit7 socket preview: buttons stay enabled so hover/focus can
+      // preview even an unavailable gem; click explains why it cannot
+      // be socketed instead of a dead disabled button.
+      return `<button data-socket="${wid}:${g.id}" data-sockprev="${wid}:${g.id}"
+        class="${have && sum.empty ? '' : 'dim'}"
         title="${esc(formatEffects(g.effects, L()).join('، '))}">${gemSvg(GEM_COLORS[g.id], 14)}${esc(g.name[L()])} (${have})</button>`;
     }).join(' ');
     const unsock = sum.filled.map((g, i) =>
@@ -2201,7 +2500,10 @@ function renderShrineExtras(pr, shrine) {
       ${sum.filled.length ? '<br>' + fxChips(sum.effects) : ''}
       ${!sum.cap ? `<br><span style="color:#a99c7d">${T('خانهٔ گوهر با ارتقای +۲ باز می‌شود (دومین خانه +۴).',
         'A gem socket opens at upgrade +2 (second at +4).')}</span>` : ''}
-      <br>${gemBtns}${unsock ? '<br>' + unsock : ''}</div>`;
+      <br>${gemBtns}${unsock ? '<br>' + unsock : ''}
+      <div class="wd-sockPrev" id="sockPrev-${wid}">${T(
+        'روی گوهر نگه دار تا اثرش پیش‌نمایش شود',
+        'Hover or focus a gem to preview its effect')}</div></div>`;
   }).join('');
   const totalAttrs = Object.values(pr.attrs).reduce((a, b) => a + b, 0);
   const attrNames = { vit: T('توان', 'Vitality'), end: T('استقامت', 'Endurance'),
@@ -2228,10 +2530,43 @@ function renderShrineExtras(pr, shrine) {
      ${T('ده موج؛ بهترین موج تو', 'Ten waves; your best wave')} ${ex.arenaBestWave || 0}/10
      <br><button data-shrine-arena="1">${T('ورود به میدان', 'Enter the arena')}</button>
      <button data-shrine-journal="1">${T('چالش‌ها و اسپیدران', 'Challenges & speedrun')}</button></div></div>`);
+  // audit7 socket preview: priced through statsFor with a hypothetical
+  // socket list, so the combo-damage delta is the real derived change.
+  body.querySelectorAll('[data-sockprev]').forEach(b => {
+    const showPrev = () => {
+      const [wid, gid] = b.dataset.sockprev.split(':');
+      const g = GEMS[gid], host = $('sockPrev-' + wid);
+      if (!g || !host) return;
+      const comboOf = st => st.attacks.combo
+        .reduce((t, c) => t + atkTotal(c), 0);
+      const before = comboOf(statsFor(pr, wid));
+      const hypo = { ...pr, extras: { ...ex,
+        sockets: { ...(ex.sockets || {}),
+          [wid]: [...((ex.sockets || {})[wid] || []), gid] } } };
+      const after = comboOf(statsFor(hypo, wid));
+      const { sum } = socketRowHtml(pr, wid);
+      host.innerHTML = `◆ ${esc(g.name[L()])}: ` +
+        esc(formatEffects(g.effects, L()).join('، ')) +
+        ` · ${T('کمبو', 'Combo')} ${before} → ${after}` +
+        (after !== before
+          ? ` <span class="${after > before ? 'up' : 'down'}">${
+              after > before ? '▲' : '▼'} ${Math.abs(after - before)}</span>`
+          : '') +
+        (!sum.cap ? ' · ' + T('خانه‌ای باز نیست', 'no socket open yet')
+          : !sum.empty ? ' · ' + T('خانهٔ خالی نیست', 'no empty socket')
+          : !(pr.items[g.fromItem] > 0)
+            ? ' · ' + T('ماده‌اش را نداری', 'material not owned') : '');
+    };
+    b.addEventListener('mouseenter', showPrev);
+    b.addEventListener('focus', showPrev);
+  });
   body.querySelectorAll('[data-socket]').forEach(b => b.onclick = () => {
     const [wid, gid] = b.dataset.socket.split(':');
     const g = GEMS[gid];
-    if (!(pr.items[g.fromItem] > 0)) return;
+    if (!(pr.items[g.fromItem] > 0)) {
+      toast(T('مادهٔ این گوهر را نداری', 'You lack this gem’s material'));
+      return;
+    }
     const r = socketGem(ex.sockets, wid, gid, weaponStateOf(pr, wid).level);
     if (!r.ok) { toast(T('خانهٔ خالی نیست', 'No empty socket')); return; }
     pr.items[g.fromItem]--; if (pr.items[g.fromItem] <= 0) delete pr.items[g.fromItem];

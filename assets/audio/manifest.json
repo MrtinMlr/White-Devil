@@ -1,143 +1,222 @@
 {
- "version": 1,
+ "version": 2,
  "generatedBy": "tools/render-audio.py",
- "count": 143,
- "totalBytes": 19017101,
+ "loudness": {
+  "method": "post-decode: ffmpeg 48k float, native channels; BS.1770 gated integrated LUFS; true peak 4x oversampled",
+  "truePeakCeilingDb": -1.0
+ },
+ "count": 145,
+ "totalBytes": 17818711,
  "assets": {
   "ambience/abyss-creatures": {
    "file": "ambience/abyss-creatures.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 174319,
-   "note": ""
+   "bytes": 196910,
+   "note": "reversed-choir whispers at the edge of hearing",
+   "peakDb": -13.28,
+   "rmsDb": -30.98,
+   "truePeakDb": -13.27,
+   "lufs": -27.29,
+   "decodedDuration": 28.0
   },
   "ambience/abyss-tone": {
    "file": "ambience/abyss-tone.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 198599,
-   "note": ""
+   "bytes": 250914,
+   "note": "crystal chimes + deep heartbeat pulses",
+   "peakDb": -14.41,
+   "rmsDb": -30.02,
+   "truePeakDb": -14.4,
+   "lufs": -27.86,
+   "decodedDuration": 28.0
   },
   "ambience/abyss-wind": {
    "file": "ambience/abyss-wind.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 152968,
-   "note": ""
+   "bytes": 382172,
+   "note": "void air: slow detuned sub swells, no weather",
+   "peakDb": -18.53,
+   "rmsDb": -28.74,
+   "truePeakDb": -18.52,
+   "lufs": -29.58,
+   "decodedDuration": 28.0
   },
   "ambience/ashen-creatures": {
    "file": "ambience/ashen-creatures.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 218388,
-   "note": ""
+   "bytes": 176782,
+   "note": "forge fire crackle + chain clinks",
+   "peakDb": -16.75,
+   "rmsDb": -31.47,
+   "truePeakDb": -16.7,
+   "lufs": -32.65,
+   "decodedDuration": 28.0
   },
   "ambience/ashen-tone": {
    "file": "ambience/ashen-tone.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 246030,
-   "note": ""
+   "bytes": 293428,
+   "note": "furnace rumble + distant hammer on anvil",
+   "peakDb": -10.33,
+   "rmsDb": -29.99,
+   "truePeakDb": -10.29,
+   "lufs": -26.16,
+   "decodedDuration": 28.0
   },
   "ambience/ashen-wind": {
    "file": "ambience/ashen-wind.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 161050,
-   "note": ""
+   "bytes": 180628,
+   "note": "ash-laden wind over battlements",
+   "peakDb": -9.99,
+   "rmsDb": -25.99,
+   "truePeakDb": -9.99,
+   "lufs": -23.43,
+   "decodedDuration": 28.0
   },
   "ambience/cathedral-creatures": {
    "file": "ambience/cathedral-creatures.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 170037,
-   "note": ""
+   "bytes": 195565,
+   "note": "doves fluttering in the rafters + faint whispers",
+   "peakDb": -12.24,
+   "rmsDb": -30.99,
+   "truePeakDb": -12.23,
+   "lufs": -27.57,
+   "decodedDuration": 28.0
   },
   "ambience/cathedral-tone": {
    "file": "ambience/cathedral-tone.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 299937,
-   "note": ""
+   "bytes": 212049,
+   "note": "stone room tone, organ pedal hum, far bell",
+   "peakDb": -18.9,
+   "rmsDb": -30.03,
+   "truePeakDb": -18.89,
+   "lufs": -28.17,
+   "decodedDuration": 28.0
   },
   "ambience/cathedral-wind": {
    "file": "ambience/cathedral-wind.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 193690,
-   "note": ""
+   "bytes": 186673,
+   "note": "cold air moving through broken stained glass",
+   "peakDb": -12.62,
+   "rmsDb": -27.99,
+   "truePeakDb": -12.61,
+   "lufs": -25.25,
+   "decodedDuration": 28.0
   },
   "ambience/crimson-creatures": {
    "file": "ambience/crimson-creatures.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 260494,
-   "note": ""
+   "bytes": 286432,
+   "note": "crows + insect shimmer",
+   "peakDb": -10.21,
+   "rmsDb": -29.98,
+   "truePeakDb": -10.18,
+   "lufs": -24.97,
+   "decodedDuration": 28.0
   },
   "ambience/crimson-tone": {
    "file": "ambience/crimson-tone.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 167519,
-   "note": ""
+   "bytes": 184572,
+   "note": "sap drips + thorn-branch creaks",
+   "peakDb": -10.3,
+   "rmsDb": -30.98,
+   "truePeakDb": -10.29,
+   "lufs": -27.59,
+   "decodedDuration": 28.0
   },
   "ambience/crimson-wind": {
    "file": "ambience/crimson-wind.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 156389,
-   "note": ""
+   "bytes": 192046,
+   "note": "wind through thorn canopy, leaves",
+   "peakDb": -10.8,
+   "rmsDb": -26.98,
+   "truePeakDb": -10.77,
+   "lufs": -22.54,
+   "decodedDuration": 28.0
   },
   "ambience/frostfall-creatures": {
    "file": "ambience/frostfall-creatures.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 219864,
-   "note": ""
+   "bytes": 238606,
+   "note": "distant wolf howls + ice cracks",
+   "peakDb": -11.7,
+   "rmsDb": -30.0,
+   "truePeakDb": -11.7,
+   "lufs": -25.72,
+   "decodedDuration": 28.0
   },
   "ambience/frostfall-tone": {
    "file": "ambience/frostfall-tone.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 181558,
-   "note": ""
+   "bytes": 203508,
+   "note": "low snowfield rumble + meltwater drips",
+   "peakDb": -10.15,
+   "rmsDb": -30.96,
+   "truePeakDb": -10.13,
+   "lufs": -25.79,
+   "decodedDuration": 28.0
   },
   "ambience/frostfall-wind": {
    "file": "ambience/frostfall-wind.ogg",
    "category": "ambience",
-   "duration": 28.006,
+   "duration": 28.0,
    "channels": 2,
    "loop": true,
-   "bytes": 160312,
-   "note": ""
+   "bytes": 177269,
+   "note": "arctic wind gusts over snowfields",
+   "peakDb": -10.42,
+   "rmsDb": -25.99,
+   "truePeakDb": -10.41,
+   "lufs": -23.53,
+   "decodedDuration": 28.0
   },
   "dialogue/react-accept": {
    "file": "dialogue/react-accept.ogg",
@@ -147,8 +226,11 @@
    "loop": false,
    "bytes": 7436,
    "note": "NPC reaction: accept",
-   "peakDb": -8.0,
-   "rmsDb": -22.08
+   "peakDb": -8.05,
+   "rmsDb": -22.19,
+   "truePeakDb": -8.04,
+   "lufs": -21.67,
+   "decodedDuration": 1.175
   },
   "dialogue/react-gasp": {
    "file": "dialogue/react-gasp.ogg",
@@ -158,8 +240,11 @@
    "loop": false,
    "bytes": 6658,
    "note": "NPC reaction: gasp",
-   "peakDb": -8.0,
-   "rmsDb": -22.66
+   "peakDb": -8.17,
+   "rmsDb": -22.81,
+   "truePeakDb": -8.16,
+   "lufs": -22.57,
+   "decodedDuration": 1.015
   },
   "dialogue/react-greet": {
    "file": "dialogue/react-greet.ogg",
@@ -169,8 +254,11 @@
    "loop": false,
    "bytes": 8341,
    "note": "NPC reaction: greet",
-   "peakDb": -8.0,
-   "rmsDb": -22.22
+   "peakDb": -7.91,
+   "rmsDb": -22.3,
+   "truePeakDb": -7.9,
+   "lufs": -21.87,
+   "decodedDuration": 1.335
   },
   "dialogue/react-hurt": {
    "file": "dialogue/react-hurt.ogg",
@@ -180,8 +268,11 @@
    "loop": false,
    "bytes": 7596,
    "note": "NPC reaction: hurt",
-   "peakDb": -8.05,
-   "rmsDb": -21.0
+   "peakDb": -8.37,
+   "rmsDb": -21.1,
+   "truePeakDb": -8.36,
+   "lufs": -20.58,
+   "decodedDuration": 1.175
   },
   "dialogue/react-laugh": {
    "file": "dialogue/react-laugh.ogg",
@@ -191,8 +282,11 @@
    "loop": false,
    "bytes": 10246,
    "note": "NPC reaction: laugh",
-   "peakDb": -8.0,
-   "rmsDb": -21.56
+   "peakDb": -8.04,
+   "rmsDb": -21.58,
+   "truePeakDb": -8.03,
+   "lufs": -21.08,
+   "decodedDuration": 1.655
   },
   "dialogue/react-refuse": {
    "file": "dialogue/react-refuse.ogg",
@@ -202,8 +296,11 @@
    "loop": false,
    "bytes": 8358,
    "note": "NPC reaction: refuse",
-   "peakDb": -8.0,
-   "rmsDb": -21.0
+   "peakDb": -7.72,
+   "rmsDb": -21.07,
+   "truePeakDb": -7.71,
+   "lufs": -20.59,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-confessor-1": {
    "file": "dialogue/voice-confessor-1.ogg",
@@ -213,8 +310,11 @@
    "loop": false,
    "bytes": 8150,
    "note": "NPC blip: confessor, soft & veiled v1",
-   "peakDb": -8.0,
-   "rmsDb": -23.08
+   "peakDb": -8.06,
+   "rmsDb": -23.27,
+   "truePeakDb": -8.05,
+   "lufs": -23.24,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-confessor-2": {
    "file": "dialogue/voice-confessor-2.ogg",
@@ -224,8 +324,11 @@
    "loop": false,
    "bytes": 8153,
    "note": "NPC blip: confessor, soft & veiled v2",
-   "peakDb": -9.4,
-   "rmsDb": -21.0
+   "peakDb": -9.29,
+   "rmsDb": -21.18,
+   "truePeakDb": -9.29,
+   "lufs": -21.26,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-confessor-3": {
    "file": "dialogue/voice-confessor-3.ogg",
@@ -235,8 +338,11 @@
    "loop": false,
    "bytes": 9037,
    "note": "NPC blip: confessor, soft & veiled v3",
-   "peakDb": -8.0,
-   "rmsDb": -21.09
+   "peakDb": -8.26,
+   "rmsDb": -21.13,
+   "truePeakDb": -8.26,
+   "lufs": -21.11,
+   "decodedDuration": 1.495
   },
   "dialogue/voice-knight-1": {
    "file": "dialogue/voice-knight-1.ogg",
@@ -246,8 +352,11 @@
    "loop": false,
    "bytes": 7991,
    "note": "NPC blip: wounded knight, low & weary v1",
-   "peakDb": -8.0,
-   "rmsDb": -23.21
+   "peakDb": -8.19,
+   "rmsDb": -23.22,
+   "truePeakDb": -8.18,
+   "lufs": -23.09,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-knight-2": {
    "file": "dialogue/voice-knight-2.ogg",
@@ -257,8 +366,11 @@
    "loop": false,
    "bytes": 8172,
    "note": "NPC blip: wounded knight, low & weary v2",
-   "peakDb": -8.0,
-   "rmsDb": -21.71
+   "peakDb": -8.09,
+   "rmsDb": -21.76,
+   "truePeakDb": -8.09,
+   "lufs": -21.5,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-knight-3": {
    "file": "dialogue/voice-knight-3.ogg",
@@ -268,8 +380,11 @@
    "loop": false,
    "bytes": 9001,
    "note": "NPC blip: wounded knight, low & weary v3",
-   "peakDb": -8.0,
-   "rmsDb": -22.65
+   "peakDb": -8.03,
+   "rmsDb": -22.88,
+   "truePeakDb": -8.02,
+   "lufs": -22.64,
+   "decodedDuration": 1.495
   },
   "dialogue/voice-mirror-1": {
    "file": "dialogue/voice-mirror-1.ogg",
@@ -279,8 +394,11 @@
    "loop": false,
    "bytes": 8156,
    "note": "NPC blip: mirror-self, detuned double v1",
-   "peakDb": -8.0,
-   "rmsDb": -22.62
+   "peakDb": -8.01,
+   "rmsDb": -22.97,
+   "truePeakDb": -8.01,
+   "lufs": -22.52,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-mirror-2": {
    "file": "dialogue/voice-mirror-2.ogg",
@@ -290,8 +408,11 @@
    "loop": false,
    "bytes": 8219,
    "note": "NPC blip: mirror-self, detuned double v2",
-   "peakDb": -8.0,
-   "rmsDb": -22.38
+   "peakDb": -8.11,
+   "rmsDb": -22.71,
+   "truePeakDb": -8.11,
+   "lufs": -22.27,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-mirror-3": {
    "file": "dialogue/voice-mirror-3.ogg",
@@ -301,8 +422,11 @@
    "loop": false,
    "bytes": 9160,
    "note": "NPC blip: mirror-self, detuned double v3",
-   "peakDb": -8.0,
-   "rmsDb": -22.2
+   "peakDb": -8.16,
+   "rmsDb": -22.55,
+   "truePeakDb": -8.16,
+   "lufs": -22.03,
+   "decodedDuration": 1.495
   },
   "dialogue/voice-pilgrim-1": {
    "file": "dialogue/voice-pilgrim-1.ogg",
@@ -312,8 +436,11 @@
    "loop": false,
    "bytes": 8293,
    "note": "NPC blip: pilgrim, mid & breathy v1",
-   "peakDb": -8.0,
-   "rmsDb": -21.18
+   "peakDb": -7.87,
+   "rmsDb": -21.57,
+   "truePeakDb": -7.86,
+   "lufs": -21.09,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-pilgrim-2": {
    "file": "dialogue/voice-pilgrim-2.ogg",
@@ -323,8 +450,11 @@
    "loop": false,
    "bytes": 8327,
    "note": "NPC blip: pilgrim, mid & breathy v2",
-   "peakDb": -8.0,
-   "rmsDb": -21.95
+   "peakDb": -8.09,
+   "rmsDb": -22.06,
+   "truePeakDb": -8.08,
+   "lufs": -21.63,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-pilgrim-3": {
    "file": "dialogue/voice-pilgrim-3.ogg",
@@ -334,8 +464,11 @@
    "loop": false,
    "bytes": 9158,
    "note": "NPC blip: pilgrim, mid & breathy v3",
-   "peakDb": -8.0,
-   "rmsDb": -21.67
+   "peakDb": -8.17,
+   "rmsDb": -21.69,
+   "truePeakDb": -8.16,
+   "lufs": -21.1,
+   "decodedDuration": 1.495
   },
   "dialogue/voice-smith-1": {
    "file": "dialogue/voice-smith-1.ogg",
@@ -345,8 +478,11 @@
    "loop": false,
    "bytes": 7998,
    "note": "NPC blip: smith, gravel-deep v1",
-   "peakDb": -8.0,
-   "rmsDb": -23.67
+   "peakDb": -8.08,
+   "rmsDb": -23.87,
+   "truePeakDb": -8.08,
+   "lufs": -23.81,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-smith-2": {
    "file": "dialogue/voice-smith-2.ogg",
@@ -356,8 +492,11 @@
    "loop": false,
    "bytes": 7976,
    "note": "NPC blip: smith, gravel-deep v2",
-   "peakDb": -8.0,
-   "rmsDb": -23.5
+   "peakDb": -7.96,
+   "rmsDb": -23.7,
+   "truePeakDb": -7.96,
+   "lufs": -23.65,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-smith-3": {
    "file": "dialogue/voice-smith-3.ogg",
@@ -367,8 +506,11 @@
    "loop": false,
    "bytes": 8918,
    "note": "NPC blip: smith, gravel-deep v3",
-   "peakDb": -8.0,
-   "rmsDb": -22.97
+   "peakDb": -7.96,
+   "rmsDb": -23.18,
+   "truePeakDb": -7.96,
+   "lufs": -22.96,
+   "decodedDuration": 1.495
   },
   "dialogue/voice-witch-1": {
    "file": "dialogue/voice-witch-1.ogg",
@@ -378,8 +520,11 @@
    "loop": false,
    "bytes": 8708,
    "note": "NPC blip: thorn witch, high & nasal v1",
-   "peakDb": -8.0,
-   "rmsDb": -22.39
+   "peakDb": -8.25,
+   "rmsDb": -22.47,
+   "truePeakDb": -8.25,
+   "lufs": -21.87,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-witch-2": {
    "file": "dialogue/voice-witch-2.ogg",
@@ -389,8 +534,11 @@
    "loop": false,
    "bytes": 8613,
    "note": "NPC blip: thorn witch, high & nasal v2",
-   "peakDb": -8.0,
-   "rmsDb": -22.7
+   "peakDb": -7.97,
+   "rmsDb": -22.81,
+   "truePeakDb": -7.97,
+   "lufs": -22.16,
+   "decodedDuration": 1.335
   },
   "dialogue/voice-witch-3": {
    "file": "dialogue/voice-witch-3.ogg",
@@ -400,161 +548,249 @@
    "loop": false,
    "bytes": 9792,
    "note": "NPC blip: thorn witch, high & nasal v3",
-   "peakDb": -8.0,
-   "rmsDb": -21.12
+   "peakDb": -8.15,
+   "rmsDb": -21.18,
+   "truePeakDb": -8.14,
+   "lufs": -20.28,
+   "decodedDuration": 1.495
   },
   "music/abyss": {
    "file": "music/abyss.ogg",
    "category": "music",
-   "duration": 60.007,
+   "duration": 60.0,
    "channels": 2,
    "loop": true,
-   "bytes": 963873,
-   "note": ""
+   "bytes": 860006,
+   "note": "Bb locrian 48bpm explore \u2014 locrian reversed-string swells, sparse dissonant piano, sub pulses; the void",
+   "peakDb": -5.28,
+   "rmsDb": -19.0,
+   "truePeakDb": -5.27,
+   "lufs": -17.94,
+   "decodedDuration": 60.0
   },
   "music/abyss-boss": {
    "file": "music/abyss-boss.ogg",
    "category": "music",
-   "duration": 60.007,
+   "duration": 60.0,
    "channels": 2,
    "loop": true,
-   "bytes": 752787,
-   "note": ""
+   "bytes": 657703,
+   "note": "synced boss stem: half-time drums, choir cluster, bell tolls",
+   "peakDb": -3.55,
+   "rmsDb": -17.0,
+   "truePeakDb": -3.55,
+   "lufs": -15.34,
+   "decodedDuration": 60.0
   },
   "music/abyss-combat": {
    "file": "music/abyss-combat.ogg",
    "category": "music",
-   "duration": 60.007,
+   "duration": 60.0,
    "channels": 2,
    "loop": true,
-   "bytes": 965597,
-   "note": ""
+   "bytes": 718087,
+   "note": "synced combat stem: war drums + low-string ostinato",
+   "peakDb": -3.37,
+   "rmsDb": -18.55,
+   "truePeakDb": -3.36,
+   "lufs": -18.2,
+   "decodedDuration": 60.0
   },
   "music/ashen": {
    "file": "music/ashen.ogg",
    "category": "music",
-   "duration": 68.578,
+   "duration": 68.571,
    "channels": 2,
    "loop": true,
-   "bytes": 1036446,
-   "note": ""
+   "bytes": 978221,
+   "note": "C harmonic minor 84bpm explore \u2014 driving low strings, anvil strikes, war-drum pulse; besieged fortress",
+   "peakDb": -4.96,
+   "rmsDb": -19.0,
+   "truePeakDb": -4.96,
+   "lufs": -17.17,
+   "decodedDuration": 68.571
   },
   "music/ashen-boss": {
    "file": "music/ashen-boss.ogg",
    "category": "music",
-   "duration": 68.578,
+   "duration": 68.571,
    "channels": 2,
    "loop": true,
-   "bytes": 954387,
-   "note": ""
+   "bytes": 768579,
+   "note": "synced boss stem: half-time drums, choir cluster, bell tolls",
+   "peakDb": -3.48,
+   "rmsDb": -17.49,
+   "truePeakDb": -3.47,
+   "lufs": -16.19,
+   "decodedDuration": 68.571
   },
   "music/ashen-combat": {
    "file": "music/ashen-combat.ogg",
    "category": "music",
-   "duration": 68.578,
+   "duration": 68.571,
    "channels": 2,
    "loop": true,
-   "bytes": 1031793,
-   "note": ""
+   "bytes": 869095,
+   "note": "synced combat stem: war drums + low-string ostinato",
+   "peakDb": -3.24,
+   "rmsDb": -18.65,
+   "truePeakDb": -3.24,
+   "lufs": -18.43,
+   "decodedDuration": 68.571
   },
   "music/cathedral": {
    "file": "music/cathedral.ogg",
    "category": "music",
-   "duration": 68.578,
+   "duration": 68.571,
    "channels": 2,
    "loop": true,
-   "bytes": 730028,
-   "note": ""
+   "bytes": 977727,
+   "note": "F dorian 56bpm explore \u2014 organ pedal + dorian choir chant, bell tolls; hollow liturgy",
+   "peakDb": -5.41,
+   "rmsDb": -18.99,
+   "truePeakDb": -5.4,
+   "lufs": -16.64,
+   "decodedDuration": 68.571
   },
   "music/cathedral-boss": {
    "file": "music/cathedral-boss.ogg",
    "category": "music",
-   "duration": 68.578,
+   "duration": 68.571,
    "channels": 2,
    "loop": true,
-   "bytes": 895878,
-   "note": ""
+   "bytes": 789731,
+   "note": "synced boss stem: half-time drums, choir cluster, bell tolls",
+   "peakDb": -3.76,
+   "rmsDb": -18.8,
+   "truePeakDb": -3.75,
+   "lufs": -16.99,
+   "decodedDuration": 68.571
   },
   "music/cathedral-combat": {
    "file": "music/cathedral-combat.ogg",
    "category": "music",
-   "duration": 68.578,
+   "duration": 68.571,
    "channels": 2,
    "loop": true,
-   "bytes": 1036162,
-   "note": ""
+   "bytes": 848628,
+   "note": "synced combat stem: war drums + low-string ostinato",
+   "peakDb": -3.57,
+   "rmsDb": -18.01,
+   "truePeakDb": -3.56,
+   "lufs": -17.49,
+   "decodedDuration": 68.571
   },
   "music/crimson": {
    "file": "music/crimson.ogg",
    "category": "music",
-   "duration": 66.673,
+   "duration": 66.667,
    "channels": 2,
    "loop": true,
-   "bytes": 910295,
-   "note": ""
+   "bytes": 889765,
+   "note": "E phrygian 72bpm explore \u2014 phrygian duduk-like reed over thorn strings + harp; bleeding forest",
+   "peakDb": -4.76,
+   "rmsDb": -18.99,
+   "truePeakDb": -4.75,
+   "lufs": -16.92,
+   "decodedDuration": 66.667
   },
   "music/crimson-boss": {
    "file": "music/crimson-boss.ogg",
    "category": "music",
-   "duration": 66.673,
+   "duration": 66.667,
    "channels": 2,
    "loop": true,
-   "bytes": 852334,
-   "note": ""
+   "bytes": 746462,
+   "note": "synced boss stem: half-time drums, choir cluster, bell tolls",
+   "peakDb": -3.58,
+   "rmsDb": -17.0,
+   "truePeakDb": -3.58,
+   "lufs": -15.39,
+   "decodedDuration": 66.667
   },
   "music/crimson-combat": {
    "file": "music/crimson-combat.ogg",
    "category": "music",
-   "duration": 66.673,
+   "duration": 66.667,
    "channels": 2,
    "loop": true,
-   "bytes": 997872,
-   "note": ""
+   "bytes": 791520,
+   "note": "synced combat stem: war drums + low-string ostinato",
+   "peakDb": -3.43,
+   "rmsDb": -18.64,
+   "truePeakDb": -3.42,
+   "lufs": -18.3,
+   "decodedDuration": 66.667
   },
   "music/frostfall": {
    "file": "music/frostfall.ogg",
    "category": "music",
-   "duration": 61.942,
+   "duration": 61.935,
    "channels": 2,
    "loop": true,
-   "bytes": 994859,
-   "note": ""
+   "bytes": 858961,
+   "note": "D harmonic minor 62bpm explore \u2014 sparse piano over bowed strings, distant bells; grief in snow",
+   "peakDb": -5.85,
+   "rmsDb": -19.0,
+   "truePeakDb": -5.84,
+   "lufs": -17.49,
+   "decodedDuration": 61.935
   },
   "music/frostfall-boss": {
    "file": "music/frostfall-boss.ogg",
    "category": "music",
-   "duration": 61.942,
+   "duration": 61.935,
    "channels": 2,
    "loop": true,
-   "bytes": 729347,
-   "note": ""
+   "bytes": 690780,
+   "note": "synced boss stem: half-time drums, choir cluster, bell tolls",
+   "peakDb": -3.72,
+   "rmsDb": -17.41,
+   "truePeakDb": -3.72,
+   "lufs": -15.63,
+   "decodedDuration": 61.935
   },
   "music/frostfall-combat": {
    "file": "music/frostfall-combat.ogg",
    "category": "music",
-   "duration": 61.942,
+   "duration": 61.935,
    "channels": 2,
    "loop": true,
-   "bytes": 982215,
-   "note": ""
+   "bytes": 732505,
+   "note": "synced combat stem: war drums + low-string ostinato",
+   "peakDb": -3.57,
+   "rmsDb": -18.88,
+   "truePeakDb": -3.57,
+   "lufs": -18.78,
+   "decodedDuration": 61.935
   },
   "music/morality-angel": {
    "file": "music/morality-angel.ogg",
    "category": "music",
-   "duration": 32.007,
+   "duration": 32.0,
    "channels": 2,
    "loop": true,
-   "bytes": 296607,
-   "note": ""
+   "bytes": 425283,
+   "note": "morality angel layer",
+   "peakDb": -7.47,
+   "rmsDb": -21.0,
+   "truePeakDb": -7.45,
+   "lufs": -17.66,
+   "decodedDuration": 32.0
   },
   "music/morality-devil": {
    "file": "music/morality-devil.ogg",
    "category": "music",
-   "duration": 32.007,
+   "duration": 32.0,
    "channels": 2,
    "loop": true,
-   "bytes": 475884,
-   "note": ""
+   "bytes": 373404,
+   "note": "morality devil layer",
+   "peakDb": -9.04,
+   "rmsDb": -21.01,
+   "truePeakDb": -9.04,
+   "lufs": -20.57,
+   "decodedDuration": 32.0
   },
   "sfx/block-1": {
    "file": "sfx/block-1.ogg",
@@ -564,8 +800,11 @@
    "loop": false,
    "bytes": 20344,
    "note": "shield block",
-   "peakDb": -9.08,
-   "rmsDb": -20.0
+   "peakDb": -8.95,
+   "rmsDb": -19.99,
+   "truePeakDb": -8.93,
+   "lufs": -19.24,
+   "decodedDuration": 1.9
   },
   "sfx/block-2": {
    "file": "sfx/block-2.ogg",
@@ -575,8 +814,11 @@
    "loop": false,
    "bytes": 18048,
    "note": "shield block",
-   "peakDb": -7.13,
-   "rmsDb": -20.01
+   "peakDb": -7.35,
+   "rmsDb": -20.0,
+   "truePeakDb": -7.32,
+   "lufs": -19.61,
+   "decodedDuration": 1.9
   },
   "sfx/boss-abyss-sovereign": {
    "file": "sfx/boss-abyss-sovereign.ogg",
@@ -584,10 +826,13 @@
    "duration": 4.0,
    "channels": 1,
    "loop": false,
-   "bytes": 39786,
+   "bytes": 39651,
    "note": "boss identity: void sub-drop + reversed choir",
-   "peakDb": -6.0,
-   "rmsDb": -19.11
+   "peakDb": -6.75,
+   "rmsDb": -19.94,
+   "truePeakDb": -6.75,
+   "lufs": -22.57,
+   "decodedDuration": 4.0
   },
   "sfx/boss-ashen-warden": {
    "file": "sfx/boss-ashen-warden.ogg",
@@ -595,10 +840,13 @@
    "duration": 4.0,
    "channels": 1,
    "loop": false,
-   "bytes": 27125,
+   "bytes": 27055,
    "note": "boss identity: furnace roar + anvil toll",
-   "peakDb": -6.0,
-   "rmsDb": -20.11
+   "peakDb": -6.38,
+   "rmsDb": -20.84,
+   "truePeakDb": -6.37,
+   "lufs": -21.72,
+   "decodedDuration": 4.0
   },
   "sfx/boss-frost-guardian": {
    "file": "sfx/boss-frost-guardian.ogg",
@@ -606,10 +854,13 @@
    "duration": 4.0,
    "channels": 1,
    "loop": false,
-   "bytes": 24904,
+   "bytes": 24844,
    "note": "boss identity: ice-crack roar + frozen bell",
-   "peakDb": -6.0,
-   "rmsDb": -19.96
+   "peakDb": -6.56,
+   "rmsDb": -20.62,
+   "truePeakDb": -6.55,
+   "lufs": -21.2,
+   "decodedDuration": 4.0
   },
   "sfx/boss-pale-bishop": {
    "file": "sfx/boss-pale-bishop.ogg",
@@ -619,8 +870,11 @@
    "loop": false,
    "bytes": 31814,
    "note": "boss identity: organ cluster + choir stab",
-   "peakDb": -6.38,
-   "rmsDb": -18.0
+   "peakDb": -6.37,
+   "rmsDb": -18.0,
+   "truePeakDb": -6.37,
+   "lufs": -18.31,
+   "decodedDuration": 4.0
   },
   "sfx/boss-phase": {
    "file": "sfx/boss-phase.ogg",
@@ -628,10 +882,41 @@
    "duration": 4.0,
    "channels": 1,
    "loop": false,
-   "bytes": 39440,
+   "bytes": 39343,
    "note": "generic boss phase-change sting",
-   "peakDb": -6.0,
-   "rmsDb": -18.85
+   "peakDb": -6.43,
+   "rmsDb": -19.43,
+   "truePeakDb": -6.42,
+   "lufs": -21.97,
+   "decodedDuration": 4.0
+  },
+  "sfx/boss-slam": {
+   "file": "sfx/boss-slam.ogg",
+   "category": "sfx",
+   "duration": 2.5,
+   "channels": 1,
+   "loop": false,
+   "bytes": 21209,
+   "note": "boss slam: ground impact + toll (not player land)",
+   "peakDb": -6.86,
+   "rmsDb": -18.55,
+   "truePeakDb": -6.85,
+   "lufs": -25.32,
+   "decodedDuration": 2.5
+  },
+  "sfx/boss-swing": {
+   "file": "sfx/boss-swing.ogg",
+   "category": "sfx",
+   "duration": 1.95,
+   "channels": 1,
+   "loop": false,
+   "bytes": 14270,
+   "note": "boss swing: huge blade whoosh + growl (not player swing)",
+   "peakDb": -6.97,
+   "rmsDb": -19.99,
+   "truePeakDb": -6.97,
+   "lufs": -20.51,
+   "decodedDuration": 1.95
   },
   "sfx/clang-1": {
    "file": "sfx/clang-1.ogg",
@@ -641,8 +926,11 @@
    "loop": false,
    "bytes": 17982,
    "note": "blade on armor",
-   "peakDb": -6.82,
-   "rmsDb": -20.0
+   "peakDb": -7.02,
+   "rmsDb": -19.99,
+   "truePeakDb": -6.98,
+   "lufs": -18.92,
+   "decodedDuration": 1.9
   },
   "sfx/clang-2": {
    "file": "sfx/clang-2.ogg",
@@ -652,8 +940,11 @@
    "loop": false,
    "bytes": 17333,
    "note": "blade on armor",
-   "peakDb": -9.14,
-   "rmsDb": -20.0
+   "peakDb": -9.12,
+   "rmsDb": -19.99,
+   "truePeakDb": -9.11,
+   "lufs": -18.72,
+   "decodedDuration": 1.9
   },
   "sfx/dash": {
    "file": "sfx/dash.ogg",
@@ -663,8 +954,11 @@
    "loop": false,
    "bytes": 11570,
    "note": "shadow dash",
-   "peakDb": -7.51,
-   "rmsDb": -21.01
+   "peakDb": -7.67,
+   "rmsDb": -21.02,
+   "truePeakDb": -7.63,
+   "lufs": -20.18,
+   "decodedDuration": 1.4
   },
   "sfx/die": {
    "file": "sfx/die.ogg",
@@ -674,8 +968,11 @@
    "loop": false,
    "bytes": 22791,
    "note": "player death toll",
-   "peakDb": -7.0,
-   "rmsDb": -21.82
+   "peakDb": -6.97,
+   "rmsDb": -21.82,
+   "truePeakDb": -6.96,
+   "lufs": -23.43,
+   "decodedDuration": 3.6
   },
   "sfx/enemy-acolyte-attack": {
    "file": "sfx/enemy-acolyte-attack.ogg",
@@ -685,8 +982,11 @@
    "loop": false,
    "bytes": 19579,
    "note": "acolyte attack \u2014 holy chant / radiant bolt",
-   "peakDb": -7.67,
-   "rmsDb": -21.0
+   "peakDb": -7.77,
+   "rmsDb": -21.01,
+   "truePeakDb": -7.76,
+   "lufs": -20.83,
+   "decodedDuration": 1.7
   },
   "sfx/enemy-acolyte-telegraph": {
    "file": "sfx/enemy-acolyte-telegraph.ogg",
@@ -696,8 +996,11 @@
    "loop": false,
    "bytes": 22008,
    "note": "acolyte telegraph \u2014 holy chant / radiant bolt",
-   "peakDb": -8.0,
-   "rmsDb": -23.86
+   "peakDb": -7.93,
+   "rmsDb": -23.86,
+   "truePeakDb": -7.92,
+   "lufs": -23.18,
+   "decodedDuration": 2.15
   },
   "sfx/enemy-brute-attack": {
    "file": "sfx/enemy-brute-attack.ogg",
@@ -707,8 +1010,11 @@
    "loop": false,
    "bytes": 14039,
    "note": "brute attack \u2014 deep growl / ground slam",
-   "peakDb": -7.0,
-   "rmsDb": -21.45
+   "peakDb": -7.06,
+   "rmsDb": -21.5,
+   "truePeakDb": -7.05,
+   "lufs": -27.82,
+   "decodedDuration": 2.2
   },
   "sfx/enemy-brute-telegraph": {
    "file": "sfx/enemy-brute-telegraph.ogg",
@@ -718,8 +1024,11 @@
    "loop": false,
    "bytes": 16404,
    "note": "brute telegraph \u2014 deep growl / ground slam",
-   "peakDb": -8.98,
-   "rmsDb": -23.0
+   "peakDb": -8.81,
+   "rmsDb": -23.01,
+   "truePeakDb": -8.81,
+   "lufs": -23.26,
+   "decodedDuration": 2.1
   },
   "sfx/enemy-cultist-attack": {
    "file": "sfx/enemy-cultist-attack.ogg",
@@ -729,8 +1038,11 @@
    "loop": false,
    "bytes": 11556,
    "note": "cultist attack \u2014 curse chant / curse bolt",
-   "peakDb": -7.92,
-   "rmsDb": -21.0
+   "peakDb": -7.62,
+   "rmsDb": -21.0,
+   "truePeakDb": -7.62,
+   "lufs": -21.28,
+   "decodedDuration": 1.7
   },
   "sfx/enemy-cultist-telegraph": {
    "file": "sfx/enemy-cultist-telegraph.ogg",
@@ -740,8 +1052,11 @@
    "loop": false,
    "bytes": 19549,
    "note": "cultist telegraph \u2014 curse chant / curse bolt",
-   "peakDb": -9.85,
-   "rmsDb": -23.0
+   "peakDb": -9.84,
+   "rmsDb": -23.0,
+   "truePeakDb": -9.83,
+   "lufs": -22.77,
+   "decodedDuration": 2.15
   },
   "sfx/enemy-ember-attack": {
    "file": "sfx/enemy-ember-attack.ogg",
@@ -751,8 +1066,11 @@
    "loop": false,
    "bytes": 14281,
    "note": "ember attack \u2014 fire gathering / flame jet",
-   "peakDb": -7.15,
-   "rmsDb": -21.0
+   "peakDb": -8.07,
+   "rmsDb": -21.86,
+   "truePeakDb": -8.06,
+   "lufs": -24.95,
+   "decodedDuration": 1.85
   },
   "sfx/enemy-ember-telegraph": {
    "file": "sfx/enemy-ember-telegraph.ogg",
@@ -762,8 +1080,11 @@
    "loop": false,
    "bytes": 15820,
    "note": "ember telegraph \u2014 fire gathering / flame jet",
-   "peakDb": -8.11,
-   "rmsDb": -23.0
+   "peakDb": -8.15,
+   "rmsDb": -23.01,
+   "truePeakDb": -8.14,
+   "lufs": -22.19,
+   "decodedDuration": 1.9
   },
   "sfx/enemy-husk-attack": {
    "file": "sfx/enemy-husk-attack.ogg",
@@ -773,8 +1094,11 @@
    "loop": false,
    "bytes": 10623,
    "note": "husk attack \u2014 rotted husk groan / claw swipe",
-   "peakDb": -7.07,
-   "rmsDb": -21.0
+   "peakDb": -6.67,
+   "rmsDb": -21.05,
+   "truePeakDb": -6.66,
+   "lufs": -22.05,
+   "decodedDuration": 1.5
   },
   "sfx/enemy-husk-telegraph": {
    "file": "sfx/enemy-husk-telegraph.ogg",
@@ -784,8 +1108,11 @@
    "loop": false,
    "bytes": 14057,
    "note": "husk telegraph \u2014 rotted husk groan / claw swipe",
-   "peakDb": -8.9,
-   "rmsDb": -23.0
+   "peakDb": -8.92,
+   "rmsDb": -23.0,
+   "truePeakDb": -8.92,
+   "lufs": -22.98,
+   "decodedDuration": 1.85
   },
   "sfx/enemy-shade-attack": {
    "file": "sfx/enemy-shade-attack.ogg",
@@ -795,8 +1122,11 @@
    "loop": false,
    "bytes": 13676,
    "note": "shade attack \u2014 reversed whisper / void tear",
-   "peakDb": -7.0,
-   "rmsDb": -21.92
+   "peakDb": -6.76,
+   "rmsDb": -21.91,
+   "truePeakDb": -6.73,
+   "lufs": -21.31,
+   "decodedDuration": 1.75
   },
   "sfx/enemy-shade-telegraph": {
    "file": "sfx/enemy-shade-telegraph.ogg",
@@ -806,8 +1136,11 @@
    "loop": false,
    "bytes": 16018,
    "note": "shade telegraph \u2014 reversed whisper / void tear",
-   "peakDb": -8.16,
-   "rmsDb": -23.0
+   "peakDb": -8.07,
+   "rmsDb": -22.99,
+   "truePeakDb": -8.04,
+   "lufs": -21.19,
+   "decodedDuration": 2.0
   },
   "sfx/enemy-shieldbearer-attack": {
    "file": "sfx/enemy-shieldbearer-attack.ogg",
@@ -817,8 +1150,11 @@
    "loop": false,
    "bytes": 17137,
    "note": "shieldbearer attack \u2014 armor clank / shield bash",
-   "peakDb": -8.37,
-   "rmsDb": -21.0
+   "peakDb": -8.42,
+   "rmsDb": -21.04,
+   "truePeakDb": -8.41,
+   "lufs": -24.17,
+   "decodedDuration": 2.0
   },
   "sfx/enemy-shieldbearer-telegraph": {
    "file": "sfx/enemy-shieldbearer-telegraph.ogg",
@@ -828,8 +1164,11 @@
    "loop": false,
    "bytes": 16276,
    "note": "shieldbearer telegraph \u2014 armor clank / shield bash",
-   "peakDb": -9.51,
-   "rmsDb": -23.0
+   "peakDb": -9.4,
+   "rmsDb": -23.02,
+   "truePeakDb": -9.4,
+   "lufs": -22.39,
+   "decodedDuration": 1.9
   },
   "sfx/enemy-thorn-attack": {
    "file": "sfx/enemy-thorn-attack.ogg",
@@ -839,8 +1178,11 @@
    "loop": false,
    "bytes": 14102,
    "note": "thorn attack \u2014 branch creak / root burst",
-   "peakDb": -7.72,
-   "rmsDb": -21.0
+   "peakDb": -7.99,
+   "rmsDb": -21.49,
+   "truePeakDb": -7.98,
+   "lufs": -24.86,
+   "decodedDuration": 2.0
   },
   "sfx/enemy-thorn-telegraph": {
    "file": "sfx/enemy-thorn-telegraph.ogg",
@@ -850,8 +1192,11 @@
    "loop": false,
    "bytes": 13371,
    "note": "thorn telegraph \u2014 branch creak / root burst",
-   "peakDb": -8.53,
-   "rmsDb": -23.0
+   "peakDb": -8.45,
+   "rmsDb": -22.99,
+   "truePeakDb": -8.44,
+   "lufs": -23.61,
+   "decodedDuration": 1.8
   },
   "sfx/enemy-wraith-attack": {
    "file": "sfx/enemy-wraith-attack.ogg",
@@ -861,8 +1206,11 @@
    "loop": false,
    "bytes": 12858,
    "note": "wraith attack \u2014 breathy shriek / swoop",
-   "peakDb": -7.0,
-   "rmsDb": -23.26
+   "peakDb": -6.83,
+   "rmsDb": -23.24,
+   "truePeakDb": -6.81,
+   "lufs": -21.63,
+   "decodedDuration": 1.7
   },
   "sfx/enemy-wraith-telegraph": {
    "file": "sfx/enemy-wraith-telegraph.ogg",
@@ -872,8 +1220,11 @@
    "loop": false,
    "bytes": 16863,
    "note": "wraith telegraph \u2014 breathy shriek / swoop",
-   "peakDb": -8.0,
-   "rmsDb": -23.65
+   "peakDb": -7.99,
+   "rmsDb": -23.65,
+   "truePeakDb": -7.97,
+   "lufs": -22.76,
+   "decodedDuration": 1.95
   },
   "sfx/gate": {
    "file": "sfx/gate.ogg",
@@ -883,8 +1234,11 @@
    "loop": false,
    "bytes": 31587,
    "note": "great gate opening",
-   "peakDb": -7.18,
-   "rmsDb": -21.0
+   "peakDb": -8.93,
+   "rmsDb": -22.46,
+   "truePeakDb": -8.93,
+   "lufs": -28.29,
+   "decodedDuration": 3.8
   },
   "sfx/heal": {
    "file": "sfx/heal.ogg",
@@ -894,8 +1248,11 @@
    "loop": false,
    "bytes": 21621,
    "note": "flask heal chime",
-   "peakDb": -7.35,
-   "rmsDb": -21.0
+   "peakDb": -7.4,
+   "rmsDb": -21.01,
+   "truePeakDb": -7.39,
+   "lufs": -20.59,
+   "decodedDuration": 2.4
   },
   "sfx/hit-daggers-1": {
    "file": "sfx/hit-daggers-1.ogg",
@@ -905,8 +1262,11 @@
    "loop": false,
    "bytes": 13325,
    "note": "daggers flesh hit variation 1",
-   "peakDb": -7.37,
-   "rmsDb": -21.0
+   "peakDb": -7.23,
+   "rmsDb": -21.04,
+   "truePeakDb": -7.22,
+   "lufs": -21.89,
+   "decodedDuration": 1.55
   },
   "sfx/hit-daggers-2": {
    "file": "sfx/hit-daggers-2.ogg",
@@ -916,8 +1276,11 @@
    "loop": false,
    "bytes": 13212,
    "note": "daggers flesh hit variation 2",
-   "peakDb": -7.1,
-   "rmsDb": -21.0
+   "peakDb": -7.11,
+   "rmsDb": -21.04,
+   "truePeakDb": -7.1,
+   "lufs": -22.02,
+   "decodedDuration": 1.55
   },
   "sfx/hit-greatsword-1": {
    "file": "sfx/hit-greatsword-1.ogg",
@@ -927,8 +1290,11 @@
    "loop": false,
    "bytes": 12259,
    "note": "greatsword flesh hit variation 1",
-   "peakDb": -7.0,
-   "rmsDb": -21.08
+   "peakDb": -6.74,
+   "rmsDb": -21.12,
+   "truePeakDb": -6.73,
+   "lufs": -22.61,
+   "decodedDuration": 1.55
   },
   "sfx/hit-greatsword-2": {
    "file": "sfx/hit-greatsword-2.ogg",
@@ -938,8 +1304,11 @@
    "loop": false,
    "bytes": 12014,
    "note": "greatsword flesh hit variation 2",
-   "peakDb": -8.28,
-   "rmsDb": -21.01
+   "peakDb": -8.36,
+   "rmsDb": -21.03,
+   "truePeakDb": -8.36,
+   "lufs": -22.28,
+   "decodedDuration": 1.55
   },
   "sfx/hit-longsword-1": {
    "file": "sfx/hit-longsword-1.ogg",
@@ -949,8 +1318,11 @@
    "loop": false,
    "bytes": 13239,
    "note": "longsword flesh hit variation 1",
-   "peakDb": -8.26,
-   "rmsDb": -21.01
+   "peakDb": -8.1,
+   "rmsDb": -21.04,
+   "truePeakDb": -8.09,
+   "lufs": -22.19,
+   "decodedDuration": 1.55
   },
   "sfx/hit-longsword-2": {
    "file": "sfx/hit-longsword-2.ogg",
@@ -960,8 +1332,11 @@
    "loop": false,
    "bytes": 13079,
    "note": "longsword flesh hit variation 2",
-   "peakDb": -7.72,
-   "rmsDb": -21.0
+   "peakDb": -7.65,
+   "rmsDb": -20.99,
+   "truePeakDb": -7.65,
+   "lufs": -22.2,
+   "decodedDuration": 1.55
   },
   "sfx/hit-unarmed-1": {
    "file": "sfx/hit-unarmed-1.ogg",
@@ -971,8 +1346,11 @@
    "loop": false,
    "bytes": 9873,
    "note": "unarmed flesh hit variation 1",
-   "peakDb": -7.0,
-   "rmsDb": -22.37
+   "peakDb": -7.16,
+   "rmsDb": -22.4,
+   "truePeakDb": -7.16,
+   "lufs": -25.41,
+   "decodedDuration": 1.55
   },
   "sfx/hit-unarmed-2": {
    "file": "sfx/hit-unarmed-2.ogg",
@@ -982,8 +1360,11 @@
    "loop": false,
    "bytes": 10009,
    "note": "unarmed flesh hit variation 2",
-   "peakDb": -8.31,
-   "rmsDb": -21.01
+   "peakDb": -8.35,
+   "rmsDb": -21.1,
+   "truePeakDb": -8.34,
+   "lufs": -23.62,
+   "decodedDuration": 1.55
   },
   "sfx/hurt-1": {
    "file": "sfx/hurt-1.ogg",
@@ -993,8 +1374,11 @@
    "loop": false,
    "bytes": 10012,
    "note": "player hurt grunt",
-   "peakDb": -7.0,
-   "rmsDb": -21.12
+   "peakDb": -6.51,
+   "rmsDb": -21.1,
+   "truePeakDb": -6.5,
+   "lufs": -21.23,
+   "decodedDuration": 1.35
   },
   "sfx/hurt-2": {
    "file": "sfx/hurt-2.ogg",
@@ -1004,8 +1388,11 @@
    "loop": false,
    "bytes": 10035,
    "note": "player hurt grunt",
-   "peakDb": -8.13,
-   "rmsDb": -21.0
+   "peakDb": -8.09,
+   "rmsDb": -20.98,
+   "truePeakDb": -8.09,
+   "lufs": -21.07,
+   "decodedDuration": 1.35
   },
   "sfx/jump": {
    "file": "sfx/jump.ogg",
@@ -1015,8 +1402,11 @@
    "loop": false,
    "bytes": 9475,
    "note": "jump cloth whoosh",
-   "peakDb": -9.12,
-   "rmsDb": -24.0
+   "peakDb": -9.19,
+   "rmsDb": -23.99,
+   "truePeakDb": -9.19,
+   "lufs": -24.24,
+   "decodedDuration": 1.26
   },
   "sfx/kill": {
    "file": "sfx/kill.ogg",
@@ -1026,8 +1416,11 @@
    "loop": false,
    "bytes": 15319,
    "note": "kill choice / enemy death",
-   "peakDb": -7.84,
-   "rmsDb": -21.0
+   "peakDb": -7.59,
+   "rmsDb": -21.01,
+   "truePeakDb": -7.58,
+   "lufs": -22.93,
+   "decodedDuration": 2.2
   },
   "sfx/land-1": {
    "file": "sfx/land-1.ogg",
@@ -1037,8 +1430,11 @@
    "loop": false,
    "bytes": 11179,
    "note": "landing thud + snow",
-   "peakDb": -9.72,
-   "rmsDb": -21.0
+   "peakDb": -9.62,
+   "rmsDb": -21.04,
+   "truePeakDb": -9.62,
+   "lufs": -25.0,
+   "decodedDuration": 1.4
   },
   "sfx/land-2": {
    "file": "sfx/land-2.ogg",
@@ -1048,8 +1444,11 @@
    "loop": false,
    "bytes": 11251,
    "note": "landing thud + snow",
-   "peakDb": -7.79,
-   "rmsDb": -21.0
+   "peakDb": -7.92,
+   "rmsDb": -21.03,
+   "truePeakDb": -7.91,
+   "lufs": -24.18,
+   "decodedDuration": 1.4
   },
   "sfx/parry-1": {
    "file": "sfx/parry-1.ogg",
@@ -1059,8 +1458,11 @@
    "loop": false,
    "bytes": 24104,
    "note": "parry: bright clang + sparkle",
-   "peakDb": -7.0,
-   "rmsDb": -19.0
+   "peakDb": -6.9,
+   "rmsDb": -18.99,
+   "truePeakDb": -6.88,
+   "lufs": -17.1,
+   "decodedDuration": 1.9
   },
   "sfx/parry-2": {
    "file": "sfx/parry-2.ogg",
@@ -1070,8 +1472,11 @@
    "loop": false,
    "bytes": 23040,
    "note": "parry: bright clang + sparkle",
-   "peakDb": -6.5,
-   "rmsDb": -19.25
+   "peakDb": -6.65,
+   "rmsDb": -19.25,
+   "truePeakDb": -6.6,
+   "lufs": -16.64,
+   "decodedDuration": 1.9
   },
   "sfx/pickup": {
    "file": "sfx/pickup.ogg",
@@ -1081,8 +1486,11 @@
    "loop": false,
    "bytes": 19660,
    "note": "item pickup",
-   "peakDb": -10.01,
-   "rmsDb": -23.0
+   "peakDb": -9.95,
+   "rmsDb": -23.01,
+   "truePeakDb": -9.94,
+   "lufs": -21.25,
+   "decodedDuration": 1.7
   },
   "sfx/roll-1": {
    "file": "sfx/roll-1.ogg",
@@ -1092,8 +1500,11 @@
    "loop": false,
    "bytes": 12428,
    "note": "dodge roll cloth + snow",
-   "peakDb": -7.31,
-   "rmsDb": -21.0
+   "peakDb": -7.37,
+   "rmsDb": -20.99,
+   "truePeakDb": -7.37,
+   "lufs": -20.66,
+   "decodedDuration": 1.55
   },
   "sfx/roll-2": {
    "file": "sfx/roll-2.ogg",
@@ -1103,8 +1514,11 @@
    "loop": false,
    "bytes": 12181,
    "note": "dodge roll cloth + snow",
-   "peakDb": -7.0,
-   "rmsDb": -21.09
+   "peakDb": -6.85,
+   "rmsDb": -21.06,
+   "truePeakDb": -6.84,
+   "lufs": -20.81,
+   "decodedDuration": 1.55
   },
   "sfx/shoot": {
    "file": "sfx/shoot.ogg",
@@ -1114,8 +1528,11 @@
    "loop": false,
    "bytes": 11104,
    "note": "generic projectile fallback",
-   "peakDb": -7.79,
-   "rmsDb": -21.0
+   "peakDb": -7.73,
+   "rmsDb": -20.98,
+   "truePeakDb": -7.72,
+   "lufs": -21.24,
+   "decodedDuration": 1.6
   },
   "sfx/shrine": {
    "file": "sfx/shrine.ogg",
@@ -1125,8 +1542,11 @@
    "loop": false,
    "bytes": 27392,
    "note": "shrine lit / rest",
-   "peakDb": -9.15,
-   "rmsDb": -21.0
+   "peakDb": -9.2,
+   "rmsDb": -21.0,
+   "truePeakDb": -9.19,
+   "lufs": -20.91,
+   "decodedDuration": 3.4
   },
   "sfx/soul": {
    "file": "sfx/soul.ogg",
@@ -1136,8 +1556,11 @@
    "loop": false,
    "bytes": 23018,
    "note": "souls gained wisp",
-   "peakDb": -9.0,
-   "rmsDb": -23.0
+   "peakDb": -9.05,
+   "rmsDb": -23.0,
+   "truePeakDb": -9.0,
+   "lufs": -21.95,
+   "decodedDuration": 1.8
   },
   "sfx/spare": {
    "file": "sfx/spare.ogg",
@@ -1147,8 +1570,11 @@
    "loop": false,
    "bytes": 22447,
    "note": "spare choice",
-   "peakDb": -7.63,
-   "rmsDb": -21.0
+   "peakDb": -7.7,
+   "rmsDb": -20.98,
+   "truePeakDb": -7.7,
+   "lufs": -21.03,
+   "decodedDuration": 2.6
   },
   "sfx/step-ash-1": {
    "file": "sfx/step-ash-1.ogg",
@@ -1158,8 +1584,11 @@
    "loop": false,
    "bytes": 5301,
    "note": "footstep on ash v1",
-   "peakDb": -16.65,
-   "rmsDb": -29.0
+   "peakDb": -17.59,
+   "rmsDb": -29.56,
+   "truePeakDb": -17.58,
+   "lufs": -32.27,
+   "decodedDuration": 0.865
   },
   "sfx/step-ash-2": {
    "file": "sfx/step-ash-2.ogg",
@@ -1169,8 +1598,11 @@
    "loop": false,
    "bytes": 5323,
    "note": "footstep on ash v2",
-   "peakDb": -16.82,
-   "rmsDb": -29.0
+   "peakDb": -17.16,
+   "rmsDb": -29.7,
+   "truePeakDb": -17.15,
+   "lufs": -31.37,
+   "decodedDuration": 0.865
   },
   "sfx/step-ash-3": {
    "file": "sfx/step-ash-3.ogg",
@@ -1180,8 +1612,11 @@
    "loop": false,
    "bytes": 5310,
    "note": "footstep on ash v3",
-   "peakDb": -15.38,
-   "rmsDb": -29.0
+   "peakDb": -16.96,
+   "rmsDb": -30.16,
+   "truePeakDb": -16.95,
+   "lufs": -32.31,
+   "decodedDuration": 0.865
   },
   "sfx/step-leaves-1": {
    "file": "sfx/step-leaves-1.ogg",
@@ -1191,8 +1626,11 @@
    "loop": false,
    "bytes": 5311,
    "note": "footstep on leaves v1",
-   "peakDb": -14.14,
-   "rmsDb": -29.0
+   "peakDb": -14.44,
+   "rmsDb": -30.07,
+   "truePeakDb": -14.43,
+   "lufs": -27.98,
+   "decodedDuration": 0.865
   },
   "sfx/step-leaves-2": {
    "file": "sfx/step-leaves-2.ogg",
@@ -1202,8 +1640,11 @@
    "loop": false,
    "bytes": 5314,
    "note": "footstep on leaves v2",
-   "peakDb": -13.85,
-   "rmsDb": -29.0
+   "peakDb": -15.55,
+   "rmsDb": -30.2,
+   "truePeakDb": -15.52,
+   "lufs": -28.2,
+   "decodedDuration": 0.865
   },
   "sfx/step-leaves-3": {
    "file": "sfx/step-leaves-3.ogg",
@@ -1213,8 +1654,11 @@
    "loop": false,
    "bytes": 5510,
    "note": "footstep on leaves v3",
-   "peakDb": -13.16,
-   "rmsDb": -29.0
+   "peakDb": -12.91,
+   "rmsDb": -29.07,
+   "truePeakDb": -12.87,
+   "lufs": -27.36,
+   "decodedDuration": 0.865
   },
   "sfx/step-snow-1": {
    "file": "sfx/step-snow-1.ogg",
@@ -1224,8 +1668,11 @@
    "loop": false,
    "bytes": 5298,
    "note": "footstep on snow v1",
-   "peakDb": -14.88,
-   "rmsDb": -29.01
+   "peakDb": -15.51,
+   "rmsDb": -30.11,
+   "truePeakDb": -15.47,
+   "lufs": -28.87,
+   "decodedDuration": 0.865
   },
   "sfx/step-snow-2": {
    "file": "sfx/step-snow-2.ogg",
@@ -1235,8 +1682,11 @@
    "loop": false,
    "bytes": 5345,
    "note": "footstep on snow v2",
-   "peakDb": -13.0,
-   "rmsDb": -30.48
+   "peakDb": -14.71,
+   "rmsDb": -31.79,
+   "truePeakDb": -14.64,
+   "lufs": -30.05,
+   "decodedDuration": 0.865
   },
   "sfx/step-snow-3": {
    "file": "sfx/step-snow-3.ogg",
@@ -1246,8 +1696,11 @@
    "loop": false,
    "bytes": 5271,
    "note": "footstep on snow v3",
-   "peakDb": -14.27,
-   "rmsDb": -29.02
+   "peakDb": -15.14,
+   "rmsDb": -30.1,
+   "truePeakDb": -15.14,
+   "lufs": -29.21,
+   "decodedDuration": 0.865
   },
   "sfx/step-stone-1": {
    "file": "sfx/step-stone-1.ogg",
@@ -1257,8 +1710,11 @@
    "loop": false,
    "bytes": 5495,
    "note": "footstep on stone v1",
-   "peakDb": -13.86,
-   "rmsDb": -29.04
+   "peakDb": -13.94,
+   "rmsDb": -29.11,
+   "truePeakDb": -13.94,
+   "lufs": -30.06,
+   "decodedDuration": 0.865
   },
   "sfx/step-stone-2": {
    "file": "sfx/step-stone-2.ogg",
@@ -1268,8 +1724,11 @@
    "loop": false,
    "bytes": 5447,
    "note": "footstep on stone v2",
-   "peakDb": -16.88,
-   "rmsDb": -29.06
+   "peakDb": -16.83,
+   "rmsDb": -29.12,
+   "truePeakDb": -16.82,
+   "lufs": -29.81,
+   "decodedDuration": 0.865
   },
   "sfx/step-stone-3": {
    "file": "sfx/step-stone-3.ogg",
@@ -1279,8 +1738,11 @@
    "loop": false,
    "bytes": 5455,
    "note": "footstep on stone v3",
-   "peakDb": -17.1,
-   "rmsDb": -29.07
+   "peakDb": -16.99,
+   "rmsDb": -29.13,
+   "truePeakDb": -16.99,
+   "lufs": -30.23,
+   "decodedDuration": 0.865
   },
   "sfx/step-wood-1": {
    "file": "sfx/step-wood-1.ogg",
@@ -1290,8 +1752,11 @@
    "loop": false,
    "bytes": 4983,
    "note": "footstep on wood v1",
-   "peakDb": -15.63,
-   "rmsDb": -29.03
+   "peakDb": -15.64,
+   "rmsDb": -29.04,
+   "truePeakDb": -15.63,
+   "lufs": -29.86,
+   "decodedDuration": 0.865
   },
   "sfx/step-wood-2": {
    "file": "sfx/step-wood-2.ogg",
@@ -1301,8 +1766,11 @@
    "loop": false,
    "bytes": 5038,
    "note": "footstep on wood v2",
-   "peakDb": -17.97,
-   "rmsDb": -29.04
+   "peakDb": -18.47,
+   "rmsDb": -29.11,
+   "truePeakDb": -18.47,
+   "lufs": -29.86,
+   "decodedDuration": 0.865
   },
   "sfx/step-wood-3": {
    "file": "sfx/step-wood-3.ogg",
@@ -1312,8 +1780,11 @@
    "loop": false,
    "bytes": 5023,
    "note": "footstep on wood v3",
-   "peakDb": -17.68,
-   "rmsDb": -29.04
+   "peakDb": -17.39,
+   "rmsDb": -28.97,
+   "truePeakDb": -17.39,
+   "lufs": -29.85,
+   "decodedDuration": 0.865
   },
   "sfx/swing-daggers-1": {
    "file": "sfx/swing-daggers-1.ogg",
@@ -1323,8 +1794,11 @@
    "loop": false,
    "bytes": 12280,
    "note": "daggers swing variation 1",
-   "peakDb": -8.22,
-   "rmsDb": -23.0
+   "peakDb": -7.3,
+   "rmsDb": -23.0,
+   "truePeakDb": -7.3,
+   "lufs": -19.93,
+   "decodedDuration": 1.5
   },
   "sfx/swing-daggers-2": {
    "file": "sfx/swing-daggers-2.ogg",
@@ -1334,8 +1808,11 @@
    "loop": false,
    "bytes": 12272,
    "note": "daggers swing variation 2",
-   "peakDb": -8.61,
-   "rmsDb": -23.0
+   "peakDb": -8.37,
+   "rmsDb": -23.01,
+   "truePeakDb": -8.35,
+   "lufs": -19.85,
+   "decodedDuration": 1.5
   },
   "sfx/swing-daggers-heavy": {
    "file": "sfx/swing-daggers-heavy.ogg",
@@ -1345,8 +1822,11 @@
    "loop": false,
    "bytes": 12631,
    "note": "daggers heavy swing",
-   "peakDb": -8.88,
-   "rmsDb": -23.0
+   "peakDb": -8.71,
+   "rmsDb": -23.01,
+   "truePeakDb": -8.65,
+   "lufs": -19.66,
+   "decodedDuration": 1.57
   },
   "sfx/swing-greatsword-1": {
    "file": "sfx/swing-greatsword-1.ogg",
@@ -1356,8 +1836,11 @@
    "loop": false,
    "bytes": 13684,
    "note": "greatsword swing variation 1",
-   "peakDb": -9.87,
-   "rmsDb": -23.0
+   "peakDb": -9.94,
+   "rmsDb": -22.99,
+   "truePeakDb": -9.93,
+   "lufs": -22.7,
+   "decodedDuration": 1.72
   },
   "sfx/swing-greatsword-2": {
    "file": "sfx/swing-greatsword-2.ogg",
@@ -1367,8 +1850,11 @@
    "loop": false,
    "bytes": 13901,
    "note": "greatsword swing variation 2",
-   "peakDb": -8.4,
-   "rmsDb": -23.0
+   "peakDb": -8.6,
+   "rmsDb": -23.0,
+   "truePeakDb": -8.58,
+   "lufs": -22.59,
+   "decodedDuration": 1.72
   },
   "sfx/swing-greatsword-heavy": {
    "file": "sfx/swing-greatsword-heavy.ogg",
@@ -1378,8 +1864,11 @@
    "loop": false,
    "bytes": 14407,
    "note": "greatsword heavy swing",
-   "peakDb": -8.44,
-   "rmsDb": -23.0
+   "peakDb": -8.41,
+   "rmsDb": -23.01,
+   "truePeakDb": -8.4,
+   "lufs": -23.74,
+   "decodedDuration": 1.867
   },
   "sfx/swing-longsword-1": {
    "file": "sfx/swing-longsword-1.ogg",
@@ -1389,8 +1878,11 @@
    "loop": false,
    "bytes": 13122,
    "note": "longsword swing variation 1",
-   "peakDb": -8.0,
-   "rmsDb": -23.71
+   "peakDb": -7.57,
+   "rmsDb": -23.7,
+   "truePeakDb": -7.57,
+   "lufs": -21.61,
+   "decodedDuration": 1.6
   },
   "sfx/swing-longsword-2": {
    "file": "sfx/swing-longsword-2.ogg",
@@ -1400,8 +1892,11 @@
    "loop": false,
    "bytes": 13100,
    "note": "longsword swing variation 2",
-   "peakDb": -8.51,
-   "rmsDb": -23.0
+   "peakDb": -8.48,
+   "rmsDb": -22.99,
+   "truePeakDb": -8.41,
+   "lufs": -21.07,
+   "decodedDuration": 1.6
   },
   "sfx/swing-longsword-heavy": {
    "file": "sfx/swing-longsword-heavy.ogg",
@@ -1411,8 +1906,11 @@
    "loop": false,
    "bytes": 14038,
    "note": "longsword heavy swing",
-   "peakDb": -8.0,
-   "rmsDb": -23.5
+   "peakDb": -8.02,
+   "rmsDb": -23.49,
+   "truePeakDb": -8.01,
+   "lufs": -21.54,
+   "decodedDuration": 1.705
   },
   "sfx/swing-unarmed-1": {
    "file": "sfx/swing-unarmed-1.ogg",
@@ -1422,8 +1920,11 @@
    "loop": false,
    "bytes": 11071,
    "note": "unarmed swing variation 1",
-   "peakDb": -8.0,
-   "rmsDb": -23.3
+   "peakDb": -7.78,
+   "rmsDb": -23.29,
+   "truePeakDb": -7.77,
+   "lufs": -23.57,
+   "decodedDuration": 1.54
   },
   "sfx/swing-unarmed-2": {
    "file": "sfx/swing-unarmed-2.ogg",
@@ -1433,8 +1934,11 @@
    "loop": false,
    "bytes": 10973,
    "note": "unarmed swing variation 2",
-   "peakDb": -8.82,
-   "rmsDb": -23.0
+   "peakDb": -8.9,
+   "rmsDb": -23.01,
+   "truePeakDb": -8.89,
+   "lufs": -23.28,
+   "decodedDuration": 1.54
   },
   "sfx/swing-unarmed-heavy": {
    "file": "sfx/swing-unarmed-heavy.ogg",
@@ -1445,7 +1949,10 @@
    "bytes": 11434,
    "note": "unarmed heavy swing",
    "peakDb": -8.31,
-   "rmsDb": -23.0
+   "rmsDb": -22.98,
+   "truePeakDb": -8.3,
+   "lufs": -23.21,
+   "decodedDuration": 1.624
   },
   "sfx/telegraph": {
    "file": "sfx/telegraph.ogg",
@@ -1455,8 +1962,11 @@
    "loop": false,
    "bytes": 12383,
    "note": "generic enemy telegraph fallback",
-   "peakDb": -7.0,
-   "rmsDb": -21.68
+   "peakDb": -7.04,
+   "rmsDb": -21.68,
+   "truePeakDb": -7.03,
+   "lufs": -21.74,
+   "decodedDuration": 1.6
   },
   "sfx/ui-back": {
    "file": "sfx/ui-back.ogg",
@@ -1466,8 +1976,11 @@
    "loop": false,
    "bytes": 9428,
    "note": "UI back/cancel",
-   "peakDb": -13.53,
-   "rmsDb": -25.0
+   "peakDb": -13.5,
+   "rmsDb": -24.99,
+   "truePeakDb": -13.5,
+   "lufs": -25.27,
+   "decodedDuration": 1.1
   },
   "sfx/ui-confirm": {
    "file": "sfx/ui-confirm.ogg",
@@ -1477,8 +1990,11 @@
    "loop": false,
    "bytes": 12786,
    "note": "UI confirm",
-   "peakDb": -12.62,
-   "rmsDb": -25.0
+   "peakDb": -12.56,
+   "rmsDb": -24.99,
+   "truePeakDb": -12.55,
+   "lufs": -24.03,
+   "decodedDuration": 1.2
   },
   "sfx/ui-denied": {
    "file": "sfx/ui-denied.ogg",
@@ -1488,8 +2004,11 @@
    "loop": false,
    "bytes": 8776,
    "note": "UI denied/error",
-   "peakDb": -13.98,
-   "rmsDb": -25.0
+   "peakDb": -13.93,
+   "rmsDb": -25.02,
+   "truePeakDb": -13.92,
+   "lufs": -25.64,
+   "decodedDuration": 0.95
   },
   "sfx/ui-move": {
    "file": "sfx/ui-move.ogg",
@@ -1499,8 +2018,11 @@
    "loop": false,
    "bytes": 6369,
    "note": "UI cursor move",
-   "peakDb": -14.04,
-   "rmsDb": -25.01
+   "peakDb": -14.12,
+   "rmsDb": -25.01,
+   "truePeakDb": -14.11,
+   "lufs": -23.34,
+   "decodedDuration": 0.595
   },
   "sfx/unlock": {
    "file": "sfx/unlock.ogg",
@@ -1510,8 +2032,11 @@
    "loop": false,
    "bytes": 22830,
    "note": "secret / unlock chime",
-   "peakDb": -8.55,
-   "rmsDb": -21.0
+   "peakDb": -8.57,
+   "rmsDb": -21.0,
+   "truePeakDb": -8.48,
+   "lufs": -19.61,
+   "decodedDuration": 2.0
   }
  }
 }

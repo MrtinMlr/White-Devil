@@ -1,4 +1,4 @@
-# شیطان سپید | White Devil — v8.1 FULL
+# شیطان سپید | White Devil — v8.2 FULL
 
 A complete dark-fantasy 2D pixel action platformer. An ordinary man walks
 five cursed regions; every choice pushes him toward angel, devil, or the

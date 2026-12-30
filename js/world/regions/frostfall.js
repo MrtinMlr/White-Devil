@@ -159,7 +159,7 @@ export default {
     { id: 'guardian-gate', name: { fa: 'دروازهٔ نگهبان', en: 'Guardian Gate' }, x0: 4180, x1: 4800, y0: 80, y1: 420, kind: 'boss', connections: ['bell-shrine'] },
   ],
   gate: { id: 'frostfall-gate', x: 4580, kind: 'boss', boss: 'frost-guardian' },
-  boss: { x: 4440, arena: [4320, 4560] },
+  mainBoss: { id: 'frost-guardian', x: 4440, arena: [4320, 4560] },
   exit: { x: 4730, to: 'cathedral' },
   landmarks: [
     { kind: 'dead-tree', x: 760 }, { kind: 'cathedral-spire', x: 2400 },

@@ -57,9 +57,9 @@ export function separate(e){for(const o of G.enemies){
 // across a balcony/terrace stops at the edge instead of walking off
 // into the pit (which used to teleport it home and break encounters).
 // Charges/slams (state active) still commit — that is the punish window.
-export function groundAhead(e,dir){
+export function groundAhead(e,dir,list=plats){
  const feet=e.y+(e.h||40),probe=e.x+dir*26;
- return plats.some(pl=>probe>pl[0]-2&&probe<pl[0]+pl[2]+2&&
+ return list.some(pl=>probe>pl[0]-2&&probe<pl[0]+pl[2]+2&&
   Math.abs(pl[1]-feet)<26)}
 // Hitbox sector (audit6): melee hits land inside a facing sector, not a
 // rectangle — standing above/behind the swing arc is safe, standing in
@@ -78,22 +78,59 @@ export function inSector(e,range,halfDeg=55){
 // / holding position and retry when a slot frees.
 export function directorAllows(e,kind='melee'){
  const ranged=t=>t==='cult'||t==='acolyte';
- let used=0,big=false;
+ // audit7: the CURRENT attacker counts too — an elite/miniboss asking
+ // for a slot raises the melee cap itself (it was skipped as o===e, so
+ // the big-fight cap only applied to everyone else). The main boss
+ // (G.boss, not in G.enemies) also counts while it is committed.
+ let used=0,big=!!(e.miniboss||e.elite);
+ const boss=G.boss;
+ if(boss&&boss!==e&&!boss.dead&&(boss.awake||boss.state==='windup'||
+   boss.state==='active'))big=true;
  for(const o of G.enemies){if(o===e||o.dead)continue;
   if(o.miniboss||o.elite)big=true;
   if(o.state!=='windup'&&o.state!=='active')continue;
   if(Math.abs(o.x-P.x)>520)continue;
   if(kind==='ranged'?ranged(o.type):!ranged(o.type)&&o.type!=='dummy')used++}
  return used<(kind==='ranged'?1:big?3:2)}
+// Line of sight (audit7): true segment-vs-AABB test from the enemy's
+// eye to the hero's chest against SOLID plats only (one-way ledges are
+// see-through). The old test only caught a tall plat lying wholly
+// between the two x positions, so partial walls, walls touching either
+// body, and height differences (hero on a balcony) all leaked vision.
+// The segment is trimmed 14% at both ends so the floor/wall either
+// body stands against never blocks its own sight line.
+export function losBlocked(e,list=plats,px=P.x,py=P.y){
+ const x0=e.x,y0=e.y+(e.h||40)*0.35,x1=px,y1=py+18;
+ const ax=x0+(x1-x0)*0.14,ay=y0+(y1-y0)*0.14;
+ const bx=x0+(x1-x0)*0.86,by=y0+(y1-y0)*0.86;
+ for(const pl of list){if(!pl[4])continue;
+  // slab test: segment [a,b] vs rect [pl0,pl0+pl2]x[pl1,pl1+pl3],
+  // rect shrunk 2px so grazing a floor edge does not block
+  let tmin=0,tmax=1;
+  const dx=bx-ax,dy=by-ay;
+  const rx0=pl[0]+2,rx1=pl[0]+pl[2]-2,ry0=pl[1]+2,ry1=pl[1]+pl[3]-2;
+  if(Math.abs(dx)<1e-6){if(ax<rx0||ax>rx1)continue}
+  else{let ta=(rx0-ax)/dx,tb=(rx1-ax)/dx;
+   if(ta>tb)[ta,tb]=[tb,ta];
+   tmin=Math.max(tmin,ta);tmax=Math.min(tmax,tb);
+   if(tmin>tmax)continue}
+  if(Math.abs(dy)<1e-6){if(ay<ry0||ay>ry1)continue}
+  else{let ta=(ry0-ay)/dy,tb=(ry1-ay)/dy;
+   if(ta>tb)[ta,tb]=[tb,ta];
+   tmin=Math.max(tmin,ta);tmax=Math.min(tmax,tb);
+   if(tmin>tmax)continue}
+  return true}
+ return false}
 export function perceives(e,range=260){range*=dailyMul('sightMul'); // fog
  const dx=P.x-e.x,dy=Math.abs(P.y-e.y);
  if(Math.abs(dx)>range||dy>110)return false;
  const facing=Math.sign(dx)===e.dir||Math.abs(dx)<70;
  const heard=(P.noise||0)>0.5&&Math.abs(dx)<range*0.8;
  if(!facing&&!heard)return false;
- // line of sight: solid plat between enemy and player blocks vision
- const x0=Math.min(e.x,P.x),x1=Math.max(e.x,P.x);
- return !plats.some(pl=>pl[4]&&pl[1]<e.y+20&&pl[0]>x0&&pl[0]+pl[2]<x1&&pl[3]>60)}
+ return !losBlocked(e)}
+// audit7: separation runs ONCE per sim step in engine/loop.js (its pass
+// covers every grounded enemy incl. casters/staggered); FSMs here must
+// not call separate() again — that was the double-push.
 export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
  if(e.type==='dummy'){if(e.hurt>0)e.hurt-=dt;if(e.state==='stagger'){e.st+=dt;if(e.st>=0.8){e.state='idle';e.st=0}}return}
  if(e.hurt>0)e.hurt-=dt;if(e.cd>0)e.cd-=dt;tickStatus(e,dt,false);
@@ -105,21 +142,29 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
   if(e.st>=(e.staggerDur||1.15)){setSt('idle');e.poise=e.maxPoise;
    e.staggerDur=undefined;e.cd=Math.max(e.cd,0.5)}return}
  if(e.type==='husk'){
+  // audit7 elite pattern (not just numbers): faster telegraph + a
+  // second slash chained off the first if the hero stays in range.
   if(e.state==='windup'){e.st+=dt;e.vx=0;
-    if(e.st>=0.55){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y)}}
+    if(e.st>=(e.elite?0.4:0.55)){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y)}}
   else if(e.state==='active'){e.st+=dt;e.vx=e.dir*185;
     if(!e.hitDone&&inSector(e,52,55)){e.hitDone=true;hurtPlayer(Math.round((e.elite?19:14)*scalingFor(G.S,G.progress).enemyDamageMul),false,e.x)}
-    if(e.st>=0.14){setSt('recover');e.cd=0.9+rnd()*0.5}}
+    if(e.st>=0.14){
+      if(e.elite&&!e.combo&&adx<96&&dy<70){e.combo=1;e.dir=Math.sign(dx)||e.dir;
+        setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+      else{setSt('recover');e.cd=0.9+rnd()*0.5}}}
   else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2600*dt);
-    if(e.st>=0.7)setSt('idle')}
+    if(e.st>=0.7){setSt('idle');e.combo=0}}
   else{const see=perceives(e,250);
     if(see)e.alert=Math.min(1,e.alert+dt*3);else e.alert=Math.max(0,e.alert-dt);
     if(see&&adx>38){e.dir=Math.sign(dx);e.vx=groundAhead(e,e.dir)?e.dir*74:0;G.combatT=Math.max(G.combatT,1.5)}
     else if(see&&e.cd<=0&&directorAllows(e)){e.dir=Math.sign(dx)||e.dir;setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
     else{e.vx=Math.sin(e.t*0.7)*28;e.dir=e.vx>=0?1:-1;
-      if(!groundAhead(e,e.dir))e.vx=0;
-      if(Math.abs(e.x-e.home)>115)e.vx=Math.sign(e.home-e.x)*44}}
-  collide(e,dt);separate(e)}
+      if(Math.abs(e.x-e.home)>115){e.vx=Math.sign(e.home-e.x)*44;
+        e.dir=Math.sign(e.vx)}
+      // audit7 edge: the home-return override used to walk husks off
+      // ledges — the edge check now runs last, on the final velocity.
+      if(e.vx&&!groundAhead(e,Math.sign(e.vx)))e.vx=0}}
+  collide(e,dt)}
  else if(e.type==='cult'||e.type==='acolyte'){e.dir=dx>0?1:-1;e.vx=0;collide(e,dt);
   if(e.state==='windup'){e.st+=dt;
     if(e.st>=0.8){setSt('recover');sfx.enemyAttack(audioType(e),e.x,e.y);
@@ -133,7 +178,11 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
        damage:Math.round(12*scalingFor(G.S,G.progress).enemyDamageMul),
        damageType:e.type==='acolyte'?'holy':'curse',
        status:e.type==='acolyte'?null:'curse',buildup:30}))}}
-  else if(e.state==='recover'){e.st+=dt;if(e.st>=1.1){setSt('idle');e.cd=2.2}}
+  else if(e.state==='recover'){e.st+=dt;
+    // audit7 elite caster: chained second cast before the long cooldown
+    if(e.elite&&!e.combo&&e.st>=0.55&&adx>90&&adx<470&&dy<130){
+      e.combo=1;setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+    else if(e.st>=1.1){setSt('idle');e.cd=2.2;e.combo=0}}
   else if(adx>110&&adx<470&&dy<130&&e.cd<=0&&directorAllows(e,'ranged')&&perceives(e,480)){
     setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y);G.combatT=3}}
  else if(e.type==='wraith'||e.type==='shade'){ // hover, telegraph, swoop, climb back
@@ -148,7 +197,11 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
   else if(e.state==='recover'){e.st+=dt;
     e.vx=approach(e.vx,Math.sign(e.home-e.x)*130,700*dt);
     e.vy=approach(e.vy,(hoverY-e.y)*3.2,900*dt);
-    if(e.st>=1.0)setSt('idle')}
+    // audit7 elite flyer: second swoop chained off the climb-back
+    if(e.elite&&!e.combo&&e.st>=0.6&&adx<320&&dy<200){
+      e.combo=1;e.dir=dx>0?1:-1;setSt('windup');
+      sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+    else if(e.st>=1.0){setSt('idle');e.combo=0}}
   else{e.dir=dx>0?1:-1;
     e.vx=approach(e.vx,clamp(dx*0.55,-95,95),500*dt);
     e.vy=approach(e.vy,(hoverY-e.y)*3.2,900*dt);
@@ -172,9 +225,13 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
     if(!e.hitDone&&inSector(e,A.bashRange,50)){
       e.hitDone=true;hurtPlayer(Math.max(1,Math.round(
        A.bashDmg*sc.enemyDamageMul)),false,e.x,{guardBreak:true})}
-    if(e.st>=0.34){setSt('recover');e.cd=A.cd*sc.cooldownMul}}
+    if(e.st>=0.34){
+      // audit7 elite shieldbearer: second bash chained off the first
+      if(e.elite&&!e.combo&&adx<A.bashRange+46&&dy<70){e.combo=1;
+        setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
+      else{setSt('recover');e.cd=A.cd*sc.cooldownMul}}}
   else if(e.state==='recover'){e.st+=dt;e.vx=approach(e.vx,0,2400*dt);
-    if(e.st>=A.recover)setSt('idle')}
+    if(e.st>=A.recover){setSt('idle');e.combo=0}}
   else if(see){G.combatT=Math.max(G.combatT,2);
     e.alert=Math.min(1,e.alert+dt*3);
     if(behind){ // heavy shield: turning takes time — backstab window
@@ -187,8 +244,10 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
   else{e.alert=Math.max(0,e.alert-dt);
     e.vx=Math.sin(e.t*0.5)*16; // slow patrol, shield always up
     if(Math.abs(e.x-e.home)>90)e.vx=Math.sign(e.home-e.x)*30;
-    if(Math.abs(e.vx)>4)e.dir=e.vx>=0?1:-1}
-  collide(e,dt);separate(e)}
+    if(Math.abs(e.vx)>4)e.dir=e.vx>=0?1:-1;
+    // audit7 edge: patrol/home-return halts at ledges like the advance
+    if(e.vx&&!groundAhead(e,Math.sign(e.vx)))e.vx=0}
+  collide(e,dt)}
  else if(e.type==='thorn'||e.type==='ember'||e.type==='brute'){
   const A=ENEMY_ATTACKS[e.type], sc=scalingFor(G.S,G.progress);
   const dmg=n=>Math.max(1,Math.round(n*sc.enemyDamageMul));
@@ -197,20 +256,20 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
     e.auraT=(e.auraT||0)+dt;
     if(e.auraT>0.8){e.auraT=0;hurtPlayer(dmg(4),false,e.x,{status:'burn',buildup:22})}}
   if(e.state==='windup'){e.st+=dt;e.vx=0;
-    if(e.st>=A.windup*sc.telegraphMul){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y);
+    if(e.st>=A.windup*sc.telegraphMul*(e.elite?0.82:1)){setSt('active');sfx.enemyAttack(audioType(e),e.x,e.y);
       if(e.atkName==='slam'){e.vy=-330;e.vx=e.dir*210}
       else if(e.atkName==='charge'){e.vx=e.dir*A.chargeSpeed}
       else if(e.atkName==='snare'){ // thorn root snare: ground projectile
         G.projectiles.push(makeEnemyProjectile({x:e.x+e.dir*20,y:300,
           vx:e.dir*300,vy:0,kind:'root',ground:true,source:'thorn',
           damage:dmg(A.snareDmg),damageType:'physical',
-          status:'bleed',buildup:A.buildup}));sfx.enemyAttack(audioType(e),e.x,e.y)}
+          status:'bleed',buildup:A.buildup}))} // attack sound already played above (was double)
       else if(e.atkName==='bomb'){ // ember lobbed bomb, led target
         const tof=Math.max(0.45,adx/330);
         G.projectiles.push(makeEnemyProjectile({x:e.x+e.dir*16,y:e.y+8,
           vx:(P.x-(e.x+e.dir*16))/tof,vy:-190,kind:'flame',source:'ember',
           damage:dmg(A.bombDmg),damageType:'fire',
-          status:'burn',buildup:A.buildup}));sfx.enemyAttack(audioType(e),e.x,e.y)}
+          status:'burn',buildup:A.buildup}))} // attack sound already played above (was double)
       else if(e.atkName==='jet'){ // ember flame jet cone
         if(inSector(e,A.jetRange,42))hurtPlayer(dmg(A.jetDmg),false,e.x,
           {status:'burn',buildup:A.buildup});
@@ -237,12 +296,19 @@ export function updateEnemy(e,dt){if(e.dead)return;e.t+=dt;
       ?factionEffects(G.progress).abyssAggro:0);
     if(see&&adx>74){e.dir=Math.sign(dx);e.vx=groundAhead(e,e.dir)?e.dir*A.speed*aggro:0;G.combatT=Math.max(G.combatT,2)}
     else if(see&&e.cd<=0&&directorAllows(e)){e.dir=Math.sign(dx)||e.dir;
-      // pick by identity + range, never the same shared attack
-      e.atkName=e.type==='thorn'?(adx>120?'snare':'whip')
-        :e.type==='ember'?(adx>150?'bomb':'jet')
-        :(adx>170?'charge':'slam');
+      // pick by identity + range, never the same shared attack.
+      // audit7 elite pattern: never repeat the same attack twice in a
+      // row — an elite alternates its two identity attacks even when
+      // range alone would pick the same one again.
+      const pair=e.type==='thorn'?['snare','whip']
+        :e.type==='ember'?['bomb','jet']:['charge','slam'];
+      const far=e.type==='thorn'?120:e.type==='ember'?150:170;
+      e.atkName=adx>far?pair[0]:pair[1];
+      if(e.elite&&e.lastAtk===e.atkName)
+        e.atkName=pair[0]===e.atkName?pair[1]:pair[0];
+      e.lastAtk=e.atkName;
       setSt('windup');sfx.enemyTelegraph(audioType(e),e.x,e.y)}
     else e.vx=approach(e.vx,0,1400*dt)}
-  collide(e,dt);separate(e)}
+  collide(e,dt)}
  else if(e.type==='boss')return updateBoss(e,dt);
 }

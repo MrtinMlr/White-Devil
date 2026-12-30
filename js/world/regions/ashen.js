@@ -153,7 +153,7 @@ export default {
   sealedGates: [
     { id: 'ashen-forge-seal', x: 2450, kind: 'seal', reward: 'item:pale_iron' },
   ],
-  boss: { x: 5160, arena: [5000, 5320] },
+  mainBoss: { id: 'ashen-warden', x: 5160, arena: [5000, 5320] },
   exit: { x: 5490, to: 'abyss' },
   landmarks: [
     { kind: 'forge-chimney', x: 1300 }, { kind: 'war-banner', x: 3200 },

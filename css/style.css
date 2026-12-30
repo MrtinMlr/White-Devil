@@ -239,6 +239,17 @@ html[lang=fa] .bigDeath{letter-spacing:0;font-family:var(--fa);font-weight:600}
    footprint ~300px wide with far less visual weight. */
 #touch{position:absolute;inset:0;z-index:7;display:none;direction:ltr;pointer-events:none;--btnScale:1;--btnOp:.92}
 #touch.on{display:block}
+/* audit7 touch layout editor */
+#touch.editing{z-index:25;background:rgba(8,5,14,.55)}
+#touch.editing .tbtn,#touch.editing #stick{outline:2px dashed rgba(240,212,138,.75);
+ outline-offset:3px;cursor:grab}
+#touch.editing .dragging{outline-color:#7fe8f0;cursor:grabbing;z-index:3}
+#touchEditBar{position:absolute;left:50%;top:12px;transform:translateX(-50%);
+ z-index:26;display:flex;gap:10px;align-items:center;max-width:94vw;
+ background:rgba(16,10,22,.92);border:1.5px solid var(--gold);
+ padding:10px 14px;font-family:var(--fa);font-size:14px;color:var(--ink);
+ box-shadow:0 8px 30px rgba(0,0,0,.6)}
+#touchEditBar.hidden{display:none}
 #stick{position:absolute;left:calc(20px + env(safe-area-inset-left));
  bottom:calc(22px + env(safe-area-inset-bottom));width:118px;aspect-ratio:1;border-radius:50%;
  border:2px solid rgba(224,190,120,.5);pointer-events:auto;touch-action:none;
@@ -714,7 +725,12 @@ html[lang=fa] .wd-abilityDetail h4{font-family:var(--fa);letter-spacing:0}
 .wd-mapTop .wd-pct{font-size:clamp(19px,3.6vw,27px);color:#f0b264;
  text-shadow:0 0 14px rgba(240,178,100,.55);display:flex;gap:9px;align-items:center}
 .wd-mapTop .wd-pct svg{width:26px;height:26px;color:#e8c9a0}
-.wd-mapStage{position:relative;height:min(46vh,340px);min-height:230px;overflow:hidden}
+.wd-mapStage{position:relative;height:min(46vh,340px);min-height:230px;overflow:hidden;
+ touch-action:none;cursor:grab}
+.wd-mapStage:active{cursor:grabbing}
+.wd-mapPanHint{position:absolute;left:10px;bottom:8px;z-index:5;pointer-events:none;
+ font-family:var(--fa);font-size:12px;color:#e8d9b0;background:rgba(10,6,10,.62);
+ padding:3px 9px;border:1px solid rgba(217,154,91,.4);border-radius:20px}
 .wd-mapPaint{position:absolute;inset:0;width:100%;height:100%}
 .wd-mapWorld{position:absolute;inset:0;transition:transform .35s ease;direction:ltr}
 .wd-room{position:absolute;cursor:pointer;padding:0;
@@ -1054,6 +1070,9 @@ body.hud-hidden #hud,body.hud-hidden #hudR{display:none!important}
  border-bottom:1px solid rgba(216,198,144,.09);padding:2px 0}
 .wd-cmpRow .up{color:#9fe8b0}.wd-cmpRow .down{color:#f0a49a}
 .wd-cmpRow .same{color:#a99c7c}
+.wd-sockPrev{margin-top:7px;font-size:13px;line-height:1.8;color:#e3d7b8;
+ border-top:1px solid rgba(216,198,144,.16);padding-top:6px;min-height:1.8em}
+.wd-sockPrev .up{color:#9fe8b0}.wd-sockPrev .down{color:#f0a49a}
 /* Skill prerequisites, spelled out (audit6 UI) */
 .wd-reqList{margin-top:9px;text-align:start;font-size:13.5px;line-height:1.9}
 .wd-reqList h5{color:var(--gold-hi);font-size:13px;margin-bottom:3px}

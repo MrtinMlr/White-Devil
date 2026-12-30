@@ -15,7 +15,7 @@
 // bosses dead, decisions made, current region/x) so progress can never
 // soft-lock if an event was missed.
 import { QUESTS } from './narrative.js';
-import { ITEMS, RELICS } from './progression.js';
+import { ITEMS, RELICS, grantItem, canGrantItem } from './progression.js';
 
 export const QUEST_BY_ID = Object.fromEntries(QUESTS.map(q => [q.id, q]));
 const listeners = new Map();
@@ -186,13 +186,16 @@ export function claimQuest(progress, questId, opts = {}) {
       outcomes: q.outcomes.map(o => o.id) };
   }
   const reward = outcome?.reward || q.reward || {};
+  if (reward.item && ITEMS[reward.item]) {
+    const chk = canGrantItem(progress, reward.item, reward.itemCount || 1);
+    if (!chk.ok) return { ok: false, reason: 'stack-full',
+      overflow: chk.overflow, status: cur }; }
   const souls = reward.souls || 0;
   let item = null, relic = null;
   progress.items = progress.items || {};
   if (reward.item && ITEMS[reward.item]) {
     item = reward.item;
-    progress.items[item] = Math.min(ITEMS[item].stack,
-      (progress.items[item] || 0) + (reward.itemCount || 1));
+    grantItem(progress, item, reward.itemCount || 1);
   }
   if (reward.relic && RELICS[reward.relic]) {
     relic = reward.relic;

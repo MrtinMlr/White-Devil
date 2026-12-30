@@ -2,7 +2,7 @@
 <html lang="en" dir="ltr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0d14">
-<title>شیطان سپید | White Devil v8.1</title>
+<title>شیطان سپید | White Devil v8.2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>◆</text></svg>">
@@ -101,7 +101,7 @@
   <button class="mi" id="langBtn">English</button>
  </nav>
  <div class="keys" data-i="keys">حرکت ←→ / A D • پرش Space • حمله J • غلت K • دفاع L • درمان Q • تعامل E • گام سایه V • توقف Esc • تمام‌صفحه F</div>
- <div class="foot"><span class="verBadge">v8.1 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
+ <div class="foot"><span class="verBadge">v8.2 · FULL</span><span data-i="footR">هر انتخاب، یک سرنوشت</span></div>
 </div>
 <div class="panel hidden" id="settings"><div class="card">
  <svg class="flourish" aria-hidden="true"><use href="#i-flourish"/></svg>
@@ -139,6 +139,7 @@
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-i="btnOp">شفافیت دکمه‌های لمسی</span><input type="range" id="sBtnOp" min="40" max="100"><output id="sBtnOpVal"></output></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-hand"/></svg></span><span data-en="Touch layout" data-fa="چیدمان لمسی">Touch layout</span><select id="sTouchPreset">
    <option value="classic" data-en="Classic" data-fa="کلاسیک">Classic</option><option value="compact" data-en="Compact" data-fa="جمع‌وجور">Compact</option><option value="raised" data-en="Raised" data-fa="بالاتر">Raised</option><option value="lefty" data-en="Left-handed" data-fa="چپ‌دست">Left-handed</option></select></div>
+ <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-hand"/></svg></span><span data-en="Move touch buttons" data-fa="جابه‌جایی دکمه‌های لمسی">Move touch buttons</span><button class="goldBtn small" id="touchEditBtn" data-en="Edit layout" data-fa="ویرایش چیدمان">Edit layout</button><button class="goldBtn small" id="touchResetBtn" data-en="Reset" data-fa="بازنشانی">Reset</button></div>
  <div class="controlsGuide" id="controlsGuide"></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-eye"/></svg></span><span data-i="qual">کیفیت نور و جلوه‌ها</span><select id="sQual2"><option value="0" data-i="light">سبک</option><option value="1" data-i="mid">متوسط</option><option value="2" data-i="high">بالا</option></select></div>
  <div class="row"><span class="rowIco" aria-hidden="true"><svg><use href="#i-roll"/></svg></span><span data-i="reduced">کاهش حرکت</span><button class="switch" id="sReduced" role="switch"><i></i></button></div>
@@ -237,6 +238,12 @@
  <div class="tbtn secondary" id="bSkill" data-k="skill" aria-label="Weapon Skill (focus)"><svg><use href="#i-skill"/></svg></div>
  <div class="tbtn mini" id="bAct" data-k="interact" aria-label="Pray / Interact"><svg><use href="#i-pray"/></svg></div>
  <div class="tbtn mini" id="bStance" data-k="stance" aria-label="Longsword Stance"><svg><use href="#i-stance"/></svg></div>
+</div>
+<!-- v8.2 touch layout editor bar (audit7): drag buttons, positions save -->
+<div id="touchEditBar" class="hidden" role="dialog" aria-label="Touch layout editor">
+ <span data-en="Drag each button to where your thumb wants it. Positions save automatically." data-fa="هر دکمه را بکش سر جایی که انگشتت می‌خواهد. جاها خودکار ذخیره می‌شوند.">Drag each button to where your thumb wants it. Positions save automatically.</span>
+ <button class="goldBtn small" id="touchEditReset" data-en="Reset layout" data-fa="بازنشانی چیدمان">Reset layout</button>
+ <button class="goldBtn small" id="touchEditDone" data-en="Done" data-fa="تمام">Done</button>
 </div>
 <!-- v8.1 portrait gate (Martin): landscape only on touch. No skip —
      the game stays frozen behind this page until the device is sideways. -->

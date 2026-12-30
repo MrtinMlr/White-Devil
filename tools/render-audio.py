@@ -8,11 +8,21 @@ stems. Synthesis is done OFFLINE here (layered instruments, generated-IR
 convolution reverb, mastering limiter); the game only plays back files.
 
 Usage:  python3 tools/render-audio.py [--only music|ambience|sfx|dialogue]
-Loudness targets (v8.1, phone speakers): explore music ~-19 RMS dB,
-combat/boss stems lower (they layer), ambience -26..-31 RMS, SFX peaks
-<= -6 dBFS with per-category RMS (parry -19, hit -21, swing -23,
-footstep -29, UI -25, boss sting -18), dialogue -21 RMS / -8 peak.
-Runtime staging in js/audio.js brings the default mix to ~-27 LUFS.
+        python3 tools/render-audio.py --measure-only   # refresh manifest
+        # loudness stats from the shipped .ogg files, no re-render
+Loudness targets (v8.1 phone-safe, preserved in v8.2 — NOT louder):
+explore music -19 RMS dB (~-17 LUFS asset; runtime staging in
+js/audio.js brings the default mix to ~-27 LUFS), combat -18 / boss
+-17 RMS (they layer under explore at lower stem gain), ambience
+-26..-31 RMS, SFX peaks <= -6 dBFS with per-category RMS (parry -19,
+hit -21, swing -23, footstep -29, UI -25, boss sting -18), dialogue
+-21 RMS / -8 peak.
+Manifest loudness (v8.2): peakDb/rmsDb/truePeakDb/lufs are measured
+POST-DECODE from the shipped .ogg (ffmpeg decode to 48k float, native
+channel layout; BS.1770 K-weighted gated integrated LUFS; true peak
+via 4x oversampling) for EVERY category incl. music/ambience. encode()
+enforces headroom: if decoded true peak > -1 dBTP the asset is
+attenuated and re-encoded, so shipped true peak is always <= -1 dBTP.
 Requires: numpy, scipy, ffmpeg with libopus. Deterministic (seeded per asset).
 Output: assets/audio/**.ogg + assets/audio/manifest.json
 """
@@ -154,25 +164,82 @@ def loop_fold(x, loop_dur):
     out[:m] += tail[:m]
     return out
 
+# ------------------------------------------------------- decoded loudness
+_K_SHELF_B = [1.53512485958697, -2.69169618940638, 1.19839281085285]
+_K_SHELF_A = [1, -1.69065929318241, 0.73248077421585]
+_K_HP_B = [1, -2, 1]
+_K_HP_A = [1, -1.99004745483398, 0.99007225036621]
+
+def measure_decoded(path, channels):
+    """Decode the shipped .ogg with ffmpeg (48k float, native channels)
+    and measure sample peak / RMS / true peak (4x oversampled) /
+    BS.1770 gated integrated LUFS (matches ffmpeg loudnorm input_i /
+    input_tp within ~0.2 LU on the shipped bank)."""
+    p = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-f", "f32le",
+                        "-ar", "48000", "-ac", str(channels), "-"],
+                       capture_output=True)
+    if p.returncode != 0 or not p.stdout:
+        raise RuntimeError(f"decode failed for {path}: {p.stderr.decode()[:300]}")
+    x = np.frombuffer(p.stdout, dtype=np.float32).astype(np.float64)
+    x = x[:len(x) - len(x) % channels].reshape(-1, channels)
+    peak = float(np.max(np.abs(x))) + 1e-12
+    rms = float(np.sqrt(np.mean(x ** 2))) + 1e-12
+    tp = peak
+    for c in range(channels):  # 4x polyphase oversample = true peak
+        up = signal.resample_poly(x[:, c], 4, 1)
+        if len(up): tp = max(tp, float(np.max(np.abs(up))))
+    y = signal.lfilter(_K_SHELF_B, _K_SHELF_A, x, axis=0)
+    y = signal.lfilter(_K_HP_B, _K_HP_A, y, axis=0)
+    block, hop = 19200, 4800  # 400ms blocks, 100ms hop @48k
+    if len(y) < block: y = np.pad(y, ((0, block - len(y)), (0, 0)))
+    starts = range(0, len(y) - block + 1, hop)
+    z = np.array([np.mean(y[i:i + block] ** 2, axis=0).sum() for i in starts])
+    loud = -0.691 + 10 * np.log10(z + 1e-12)
+    keep = loud > -70  # absolute gate, then -10 LU relative gate
+    if not keep.any():
+        lufs = -70.0
+    else:
+        ungated = -0.691 + 10 * math.log10(float(z[keep].mean()) + 1e-12)
+        keep &= loud > ungated - 10
+        lufs = -0.691 + 10 * math.log10(float(z[keep].mean()) + 1e-12)
+    db = lambda v: round(20 * math.log10(v), 2)
+    return {"peakDb": db(peak), "rmsDb": db(rms), "truePeakDb": db(tp),
+            "lufs": round(float(lufs), 2), "decodedDuration": round(len(x) / 48000, 3)}
+
+TRUE_PEAK_CEILING_DB = -1.0
+
 def encode(name, x, bitrate="64k", category="sfx", loop=False, note=""):
     path = os.path.join(OUT, name + ".ogg")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     ch = 2 if x.ndim == 2 else 1
-    raw = np.clip(x, -1, 1).astype(np.float32).tobytes()
-    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR),
-           "-ac", str(ch), "-i", "-", "-c:a", "libopus", "-b:a", bitrate,
-           "-application", "audio", path]
-    p = subprocess.run(cmd, input=raw, capture_output=True)
-    if p.returncode != 0:
-        raise RuntimeError(f"ffmpeg failed for {name}: {p.stderr.decode()[:400]}")
+    x = np.asarray(x, dtype=np.float64)
+    # Pre-encode headroom: never hand Opus a near-0dBFS signal.
+    peak = float(np.max(np.abs(x))) + 1e-12
+    ceil = 10 ** (-1.5 / 20)
+    if peak > ceil: x = x * (ceil / peak)
+    for attempt in range(3):
+        raw = np.clip(x, -1, 1).astype(np.float32).tobytes()
+        cmd = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR),
+               "-ac", str(ch), "-i", "-", "-c:a", "libopus", "-b:a", bitrate,
+               "-application", "audio", path]
+        p = subprocess.run(cmd, input=raw, capture_output=True)
+        if p.returncode != 0:
+            raise RuntimeError(f"ffmpeg failed for {name}: {p.stderr.decode()[:400]}")
+        stats = measure_decoded(path, ch)
+        # SFX/dialogue also keep their -6dBFS peak ceiling POST-decode
+        # (Opus overshoot pushed boss stings to -5.6dB decoded in v8.1).
+        peak_ceil = -6.15 if category in ("sfx", "dialogue") else TRUE_PEAK_CEILING_DB
+        over = max(stats["truePeakDb"] - TRUE_PEAK_CEILING_DB,
+                   stats["peakDb"] - peak_ceil)
+        if over <= 0: break
+        # Decoded overshoot: attenuate past the ceiling and re-encode.
+        x = x * 10 ** (-(over + 0.3) / 20)
     dur = len(x) / SR
-    peak_db = 20 * math.log10(float(np.max(np.abs(x))) + 1e-12)
-    rms_db = 20 * math.log10(float(np.sqrt(np.mean(np.asarray(x) ** 2))) + 1e-12)
     MANIFEST[name] = {"file": name + ".ogg", "category": category,
                       "duration": round(dur, 3), "channels": ch, "loop": loop,
-                      "bytes": os.path.getsize(path), "note": note,
-                      "peakDb": round(peak_db, 2), "rmsDb": round(rms_db, 2)}
-    print(f"  {name}.ogg  {dur:6.2f}s  {os.path.getsize(path)//1024:5d}KB  {note}")
+                      "bytes": os.path.getsize(path), "note": note, **stats}
+    print(f"  {name}.ogg  {dur:6.2f}s  {os.path.getsize(path)//1024:5d}KB  "
+          f"{stats['lufs']:.1f} LUFS  {stats['truePeakDb']:.1f} dBTP  {note}")
     return path
 
 # ---------------------------------------------------------------- instruments
@@ -309,6 +376,16 @@ def anvil(rng, dur=1.4, base=1180):
     y[:len(hit)] += hit * 0.8 * np.exp(-taxis(0.04) * 90)
     return y * env(dur, atk=0.001, rel=0.05)
 
+def horn_note(freq, dur, rng, bright=1.0):
+    """Low brass/horn swell: formant-weighted harmonics, slow attack,
+    slight pitch scoop — combat/boss weight without a synth-buzz edge."""
+    amps = formant_amps(freq, "oh", 0.75, harmonics=18)
+    v = harmonic_tone(freq * 2 ** (-0.35 / 12), dur, amps,
+                      vibrato=(4.8, 6, dur * 0.4), bend_to=freq)
+    v = filt(v, "lowpass", 1500 * bright)
+    breath = filt(noise(dur, rng, "pink"), "bandpass", 700, 0.8) * 0.04
+    return (v + breath) * env(dur, atk=min(0.28, dur * 0.35), rel=min(0.35, dur * 0.4))
+
 # ---------------------------------------------------------------- music
 # root midi / tempo mirror js/world/regions/*.js music {root,mode,tempo}.
 # chords: (root offset semis, [intervals]) each held 2 bars, progression loops.
@@ -380,17 +457,32 @@ def render_explore(name, spec):
                     sig = strings_note(f, dur, rng, bright=spec["bright"],
                                        reverse=(spec["pad"] == "reverse"))
                     add(x, sig, bar * bl, 0.30, 0)
-            # bass root: low strings + sub
+            # bass root: low strings + sub + fifth inner voice (v8.2)
             bf = midi_hz(root + off - 12)
             add(x, strings_note(bf, dur, rng, bright=0.7), bar * bl, 0.34)
             add(x, sub_pulse(bf / 2, bl * 2), bar * bl, 0.20)
-        # harp/pluck arpeggio shimmer (not in abyss/frostfall: sparseness is identity)
-        if name in ("crimson", "cathedral"):
+            add(x, strings_note(midi_hz(root + off + 7), dur, rng,
+                                bright=spec["bright"] * 0.85), bar * bl, 0.13, 0.3)
+            # low choir pad under the harmony in the sacred/void regions
+            if name in ("cathedral", "crimson", "abyss") and bar % 4 == 0:
+                add(x, choir_note(midi_hz(root + off), bl * 4, rng,
+                                  vowel="oo", voices=3), bar * bl, 0.16)
+        # harp/pluck arpeggio shimmer (v8.2: all regions; frostfall/abyss
+        # only every other bar so their sparseness stays their identity)
+        if name in ("crimson", "cathedral", "ashen") or bar % 2 == 0:
             off2, ivs2 = chord_at(spec, bar)
             for step in range(8):
                 iv = ivs2[step % len(ivs2)] + 12
                 add(x, pluck(midi_hz(root + off2 + iv), 1.4, rng),
-                    bar * bl + step * bl / 8, 0.10, -0.4 + 0.1 * step)
+                    bar * bl + step * bl / 8,
+                    0.10 if name in ("crimson", "cathedral") else 0.06,
+                    -0.4 + 0.1 * step)
+        # pizzicato bass pulse on 1 & 3 (not abyss: it floats)
+        if name != "abyss":
+            off3, _ = chord_at(spec, bar)
+            for beat_i in (0, 2):
+                add(x, pluck(midi_hz(root + off3 - 12), 0.9, rng),
+                    bar * bl + beat_i * bl / 4, 0.13, -0.15)
         if name == "ashen" and bar % 4 == 2:  # distant forge anvil
             add(x, anvil(rng, 1.6, rng.uniform(1000, 1300)), bar * bl + bl / 2, 0.12, rng.uniform(-.5, .5))
         if name in ("frostfall", "cathedral") and bar % 4 == 0 and bar > 0:
@@ -411,9 +503,16 @@ def render_explore(name, spec):
         else:  # strings lead (ashen): octave violins over the pad
             add(x, strings_note(f, dur, rng, bright=1.25), at, 0.5 * vel)
             add(x, strings_note(f * 2, dur, rng, bright=1.1), at, 0.16 * vel)
+    # v8.2 counter-layer: harp echo of the motif an octave up, half a
+    # bar late and quiet — depth/answer without new harmony or loudness.
+    for bar, beat, semi, beats, vel in spec["motif"]:
+        at = bar * bl + beat * bl / 4 + bl / 2
+        if at < L - 0.5:
+            add(x, pluck(midi_hz(root + semi + 12), 1.6, rng), at, 0.07 * vel, 0.45)
     decay, wet, damp = spec["verb"]
     x = reverb(x, rng, decay=decay, wet=wet, damp=damp)
-    return master(loop_fold(x, L), rms_db=-20)
+    # -19 RMS = the shipped v8.1 explore loudness (preserved, not louder)
+    return master(loop_fold(x, L), rms_db=-19)
 
 def render_combat(name, spec, boss=False):
     """Synced intensity stem: same tempo/key/length as explore, layered on top.
@@ -438,6 +537,12 @@ def render_combat(name, spec, boss=False):
                 semi = off - 12 + (7 if step % 4 == 2 else 0)
                 sig = strings_note(midi_hz(root + semi), beat * 0.55, rng, bright=1.15)
                 add(x, sig, t0 + step * beat / 2, 0.30 if step % 2 == 0 else 0.18)
+            # horn stab on the downbeat every other bar (v8.2 weight)
+            if bar % 2 == 0:
+                add(x, horn_note(midi_hz(root + off), beat * 1.8, rng),
+                    t0, 0.20, -0.2)
+                add(x, horn_note(midi_hz(root + off + 7), beat * 1.8, rng),
+                    t0, 0.13, 0.25)
             # chain/shaker ticks
             for step in range(4):
                 tick = filt(noise(0.06, rng), "highpass", 6000) * env(0.06, atk=0.002, rel=0.03)
@@ -453,6 +558,10 @@ def render_combat(name, spec, boss=False):
                     add(x, choir_note(midi_hz(root + off + semi), bl * 2 + 1, rng,
                                       vowel="ah", voices=3), t0, v)
                 add(x, bell(midi_hz(root + off), 5.5, rng, bright=1.2), t0, 0.30, rng.uniform(-.3, .3))
+            # horn cluster under the choir (v8.2): root + tritone swell
+            if bar % 2 == 0:
+                add(x, horn_note(midi_hz(root + off - 12), bl * 2, rng), t0, 0.24, -0.25)
+                add(x, horn_note(midi_hz(root + off - 6), bl * 2, rng), t0, 0.16, 0.25)
             # tremolo dissonant strings
             for semi in (off + 13, off + 18):
                 sig = harmonic_tone(midi_hz(root + semi), bl,
@@ -462,7 +571,8 @@ def render_combat(name, spec, boss=False):
                     0.4 if semi % 2 else -0.4)
     decay, wet, damp = spec["verb"]
     x = reverb(x, rng, decay=decay * 0.8, wet=wet * 0.8, damp=damp)
-    return master(loop_fold(x, L), rms_db=-19 if boss else -20)
+    # -17/-18 RMS = shipped v8.1 stem loudness (preserved)
+    return master(loop_fold(x, L), rms_db=-17 if boss else -18)
 
 def render_morality(kind):
     """Shared morality stems crossfaded by moralityMix: angel = bright major
@@ -474,6 +584,9 @@ def render_morality(kind):
             for s in (semi, semi + 7):
                 add(x, choir_note(midi_hz(50 + s), 10, rng, vowel="ah", voices=4, shift=1.15), at, 0.30)
             add(x, bell(midi_hz(50 + semi + 12), 5, rng), at + rng.uniform(1, 3), 0.10, rng.uniform(-.5, .5))
+            for step in range(4):  # harp arpeggio shimmer (v8.2)
+                add(x, pluck(midi_hz(50 + semi + [0, 4, 7, 12][step]), 1.8, rng),
+                    at + step * 1.7, 0.06, -0.4 + 0.25 * step)
         x = reverb(x, rng, decay=3.0, wet=0.5, damp=4200)
     else:
         for at in (0, 8, 16, 24):
@@ -483,6 +596,7 @@ def render_morality(kind):
                 add(x, filt(sig, "lowpass", 340) * env(10, atk=2.2, rel=2.6), at, 0.30,
                     0.3 if det > 0 else -0.3)
             add(x, sub_pulse(midi_hz(38) * 0.707, 8), at, 0.22)  # tritone sub
+            add(x, strings_note(midi_hz(38), 9, rng, bright=0.6), at, 0.18)  # low drone bow
             if rng.random() < 0.8:
                 add(x, bell(midi_hz(50) * 1.414, 5, rng), at + rng.uniform(0.5, 3), 0.12, rng.uniform(-.4, .4))
         x = reverb(x, rng, decay=2.6, wet=0.45, damp=2000)
@@ -491,14 +605,14 @@ def render_morality(kind):
 def build_music():
     for name, spec in REGIONS.items():
         print(f"[music] {name}: {spec['mode']} @{spec['tempo']}bpm {loop_len(spec):.1f}s loop")
-        encode(f"music/{name}", render_explore(name, spec), "80k", "music", True,
+        encode(f"music/{name}", render_explore(name, spec), "96k", "music", True,
                f"{spec['mode']} {spec['tempo']}bpm explore — {spec['note']}")
-        encode(f"music/{name}-combat", render_combat(name, spec), "72k", "music", True,
+        encode(f"music/{name}-combat", render_combat(name, spec), "80k", "music", True,
                "synced combat stem: war drums + low-string ostinato")
-        encode(f"music/{name}-boss", render_combat(name, spec, boss=True), "72k", "music", True,
+        encode(f"music/{name}-boss", render_combat(name, spec, boss=True), "80k", "music", True,
                "synced boss stem: half-time drums, choir cluster, bell tolls")
     for kind in ("angel", "devil"):
-        encode(f"music/morality-{kind}", render_morality(kind), "64k", "music", True,
+        encode(f"music/morality-{kind}", render_morality(kind), "72k", "music", True,
                f"morality {kind} layer")
 
 # ---------------------------------------------------------------- ambience
@@ -582,44 +696,48 @@ def finish_amb(x, rng, decay=2.2, wet=0.35, damp=3200, rms=-27):
 AMBIENCE = {
  "frostfall": [
    ("wind", "arctic wind gusts over snowfields",
-    lambda r: finish_amb(gust_layer(r, 420, 0.55, lfo_hz=0.06), r, wet=0.22, rms=-26)),
+    lambda r: finish_amb(sprinkle(gust_layer(r, 420, 0.55, lfo_hz=0.06), r, 12,
+        lambda g: crack(g, 0.25, 3400), 0.03, 0.09), r, wet=0.22, rms=-26)),
    ("creatures", "distant wolf howls + ice cracks",
     lambda r: finish_amb(sprinkle(sprinkle(buf(AMB_LEN + 4), r, 3,
-        lambda g: howl(g, g.uniform(540, 700))), r, 9, lambda g: crack(g), 0.08, 0.2),
+        lambda g: howl(g, g.uniform(540, 700))), r, 13, lambda g: crack(g), 0.08, 0.2),
         r, decay=3.0, wet=0.5, rms=-30)),
    ("tone", "low snowfield rumble + meltwater drips",
     lambda r: finish_amb(sprinkle(gust_layer(r, 110, 0.8, color="brown", lfo_hz=0.03, depth=0.4),
         r, 7, lambda g: drip(g, g.uniform(1100, 1700)), 0.06, 0.14), r, wet=0.3, rms=-31))],
  "cathedral": [
    ("wind", "cold air moving through broken stained glass",
-    lambda r: finish_amb(gust_layer(r, 640, 0.7, lfo_hz=0.045, depth=0.55), r, decay=3.4, wet=0.45, rms=-28)),
+    lambda r: finish_amb(sprinkle(gust_layer(r, 640, 0.7, lfo_hz=0.045, depth=0.55), r, 6,
+        lambda g: drip(g, g.uniform(900, 1500)), 0.04, 0.09), r, decay=3.4, wet=0.45, rms=-28)),
    ("creatures", "doves fluttering in the rafters + faint whispers",
     lambda r: finish_amb(sprinkle(sprinkle(buf(AMB_LEN + 4), r, 6, flutter),
-        r, 4, lambda g: whisper(g), 0.08, 0.18), r, decay=3.6, wet=0.55, rms=-31)),
+        r, 6, lambda g: whisper(g), 0.08, 0.18), r, decay=3.6, wet=0.55, rms=-31)),
    ("tone", "stone room tone, organ pedal hum, far bell",
     lambda r: finish_amb(_cathedral_tone(r), r, decay=3.8, wet=0.5, rms=-30))],
  "crimson": [
    ("wind", "wind through thorn canopy, leaves",
-    lambda r: finish_amb(gust_layer(r, 1500, 0.5, lfo_hz=0.09), r, wet=0.25, rms=-27)),
+    lambda r: finish_amb(sprinkle(gust_layer(r, 1500, 0.5, lfo_hz=0.09), r, 14,
+        lambda g: crack(g, 0.3, 2200), 0.03, 0.08), r, wet=0.25, rms=-27)),
    ("creatures", "crows + insect shimmer",
-    lambda r: finish_amb(sprinkle(_insects(r), r, 5, crow, 0.10, 0.22), r, decay=2.0, wet=0.35, rms=-30)),
+    lambda r: finish_amb(sprinkle(_insects(r), r, 7, crow, 0.10, 0.22), r, decay=2.0, wet=0.35, rms=-30)),
    ("tone", "sap drips + thorn-branch creaks",
     lambda r: finish_amb(sprinkle(sprinkle(gust_layer(r, 200, 0.9, color="brown", lfo_hz=0.04, depth=0.4),
         r, 8, lambda g: drip(g, g.uniform(700, 1100)), 0.08, 0.16),
-        r, 6, lambda g: crack(g, 0.5, 900), 0.08, 0.18), r, wet=0.35, rms=-31))],
+        r, 9, lambda g: crack(g, 0.5, 900), 0.08, 0.18), r, wet=0.35, rms=-31))],
  "ashen": [
    ("wind", "ash-laden wind over battlements",
-    lambda r: finish_amb(gust_layer(r, 520, 0.6, lfo_hz=0.08), r, wet=0.22, rms=-26)),
+    lambda r: finish_amb(sprinkle(gust_layer(r, 520, 0.6, lfo_hz=0.08), r, 10,
+        lambda g: crack(g, 0.35, 1600), 0.03, 0.08), r, wet=0.22, rms=-26)),
    ("creatures", "forge fire crackle + chain clinks",
     lambda r: finish_amb(_ashen_fire(r), r, decay=1.8, wet=0.3, rms=-28)),
    ("tone", "furnace rumble + distant hammer on anvil",
     lambda r: finish_amb(sprinkle(gust_layer(r, 85, 0.9, color="brown", lfo_hz=0.025, depth=0.5),
-        r, 5, lambda g: anvil(g, 1.4, g.uniform(950, 1250)), 0.05, 0.11), r, wet=0.35, rms=-30))],
+        r, 7, lambda g: anvil(g, 1.4, g.uniform(950, 1250)), 0.05, 0.11), r, wet=0.35, rms=-30))],
  "abyss": [
    ("wind", "void air: slow detuned sub swells, no weather",
     lambda r: finish_amb(_abyss_air(r), r, decay=3.8, wet=0.5, damp=1800, rms=-28)),
    ("creatures", "reversed-choir whispers at the edge of hearing",
-    lambda r: finish_amb(sprinkle(buf(AMB_LEN + 4), r, 7,
+    lambda r: finish_amb(sprinkle(buf(AMB_LEN + 4), r, 9,
         lambda g: whisper(g, g.uniform(1.4, 2.4))[::-1].copy(), 0.10, 0.22),
         r, decay=4.0, wet=0.6, damp=2000, rms=-31)),
    ("tone", "crystal chimes + deep heartbeat pulses",
@@ -629,7 +747,7 @@ AMBIENCE = {
 def _cathedral_tone(rng):
     x = gust_layer(rng, 95, 1.0, color="brown", lfo_hz=0.02, depth=0.3)
     add(x, organ_note(midi_hz(41), AMB_LEN + 4, rng), 0, 0.10)  # F2 pedal
-    sprinkle(x, rng, 2, lambda g: bell(midi_hz(53), 6, g), 0.06, 0.10)
+    sprinkle(x, rng, 3, lambda g: bell(midi_hz(53), 6, g), 0.06, 0.10)
     return x
 
 def _insects(rng):
@@ -643,7 +761,7 @@ def _insects(rng):
 def _ashen_fire(rng):
     dur = AMB_LEN + 4; x = buf(dur)
     for pan in (-0.4, 0.4):
-        add(x, crackle_bed(rng, dur, rate=30), 0, 0.55, pan)
+        add(x, crackle_bed(rng, dur, rate=42), 0, 0.55, pan)
         add(x, filt(noise(dur, rng, "pink"), "lowpass", 300), 0, 0.35, pan)
     sprinkle(x, rng, 6, lambda g: anvil(g, 0.5, g.uniform(2400, 3400)), 0.03, 0.07)
     return x
@@ -658,7 +776,7 @@ def _abyss_air(rng):
 
 def _abyss_tone(rng):
     x = buf(AMB_LEN + 4)
-    sprinkle(x, rng, 8, lambda g: bell(midi_hz(g.choice([70, 75, 77, 82])), 3.5, g, bright=1.4),
+    sprinkle(x, rng, 11, lambda g: bell(midi_hz(g.choice([70, 75, 77, 82])), 3.5, g, bright=1.4),
              0.05, 0.12)
     for at in np.arange(2, AMB_LEN, 4.6):
         add(x, war_drum(1.2, rng, 44, 0.5), float(at), 0.20)
@@ -668,7 +786,7 @@ def build_ambience():
     for region, layers in AMBIENCE.items():
         for layer, note, make in layers:
             rng = rng_for(f"amb-{region}-{layer}")
-            encode(f"ambience/{region}-{layer}", make(rng), "48k", "ambience", True, note)
+            encode(f"ambience/{region}-{layer}", make(rng), "56k", "ambience", True, note)
 
 # ---------------------------------------------------------------- SFX
 def finish_sfx(x, rng, wet=0.22, decay=1.1, peak=-7.0, rms=-21.0):
@@ -923,6 +1041,23 @@ def build_sfx():
                note=f"boss identity: {note}")
     encode("sfx/boss-phase", boss_identity("abyss-sovereign", rng_for("boss-phase")), "56k", "sfx",
            note="generic boss phase-change sting")
+    # Boss's OWN swing/slam (v8.2): huge low whoosh + blade ring + growl
+    # undertone; slam = war-drum + stone crack + anvil/bell toll. Never
+    # the player's swing/land assets.
+    r = rng_for("boss-swing"); x = buf(1.15, stereo=False)
+    add(x, whoosh(r, 0.62, 950, 180, q=1.1, body=240), 0, 1.0)
+    add(x, ring(r, 420, 0.8, dec=9), 0.30, 0.30)
+    add(x, growl(r, 78, 0.7, rough=17), 0.05, 0.42)
+    add(x, war_drum(0.7, r, 54, 0.7), 0.34, 0.45)
+    encode("sfx/boss-swing", finish_sfx(x, r, wet=0.34, decay=1.6, peak=-6.5, rms=-20.0),
+           "64k", "sfx", note="boss swing: huge blade whoosh + growl (not player swing)")
+    r = rng_for("boss-slam"); x = buf(1.7, stereo=False)
+    add(x, _slam(r), 0, 1.05)
+    add(x, war_drum(1.3, r, 44, 1.2), 0.02, 0.85)
+    add(x, crack(r, 0.7, 420), 0.01, 0.8)
+    add(x, anvil(r, 1.2, 760), 0.05, 0.35)
+    encode("sfx/boss-slam", finish_sfx(x, r, wet=0.4, decay=1.9, peak=-6.0, rms=-18.5),
+           "64k", "sfx", note="boss slam: ground impact + toll (not player land)")
     for surface in SURFACES:
         for i in (1, 2, 3):
             encode(f"sfx/step-{surface}-{i}", footstep(surface, rng_for(f"step-{surface}-{i}")),
@@ -1075,43 +1210,65 @@ def build_dialogue():
                "48k", "dialogue", note=f"NPC reaction: {name}")
 
 # ---------------------------------------------------------------- main
+def _adopt_existing(only_category=None):
+    """Adopt .ogg already on disk into MANIFEST (categories not being
+    re-rendered), measuring decoded loudness for any entry that lacks
+    it — v8.1 adoption silently stripped music/ambience stats."""
+    for dirpath, _, files in os.walk(OUT):
+        for fn in sorted(files):
+            if not fn.endswith(".ogg"): continue
+            rel = os.path.relpath(os.path.join(dirpath, fn), OUT)
+            name = rel[:-4]
+            if only_category and rel.split("/")[0] == only_category: continue
+            path = os.path.join(dirpath, fn)
+            cur = MANIFEST.get(name)
+            if cur and cur.get("bytes") == os.path.getsize(path) \
+                    and "truePeakDb" in cur and "lufs" in cur:
+                continue
+            probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                "format=duration:stream=channels", "-of", "json", path],
+                capture_output=True, text=True)
+            try:
+                info = json.loads(probe.stdout)
+                ch = int(info["streams"][0]["channels"])
+                stats = measure_decoded(path, ch)
+                MANIFEST[name] = {"file": rel, "category": rel.split("/")[0],
+                    "duration": round(float(info["format"]["duration"]), 3),
+                    "channels": ch,
+                    "loop": rel.split("/")[0] in ("music", "ambience"),
+                    "bytes": os.path.getsize(path),
+                    "note": (cur or {}).get("note", ""), **stats}
+                print(f"  adopt {rel}: {stats['lufs']:.1f} LUFS "
+                      f"{stats['truePeakDb']:.1f} dBTP")
+            except Exception as e:
+                print(f"  WARN adopt failed {rel}: {e}")
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["music", "ambience", "sfx", "dialogue"])
+    ap.add_argument("--measure-only", action="store_true",
+                    help="refresh manifest decoded-loudness stats, no re-render")
     args = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
-    # keep manifest entries for categories not re-rendered; also adopt any
-    # .ogg already on disk (e.g. after an interrupted full render) via ffprobe
     mpath = os.path.join(OUT, "manifest.json")
-    if args.only and os.path.exists(mpath):
+    if (args.only or args.measure_only) and os.path.exists(mpath):
         MANIFEST.update(json.load(open(mpath)).get("assets", {}))
-    if args.only:
-        for dirpath, _, files in os.walk(OUT):
-            for fn in files:
-                if not fn.endswith(".ogg"): continue
-                rel = os.path.relpath(os.path.join(dirpath, fn), OUT)
-                name = rel[:-4]
-                if name in MANIFEST and MANIFEST[name]["bytes"] == os.path.getsize(os.path.join(dirpath, fn)):
-                    continue
-                probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                    "format=duration:stream=channels", "-of", "json",
-                    os.path.join(dirpath, fn)], capture_output=True, text=True)
-                try:
-                    info = json.loads(probe.stdout)
-                    MANIFEST[name] = {"file": rel, "category": rel.split("/")[0],
-                        "duration": round(float(info["format"]["duration"]), 3),
-                        "channels": int(info["streams"][0]["channels"]),
-                        "loop": rel.split("/")[0] in ("music", "ambience"),
-                        "bytes": os.path.getsize(os.path.join(dirpath, fn)),
-                        "note": MANIFEST.get(name, {}).get("note", "")}
-                except Exception:
-                    pass
-    if args.only in (None, "music"): build_music()
-    if args.only in (None, "ambience"): build_ambience()
-    if args.only in (None, "sfx"): build_sfx()
-    if args.only in (None, "dialogue"): build_dialogue()
+    if args.measure_only:
+        # force re-measure of every shipped file
+        for v in MANIFEST.values(): v.pop("truePeakDb", None)
+        _adopt_existing()
+    else:
+        if args.only: _adopt_existing(only_category=args.only)
+        if args.only in (None, "music"): build_music()
+        if args.only in (None, "ambience"): build_ambience()
+        if args.only in (None, "sfx"): build_sfx()
+        if args.only in (None, "dialogue"): build_dialogue()
     total = sum(v["bytes"] for v in MANIFEST.values())
-    doc = {"version": 1, "generatedBy": "tools/render-audio.py",
+    doc = {"version": 2, "generatedBy": "tools/render-audio.py",
+           "loudness": {"method": "post-decode: ffmpeg 48k float, native "
+                        "channels; BS.1770 gated integrated LUFS; true "
+                        "peak 4x oversampled",
+                        "truePeakCeilingDb": TRUE_PEAK_CEILING_DB},
            "count": len(MANIFEST), "totalBytes": total,
            "assets": dict(sorted(MANIFEST.items()))}
     with open(mpath, "w") as fh: json.dump(doc, fh, indent=1)

@@ -32,6 +32,55 @@ export const SHRINE_X = { frostfall: [260, 2760, 4300],
   ashen: [250, 2920, 4660], abyss: [240, 2780, 5240] };
 export const shrineIds = () => REGION_IDS.flatMap(r =>
   SHRINE_X[r].map(x => `${r}:${x}`));
+// audit7 registry validation: canonical id sets for the free-form save
+// lists (roomsVisited/pickups/secrets/unsealedGates) + minibosses.
+// validateContent() cross-checks every set against the loaded region
+// data, so these cannot drift from the authored ids silently.
+export const ROOM_IDS = {
+  frostfall: ['pass-mouth', 'training-ledge', 'snow-bridges', 'ravine',
+    'pilgrim-house', 'house-basement', 'bell-shrine', 'guardian-gate'],
+  cathedral: ['narthex', 'nave', 'bell-tower', 'bell-loft', 'crypt',
+    'sealed-choir', 'bishop-throne'],
+  crimson: ['thorn-edge', 'gallows-grove', 'blood-roots', 'witch-hollow',
+    'root-cellar', 'spore-deep', 'mother-tree'],
+  ashen: ['forge-yard', 'lava-cuts', 'banner-road', 'deserter-post',
+    'forge-basement', 'ember-works', 'inner-keep'],
+  abyss: ['void-shore', 'rift-fields', 'mirror-depths', 'black-sun-road',
+    'under-isle', 'throne-approach', 'sovereign-throne'] };
+export const roomVisitIds = () => REGION_IDS.flatMap(r =>
+  ROOM_IDS[r].map(id => `${r}:${id}`));
+export const PICKUP_IDS = [
+  'frostfall-souls-1', 'frostfall-flask-1', 'frostfall-souls-2',
+  'frostfall-shard-1', 'frostfall-souls-3', 'frostfall-tonic-1',
+  'frostfall-souls-4',
+  'cathedral-souls-1', 'cathedral-flask-1', 'cathedral-souls-2',
+  'cathedral-seal', 'cathedral-souls-3',
+  'crimson-antidote-1', 'crimson-souls-1', 'crimson-flask-1',
+  'crimson-souls-2', 'crimson-souls-3', 'crimson-tonic-1',
+  'crimson-souls-4', 'crimson-antidote-2',
+  'ashen-souls-1', 'ashen-forge-key', 'ashen-flask-1', 'ashen-souls-2',
+  'ashen-souls-3', 'ashen-tonic-1',
+  'abyss-shard-1', 'abyss-souls-1', 'abyss-flask-1', 'abyss-souls-2'];
+export const SECRET_IDS = [
+  'frostfall:640', 'frostfall:3940', 'frostfall:basement-cache',
+  'cathedral:600', 'cathedral:3280', 'cathedral:crypt-cache',
+  'crimson:560', 'crimson:2200', 'crimson:cellar-cache',
+  'crimson:mother-cache',
+  'ashen:1490', 'ashen:4190', 'ashen:basement-cache',
+  'abyss:1380', 'abyss:4800', 'abyss:under-cache'];
+// Only seal gates can be unsealed (progression.unsealGate); cathedral's
+// exit gate is one of them. Boss/dash gate ids are NOT valid here.
+export const SEALED_GATE_IDS = ['cathedral-seal-gate',
+  'cathedral-choir-seal', 'crimson-thorn-seal', 'ashen-forge-seal',
+  'abyss-void-seal'];
+export const MINIBOSS_IDS = ['frostfall-graveyard-warden',
+  'cathedral-choir-captain', 'crimson-mothers-thorn',
+  'ashen-forge-ember', 'abyss-mirror-self'];
+// Canonical main boss per region (v8.2); crimson null = miniboss+dash
+// gate design, no main boss. Cross-checked vs region mainBoss data.
+export const MAIN_BOSS_BY_REGION = { frostfall: 'frost-guardian',
+  cathedral: 'pale-bishop', crimson: null, ashen: 'ashen-warden',
+  abyss: 'abyss-sovereign' };
 export const FACTION_SAVE_KEYS = { order_of_light: 'light',
   forsaken: 'forsaken', abyss_court: 'abyss',
   light: 'light', abyss: 'abyss' };
@@ -55,6 +104,11 @@ export const REGISTRY = {
   infusions: new Set(Object.keys(INFUSIONS)),
   recipes: new Set(Object.keys(CRAFT_RECIPES)),
   shrines: new Set(shrineIds()),
+  roomsVisited: new Set(roomVisitIds()),
+  pickups: new Set(PICKUP_IDS),
+  secrets: new Set(SECRET_IDS),
+  unsealedGates: new Set(SEALED_GATE_IDS),
+  minibosses: new Set(MINIBOSS_IDS),
 };
 export const isKnown = (kind, id) => !!REGISTRY[kind]?.has(id);
 export const filterKnown = (kind, arr) =>
@@ -129,8 +183,25 @@ export function validateRegistry() {
     chk(isKnown('bosses', boss), `boss soul: unknown boss ${boss}`);
     chk(isKnown('items', item), `boss soul: unknown item ${item}`);
   }
-  for (const [boss, ab] of Object.entries(BOSS_ABILITY))
+  for (const [boss, ab] of Object.entries(BOSS_ABILITY)) {
+    chk(isKnown('bosses', boss), `boss ability: unknown boss ${boss}`);
     chk(isKnown('abilities', ab), `boss ${boss}: unknown ability ${ab}`);
+  }
+  for (const boss of BOSS_IDS)
+    chk(!!BOSS_SOUL_ITEM[boss], `boss ${boss}: no soul item mapped`);
+  for (const [region, boss] of Object.entries(MAIN_BOSS_BY_REGION)) {
+    chk(isKnown('regions', region), `mainBoss: unknown region ${region}`);
+    chk(boss === null || isKnown('bosses', boss),
+      `mainBoss ${region}: unknown boss ${boss}`);
+  }
+  chk(Object.keys(MAIN_BOSS_BY_REGION).length === REGION_IDS.length,
+    'mainBoss: every region must be explicit (id or null)');
+  const mainBosses = Object.values(MAIN_BOSS_BY_REGION).filter(Boolean);
+  chk(new Set(mainBosses).size === mainBosses.length,
+    'mainBoss: duplicate boss across regions');
+  chk(mainBosses.length === BOSS_IDS.length &&
+    BOSS_IDS.every(id => mainBosses.includes(id)),
+    'mainBoss: canonical bosses must each own exactly one region');
   for (const r of Object.values(CRAFT_RECIPES)) {
     chk(isKnown('items', r.out), `recipe ${r.id}: unknown output ${r.out}`);
     for (const m of Object.keys(r.materials))
@@ -160,6 +231,51 @@ export function validateContent(regions = []) {
         `${r.id}: unknown pickup kind ${p.kind}`);
     if (r.gate?.boss) chk(isKnown('bosses', r.gate.boss),
       `${r.id}: unknown gate boss ${r.gate.boss}`);
+    // v8.2 mainBoss wiring: explicit, canonical, distinct from miniboss
+    chk('mainBoss' in r, `${r.id}: mainBoss field missing (must be explicit)`);
+    chk((r.mainBoss?.id ?? null) === MAIN_BOSS_BY_REGION[r.id],
+      `${r.id}: mainBoss ${r.mainBoss?.id ?? null} != registry ` +
+      `${MAIN_BOSS_BY_REGION[r.id]}`);
+    if (r.mainBoss) {
+      chk(Number.isFinite(r.mainBoss.x) && r.mainBoss.x > 0 &&
+        r.mainBoss.x < r.width, `${r.id}: mainBoss x out of region`);
+      chk(Array.isArray(r.mainBoss.arena) &&
+        r.mainBoss.arena[1] > r.mainBoss.arena[0] &&
+        r.mainBoss.x >= r.mainBoss.arena[0] &&
+        r.mainBoss.x <= r.mainBoss.arena[1],
+        `${r.id}: mainBoss x outside arena`);
+      for (const k of ['hp', 'name', 'souls', 'poise'])
+        chk(!(k in r.mainBoss),
+          `${r.id}: mainBoss.${k} authored — BOSS_DEFS is the only source`);
+      if (r.gate?.boss) chk(r.gate.boss === r.mainBoss.id,
+        `${r.id}: gate boss ${r.gate.boss} != mainBoss ${r.mainBoss.id}`);
+    } else {
+      chk(!r.gate?.boss, `${r.id}: gate boss but mainBoss null`);
+      chk(r.gate?.kind === 'dash',
+        `${r.id}: no-main-boss region must exit via dash gate`);
+    }
+    chk(!!r.miniboss && isKnown('minibosses', r.miniboss.id),
+      `${r.id}: unknown miniboss ${r.miniboss?.id}`);
+    if (r.miniboss && r.mainBoss) {
+      chk(r.miniboss.id !== r.mainBoss.id,
+        `${r.id}: miniboss id == mainBoss id`);
+      chk(r.miniboss.x !== r.mainBoss.x,
+        `${r.id}: miniboss and mainBoss share x (duplicate spawn)`);
+    }
+    // canonical save-id sets must match authored data exactly
+    const eqSet = (a, b) => JSON.stringify([...a].sort()) ===
+      JSON.stringify([...b].sort());
+    chk(eqSet((r.rooms || []).map(x => x.id), ROOM_IDS[r.id] || []),
+      `${r.id}: rooms drift from registry ROOM_IDS`);
+    chk(eqSet((r.pickups || []).map(x => x.id),
+        PICKUP_IDS.filter(id => id.startsWith(r.id + '-'))),
+      `${r.id}: pickups drift from registry PICKUP_IDS`);
+    chk(eqSet((r.secrets || []).map(x => x.id),
+        SECRET_IDS.filter(id => id.startsWith(r.id + ':'))),
+      `${r.id}: secrets drift from registry SECRET_IDS`);
+    chk(eqSet((r.sealedGates || []).map(x => x.id),
+        SEALED_GATE_IDS.filter(id => id.startsWith(r.id + '-'))),
+      `${r.id}: sealedGates drift from registry SEALED_GATE_IDS`);
     if (r.exit) chk(r.exit.to === 'ending' || isKnown('regions', r.exit.to),
       `${r.id}: unknown exit ${r.exit.to}`);
     const shrineX = (r.shrines || []).map(s => typeof s === 'number' ? s : s.x);

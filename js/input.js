@@ -1,7 +1,7 @@
 import { G, P, DEBUG } from './core/state.js';
 import { $, clamp } from './core/utils.js';
 import { audio } from './audio.js';
-import { toggleFS } from './core/viewport.js';
+import { toggleFS, isPortraitBlocked } from './core/viewport.js';
 import { T } from './world/level.js';
 // Action abstraction: keyboard + touch + analog stick + gamepad (audit2 #4,#5,#21,#22).
 export const ACTIONS = { left: ['arrowleft', 'a'], right: ['arrowright', 'd'],
@@ -97,23 +97,49 @@ export function resetPadInputs() {
   if (!stickId) { G.stickX = 0; G.stickY = 0; } // touch stick keeps its axis
   padAxis = false;
 }
-function pollPad() { let gp = null;
-  try { gp = [...navigator.getGamepads()].find(Boolean); } catch (e) {}
+// audit7 gamepad state gating. The pad is a gameplay device, not a menu
+// remote: pause toggles ONLY play<->pause (never resumes out of menu /
+// portrait / dialogue / choice / story / over / end into play), map
+// opens ONLY from play, gameplay buttons/axes are live ONLY in play,
+// and the portrait gate blocks the pad entirely. padPrev still tracks
+// physical buttons while gated, so a button held through the gate or a
+// state change never fires as a fresh press on the other side.
+export function padGate(state, portraitBlocked) {
+  if (portraitBlocked || state === 'portrait')
+    return { blocked: true, pause: null, map: false, gameplay: false };
+  return { blocked: false,
+    pause: state === 'play' ? 'pause' : state === 'pause' ? 'resume' : null,
+    map: state === 'play', gameplay: state === 'play' };
+}
+export function pollPadWith(gp, opts = {}) {
   if (!gp) { if (padIndex !== null) resetPadInputs(); return; }
   if (padIndex !== null && gp.index !== padIndex) resetPadInputs();
   padIndex = gp.index;
+  const gate = padGate(opts.state ?? G.state,
+    opts.portraitBlocked ?? isPortraitBlocked());
   const dz = padDeadzone();
-  const ax = applyDeadzone(gp.axes[0] || 0, dz);
-  const ay = applyDeadzone(gp.axes[1] || 0, Math.max(dz, 0.3));
-  const dpad = (gp.buttons[15]?.pressed ? 1 : 0) - (gp.buttons[14]?.pressed ? 1 : 0);
+  const ax = applyDeadzone(gp.axes?.[0] || 0, dz);
+  const ay = applyDeadzone(gp.axes?.[1] || 0, Math.max(dz, 0.3));
+  const dpad = (gp.buttons[15]?.pressed ? 1 : 0) -
+    (gp.buttons[14]?.pressed ? 1 : 0);
   if (!stickId) { // touch stick owns the axis while a finger is down
-    G.stickX = dpad || ax; G.stickY = ay; padAxis = true; }
+    if (gate.gameplay) { G.stickX = dpad || ax; G.stickY = ay; padAxis = true; }
+    else if (padAxis) { G.stickX = 0; G.stickY = 0; padAxis = false; } }
   for (const [a, i] of Object.entries(PAD)) {
     const down = !!(gp.buttons[i] && gp.buttons[i].pressed);
-    if (down && !padPrev[a]) { if (a === 'pause') { G.state === 'play' ? G.ui.pause?.() : G.ui.resume?.(); }
-      else if (a === 'map') G.ui.openPanel?.('map'); else G.pressed[a] = true; }
-    if (a !== 'pause' && a !== 'map') G.touchK[a] = down || pointerSets.get(a)?.size > 0;
+    if (down && !padPrev[a] && !gate.blocked) {
+      if (a === 'pause') { if (gate.pause === 'pause') G.ui.pause?.();
+        else if (gate.pause === 'resume') G.ui.resume?.(); }
+      else if (a === 'map') { if (gate.map) G.ui.openPanel?.('map'); }
+      else if (gate.gameplay) G.pressed[a] = true; }
+    if (a !== 'pause' && a !== 'map')
+      G.touchK[a] = (gate.gameplay && down) ||
+        pointerSets.get(a)?.size > 0;
     padPrev[a] = down; }
+}
+function pollPad() { let gp = null;
+  try { gp = [...navigator.getGamepads()].find(Boolean); } catch (e) {}
+  pollPadWith(gp);
 }
 export const actHeld = a => keysFor(a).some(k => G.keys[k]) || !!G.touchK[a];
 export const actPressed = a => keysFor(a).some(k => G.pressed[k]) || !!G.pressed[a];

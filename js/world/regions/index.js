@@ -26,7 +26,11 @@
 //   rooms/zones {x0,x1,y0?,y1?,kind} spatial 2D bounds; kind = pacing
 //           (quiet|explore|fight|rest|heavy|puzzle|risk|boss).
 //   shortcuts {nearX,farX,nearY?,farY?,kind} opens from the far side.
-//   boss    {x,arena:[x0,x1]} bespoke arena bounds (home = x).
+//   mainBoss {id,x,arena:[x0,x1]} | null — the region's ONE main boss.
+//           id is canonical (level.js BOSS_DEFS / registry BOSS_IDS);
+//           hp/name/souls/poise come from BOSS_DEFS only, never from
+//           region data. null = authored no-main-boss design (Crimson:
+//           miniboss + dash gate). Distinct from miniboss {id,...}.
 //   gate    {x,kind:'boss'|'seal'|'dash',boss?} blocks exit until cleared.
 //   exit    {x,to} next region id, or 'ending' after the Abyss.
 //   landmarks {kind,x} / decor {kind,x,y} y = base line it stands on.
@@ -56,6 +60,15 @@ const cache = new Map();
 // same promise/object, so fast-travel back never re-downloads a region.
 export function loadRegion(id) {
   if (!LOADERS[id]) return Promise.reject(new Error('unknown region: ' + id));
-  if (!cache.has(id)) cache.set(id, LOADERS[id]().then(m => m.default));
+  if (!cache.has(id)) cache.set(id, LOADERS[id]().then(m => {
+    const data = m.default;
+    // Deprecated read-only alias for legacy consumers that still read
+    // data.boss (loop.js cathedral gate check, levels test reachability):
+    // SAME object as mainBoss, never a second authored boss. New code
+    // must read mainBoss; spawn code does. Integrator: drop the alias
+    // once loop.js/levels.test.mjs read mainBoss.
+    if (data.mainBoss && !data.boss) data.boss = data.mainBoss;
+    return data;
+  }));
   return cache.get(id);
 }

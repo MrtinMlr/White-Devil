@@ -155,7 +155,7 @@ export default {
     { id: 'cathedral-seal-gate', x: 4920, kind: 'seal' },
     { id: 'cathedral-choir-seal', x: 4050, kind: 'seal', reward: 'souls:350' },
   ],
-  boss: { x: 4860, arena: [4720, 5040] },
+  mainBoss: { id: 'pale-bishop', x: 4860, arena: [4720, 5040] },
   exit: { x: 5060, to: 'crimson' },
   landmarks: [
     { kind: 'bell-tower', x: 700 }, { kind: 'rose-window', x: 1500 },

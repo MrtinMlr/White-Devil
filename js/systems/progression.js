@@ -414,6 +414,60 @@ export const ITEMS = {
     'A saint whose name was erased from history; consume for 2500 souls, or keep it.'),
 };
 
+// ------------------------------------------------- central item granting
+// audit7 P0: EVERY item grant (pickup/loot/secret/boss-soul/craft/quest/
+// shop) must go through grantItem so the stack limit is enforced in one
+// place and overflow is REPORTED, never silently clamped away at save
+// load. Result: {ok,item,requested,granted,overflow,have,stack,full,
+// reason,soulsDelta}. ok=true only when the full count fit; a partial
+// grant still adds what fits and reports overflow>0 so the caller can
+// toast/convert/leave the source unconsumed. opts.overflowSouls converts
+// overflow to souls at the item's soulValue, returned as soulsDelta for
+// the caller to apply ONCE (to P.souls live, or progress.souls in pure
+// logic) — grantItem never applies it itself, so it cannot double-count
+// against the saveProgress P.souls -> progress.souls sync.
+export function canGrantIntoItems(items, itemId, count = 1) {
+  const def = ITEMS[itemId];
+  const requested = Math.floor(+count);
+  if (!def) return { ok: false, reason: 'unknown-item', item: itemId,
+    requested: Number.isFinite(requested) ? requested : 0, granted: 0,
+    overflow: Math.max(0, requested || 0), have: 0, stack: 0, room: 0,
+    full: false };
+  const have = Math.max(0, Math.floor(+items?.[itemId]) || 0);
+  const room = Math.max(0, def.stack - have);
+  if (!Number.isFinite(requested) || requested <= 0)
+    return { ok: false, reason: 'invalid-count', item: itemId,
+      requested: 0, granted: 0, overflow: 0, have, stack: def.stack,
+      room, full: room === 0 };
+  return { ok: room >= requested, reason: room >= requested ? null
+      : (room === 0 ? 'stack-full' : 'partial'),
+    item: itemId, requested, granted: Math.min(room, requested),
+    overflow: Math.max(0, requested - room), have, stack: def.stack,
+    room, full: room === 0 };
+}
+export function grantIntoItems(items, itemId, count = 1, opts = {}) {
+  const chk = canGrantIntoItems(items, itemId, count);
+  if (chk.reason === 'unknown-item' || chk.reason === 'invalid-count')
+    return { ...chk, soulsDelta: 0 };
+  if (chk.granted > 0) items[itemId] = chk.have + chk.granted;
+  const soulsDelta = chk.overflow > 0 && opts.overflowSouls
+    ? chk.overflow * (ITEMS[itemId].soulValue || 0) : 0;
+  return { ...chk, have: chk.have + chk.granted,
+    full: chk.room - chk.granted === 0, soulsDelta };
+}
+export const canGrantItem = (progress, itemId, count = 1) =>
+  canGrantIntoItems(progress?.items || {}, itemId, count);
+export function grantItem(progress, itemId, count = 1, opts = {}) {
+  if (!progress || typeof progress !== 'object')
+    return { ok: false, reason: 'no-progress', item: itemId,
+      requested: Math.max(0, Math.floor(+count) || 0), granted: 0,
+      overflow: Math.max(0, Math.floor(+count) || 0), have: 0,
+      stack: ITEMS[itemId]?.stack || 0, room: 0, full: false,
+      soulsDelta: 0 };
+  progress.items = progress.items || {};
+  return grantIntoItems(progress.items, itemId, count, opts);
+}
+
 // ------------------------------------------------------------- enemy loot
 // souls: fixed grant matching player.js (min==max today; range-ready).
 // drops: chance is 0..1 per kill; guaranteed drops use chance 1.
@@ -822,12 +876,22 @@ export function craftItem(progress, recipeId, opts = {}) {
   for (const [m, n] of Object.entries(r.materials))
     if ((progress.items?.[m] || 0) < n)
       return { ok: false, reason: 'not-enough-material', material: m, need: n };
+  // audit7: never consume materials/souls when the output cannot fully
+  // fit (room measured after materials are spent, in case out is also a
+  // material). Full/partial stack = refusal, inventory untouched.
+  const roomChk = canGrantIntoItems(
+    { [r.out]: (progress.items?.[r.out] || 0) - (r.materials[r.out] || 0) },
+    r.out, r.outCount);
+  if (!roomChk.ok)
+    return { ok: false, reason: 'stack-full', item: r.out,
+      overflow: roomChk.overflow, have: progress.items?.[r.out] || 0,
+      stack: roomChk.stack };
   const chk = spendCheck(progress, { souls: r.souls }, opts);
   if (!chk.ok) return chk;
   for (const [m, n] of Object.entries(r.materials)) progress.items[m] -= n;
-  progress.items[r.out] = Math.min(ITEMS[r.out].stack,
-    (progress.items[r.out] || 0) + r.outCount);
-  return { ok: true, item: r.out, count: r.outCount, price: chk.price,
+  const grant = grantItem(progress, r.out, r.outCount);
+  return { ok: grant.ok, item: r.out, count: grant.granted,
+    overflow: grant.overflow, price: chk.price,
     soulsDelta: spend(progress, { souls: r.souls }, chk.price, opts) };
 }
 // Sell (audit3 #18): keys never sell; boss souls sell at soulValue by

@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -57,6 +58,8 @@ test('SFX bank covers weapons, enemies, bosses, footsteps, UI, dialogue', () => 
       assert.ok(assets[`sfx/enemy-${e}-${k}`], `missing enemy ${e} ${k}`);
   for (const b of ['frost-guardian', 'pale-bishop', 'ashen-warden', 'abyss-sovereign'])
     assert.ok(assets[`sfx/boss-${b}`], `missing boss identity ${b}`);
+  assert.ok(assets['sfx/boss-swing'] && assets['sfx/boss-slam'],
+    'boss needs own swing/slam assets (not player swing/land)');
   for (const s of ['snow', 'stone', 'wood', 'leaves', 'ash'])
     for (let i = 1; i <= 3; i++) assert.ok(assets[`sfx/step-${s}-${i}`]);
   for (const k of ['block-1', 'parry-1', 'clang-1', 'jump', 'land-1', 'roll-1', 'dash',
@@ -76,12 +79,13 @@ test('audio.js exports the full legacy + new API and never throws headless', asy
                     'moralityMix', 'spatialize', 'audioEvent', 'audio',
                     'setBusVolume', 'getBusVolumes', 'setMuted', 'isMuted',
                     'setPaused', 'playSfx', 'playDialogue', 'duckDialogue',
-                    'preloadRegion', 'audioState'])
+                    'preloadRegion', 'audioState', 'playTestBus', 'stopTestBus'])
     assert.equal(typeof A[fn], 'function', `missing export ${fn}`);
   for (const fn of ['swing', 'swing2', 'hit', 'clang', 'parry', 'hurt', 'jump',
                     'land', 'step', 'roll', 'telegraph', 'shoot', 'shrine', 'heal',
                     'spare', 'kill', 'ui', 'uiMove', 'soul', 'die', 'boss',
-                    'block', 'dash', 'pickup', 'gate', 'enemyTelegraph', 'enemyAttack'])
+                    'block', 'dash', 'pickup', 'gate', 'enemyTelegraph', 'enemyAttack',
+                    'bossSwing', 'bossSlam'])
     assert.equal(typeof A.sfx[fn], 'function', `missing sfx.${fn}`);
   assert.ok('AC' in A.AudioSys);
   // headless: no AudioContext -> everything is a safe no-op
@@ -95,13 +99,57 @@ test('audio.js exports the full legacy + new API and never throws headless', asy
 });
 
 /* ---- v8.1: loudness ceilings in the rendered bank ---- */
-test('rendered sfx/dialogue respect peak + RMS ceilings (phone-safe)', () => {
+test('ALL categories carry post-decode LUFS/true-peak; TP <= -1dBTP', () => {
+  assert.ok(manifest.loudness?.method?.includes('post-decode'),
+    'manifest must document post-decode loudness method');
   for (const [name, a] of Object.entries(assets)) {
-    if (!name.startsWith('sfx/') && !name.startsWith('dialogue/')) continue;
-    assert.ok(Number.isFinite(a.peakDb), `${name} missing peakDb (re-render)`);
-    assert.ok(a.peakDb <= -6, `${name} peak ${a.peakDb}dB exceeds -6 ceiling`);
-    assert.ok(a.rmsDb <= -17.5 && a.rmsDb >= -31,
-      `${name} rms ${a.rmsDb}dB outside category targets`);
+    for (const k of ['peakDb', 'rmsDb', 'truePeakDb', 'lufs'])
+      assert.ok(Number.isFinite(a[k]), `${name} missing decoded ${k} (re-render)`);
+    assert.ok(a.truePeakDb <= -1, `${name} true peak ${a.truePeakDb}dBTP > -1 ceiling`);
+    assert.ok(a.truePeakDb >= a.peakDb - 0.05, `${name} TP below sample peak`);
+    if (name.startsWith('sfx/') || name.startsWith('dialogue/')) {
+      assert.ok(a.peakDb <= -6, `${name} peak ${a.peakDb}dB exceeds -6 ceiling`);
+      assert.ok(a.rmsDb <= -17.5 && a.rmsDb >= -32.5, // decoded RMS incl. opus padding
+        `${name} rms ${a.rmsDb}dB outside category targets`);
+    }
+    if (name.startsWith('music/') && !name.includes('morality'))
+      assert.ok(a.lufs <= -13 && a.lufs >= -23,
+        `${name} ${a.lufs} LUFS outside preserved v8.1 stem range`);
+    if (name.startsWith('ambience/'))
+      assert.ok(a.lufs <= -20 && a.lufs >= -36,
+        `${name} ${a.lufs} LUFS outside ambience range`);
+  }
+  // explore stems specifically: shipped v8.1 loudness, not louder
+  for (const r of ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss']) {
+    const a = assets[`music/${r}`];
+    assert.ok(a.lufs <= -15.5 && a.lufs >= -19, `${r} explore ${a.lufs} LUFS`);
+    assert.ok(Math.abs(a.rmsDb + 19) < 0.6, `${r} explore rms ${a.rmsDb}`);
+  }
+});
+
+test('unmuted decode: ogg/opus headers + granule durations match manifest', () => {
+  for (const [name, a] of Object.entries(assets)) {
+    const buf = readFileSync(join(ROOT, 'assets/audio', a.file));
+    assert.equal(buf.toString('latin1', 0, 4), 'OggS', `${name} not ogg`);
+    const head = buf.indexOf('OpusHead');
+    assert.ok(head > 0 && head < 200, `${name} missing OpusHead`);
+    assert.equal(buf[head + 9], a.channels, `${name} channel drift`);
+    assert.equal(buf.readUInt32LE(head + 12), 48000, `${name} opus rate`);
+    const preskip = buf.readUInt16LE(head + 10);
+    const lastPage = buf.lastIndexOf('OggS');
+    const granule = Number(buf.readBigInt64LE(lastPage + 6));
+    const dur = (granule - preskip) / 48000;
+    assert.ok(Math.abs(dur - a.duration) < 0.2,
+      `${name} granule duration ${dur.toFixed(2)} vs manifest ${a.duration}`);
+  }
+  // real decode (not mock) where ffmpeg exists: boss assets + a stem
+  if (spawnSync('ffmpeg', ['-version']).status === 0) {
+    for (const f of ['sfx/boss-swing.ogg', 'sfx/boss-slam.ogg',
+                     'music/frostfall.ogg', 'ambience/frostfall-wind.ogg']) {
+      const r = spawnSync('ffmpeg', ['-v', 'error', '-i',
+        join(ROOT, 'assets/audio', f), '-f', 'null', '-']);
+      assert.equal(r.status, 0, `ffmpeg decode failed for ${f}: ${r.stderr}`);
+    }
   }
 });
 
@@ -115,6 +163,23 @@ test('call sites pass boss id, ground surface and cultist audio name', () => {
   assert.ok(enemies.includes("e.type==='cult'?'cultist'"), 'cult -> cultist mapping');
   assert.ok(!/enemy(Attack|Telegraph)\(e\.type/.test(enemies),
     'enemy audio must not pass raw e.type (cult has no bank)');
+  // v8.2: thorn snare / ember bomb must not double the attack sound
+  // (the windup->active transition already plays it once)
+  assert.ok(!/atkName==='snare'[\s\S]{0,400}enemyAttack/.test(enemies),
+    'thorn snare double sound');
+  assert.ok(!/atkName==='bomb'[\s\S]{0,400}enemyAttack/.test(enemies),
+    'ember bomb double sound');
+  const boss = readFileSync(join(ROOT, 'js/entities/boss.js'), 'utf8');
+  assert.ok(boss.includes('sfx.bossSwing(') && boss.includes('sfx.bossSlam('),
+    'boss must use own swing/slam');
+  assert.ok(!/playSpatial\('(swing|land)'/.test(boss),
+    'boss must not use player swing/land');
+  assert.ok(player.includes('for(const m of movers'),
+    'groundSurface must check movers');
+  assert.ok(player.includes('m.material') && player.includes('spec?.material'),
+    'groundSurface must read material field');
+  assert.ok(!player.includes(":'wood'}") || player.includes("crimson'?'wood'"),
+    'one-way ledges must not all be wood');
 });
 
 /* ---- v8.1: runtime behaviour under a mock AudioContext ---- */
@@ -353,5 +418,99 @@ test('occlusion from level geometry; priority parry ducks sfx bus', async () => 
     assert.equal(mock.started('sfx/parry-1').length, 1, 'parry not buried');
     assert.ok(A.audioState().lastDuckAt >= 0, 'sfx bus ducked for parry');
     assert.ok(A.audioState().voices <= 32, 'voice cap held');
+  } finally { A.setMuted(true); }
+});
+
+/* ---- v8.2: retry reconnect (region / combat stem / ambience layer) ---- */
+function failFirst(name) {
+  let tries = 0;
+  return n => {
+    if (n === name && ++tries === 1)
+      return Promise.resolve({ ok: false, status: 503 });
+    return Promise.resolve({ ok: true,
+      arrayBuffer: async () => new TextEncoder().encode(n).buffer });
+  };
+}
+
+test('region switch retries after failed load (old stems still playing)', async () => {
+  const { A, mock, G } = await freshAudio({ fetchImpl: failFirst('music/cathedral') });
+  try {
+    A.audio(); // frostfall explore starts
+    await sleep(80);
+    assert.equal(A.audioState().region, 'frostfall');
+    G.region = 'cathedral'; // tick picks it up; first cathedral load 503s
+    await sleep(1800); // backoff retry + reconnect
+    assert.ok(mock.fetchCount('music/cathedral') >= 2, 'cathedral retried');
+    assert.ok(mock.started('music/cathedral').length >= 1,
+      'cathedral explore stem reconnected after retry');
+    assert.equal(A.audioState().region, 'cathedral');
+    assert.equal(A.audioState().desiredRegion, 'cathedral');
+  } finally { A.setMuted(true); }
+});
+
+test('combat stem reconnects after retry without intensity change', async () => {
+  const { A, mock } = await freshAudio(
+    { fetchImpl: failFirst('music/frostfall-combat') });
+  try {
+    A.audio();
+    await sleep(80);
+    A.setMusicIntensity(1); // combat stem load fails once
+    await sleep(1600); // retry lands -> onAssetLoaded reconnects it
+    assert.ok(mock.fetchCount('music/frostfall-combat') >= 2, 'combat retried');
+    assert.equal(mock.started('music/frostfall-combat').length, 1,
+      'combat stem started exactly once after retry');
+  } finally { A.setMuted(true); }
+});
+
+test('ambience sublayer reconnects after retry', async () => {
+  const { A, mock } = await freshAudio(
+    { fetchImpl: failFirst('ambience/frostfall-creatures') });
+  try {
+    A.audio();
+    await sleep(1800);
+    assert.ok(mock.fetchCount('ambience/frostfall-creatures') >= 2,
+      'creatures layer retried');
+    assert.equal(mock.started('ambience/frostfall-creatures').length, 1,
+      'creatures layer reconnected after retry');
+    assert.ok(mock.started('ambience/frostfall-wind').length >= 1);
+  } finally { A.setMuted(true); }
+});
+
+test('playTestBus plays real music/ambience stems, replaces and stops', async () => {
+  const { A, mock } = await freshAudio();
+  try {
+    A.audio();
+    await sleep(80);
+    const before = mock.started('music/frostfall').length;
+    const t1 = await A.playTestBus('music', { seconds: 3 });
+    assert.deepEqual(t1.assets, ['music/frostfall']);
+    assert.equal(mock.started('music/frostfall').length, before + 1,
+      'real explore stem auditioned on music bus');
+    assert.equal(A.audioState().testBus, 'music');
+    const t2 = await A.playTestBus('ambience', { seconds: 3 });
+    assert.deepEqual(t2.assets,
+      ['ambience/frostfall-wind', 'ambience/frostfall-creatures']);
+    assert.ok(mock.started('ambience/frostfall-creatures').length >= 1);
+    assert.equal(A.audioState().testBus, 'ambience');
+    assert.equal(A.stopTestBus(), true);
+    assert.equal(A.audioState().testBus, null);
+    assert.equal(await A.playTestBus('sfx'), null, 'only music/ambience');
+    A.setMuted(true);
+    assert.equal(await A.playTestBus('music'), null, 'muted test is null');
+  } finally { A.setMuted(true); }
+});
+
+test('boss swing/slam fetch their own assets spatially', async () => {
+  const { A, mock, P } = await freshAudio();
+  try {
+    A.initAudio();
+    A.sfx.bossSwing(P.x + 100, P.y);
+    A.sfx.bossSlam(P.x + 100, P.y);
+    await sleep(60);
+    const names = mock.fetches.map(f => f.name);
+    assert.ok(names.includes('sfx/boss-swing'));
+    assert.ok(names.includes('sfx/boss-slam'));
+    assert.ok(mock.started('sfx/boss-swing').length >= 1);
+    assert.ok(mock.started('sfx/boss-slam').length >= 1);
   } finally { A.setMuted(true); }
 });

@@ -265,3 +265,8 @@ Audit6 levels/encounters/engineering items:
 - Tests: 40+33+17+39+13 = 142, all green incl. browser E2E.
 - Deferred: music/ambience re-render (runtime staging compensates;
   Suno prompts ready), recorded voice/music, real-phone verdict.
+
+## v8.2 audit7 wiring pass (2026-12-30)
+- Audit boss-duplicate claim verified FALSE (main/miniboss already separate; Pale Bishop spawned; crimson had no fabricated boss). Made explicit anyway: mainBoss:{id,x,arena} per region, crimson mainBoss:null (miniboss+dash-gate design), BOSS_DEFS sole hp/name/souls source, home synced, neutral unknown identity.
+- True fixes: gamepad pause/map state gating incl. portrait; save v2 morality migration; central grantItem on all reward paths (overflow→souls, craft/quest/buy refuse at full stack); audio stem retry/reconnect, thorn/ember double, boss own swing/slam, mover/material footsteps, post-decode LUFS/true-peak manifest all 145 assets, music/ambience re-render same loudness; level sim real interaction/per-shortcut/lock-in jump-dash, lock barriers 320px; map no truncation + pan; enemy LOS/separate/director/elite patterns; weapon compare/relic delta/filter sync/touch editor/build presets/socket preview; E2E unmuted playthrough frostfall boss kill→reward→cathedral.
+- QA: 180 tests (40+33+18 wiring+23 audio+41 levels+25 e2e), zero page errors. Honest deferred: recorded/Suno music + voice acting, human full playthrough balance, phone verdict.

@@ -20,7 +20,7 @@
 import {
   WEAPONS, RELICS, SKILL_BY_ID, ITEMS, ENEMY_LOOT, STATUS_DEFS,
   DAMAGE_TYPES, ENEMY_RESISTANCES, EFFECT_KEYS, REGION_MATERIAL_DROPS,
-  weaponTier,
+  weaponTier, grantIntoItems, canGrantIntoItems,
 } from './progression.js';
 export { weaponTier };
 import { NPCS, QUESTS, DECISIONS, ENDINGS, CODEX, FACTIONS } from './narrative.js';
@@ -38,7 +38,7 @@ const L = (fa, en) => ({ fa, en });
 export const BOSS_IDS = ['frost-guardian', 'pale-bishop', 'ashen-warden', 'abyss-sovereign'];
 export const BOSS_DEFS = { // mirror world/level.js (hp/poise/souls) + soul item
   'frost-guardian': { hp: 420, poise: 12, souls: 800, region: 'frostfall', soulItem: 'gate_guardian_soul', ability: 'holy-seal' },
-  'pale-bishop': { hp: 520, poise: 10, souls: 1200, region: 'cathedral', soulItem: null, ability: 'shadow-dash' },
+  'pale-bishop': { hp: 520, poise: 10, souls: 1200, region: 'cathedral', soulItem: 'nameless_saint_soul', ability: 'shadow-dash' },
   'ashen-warden': { hp: 680, poise: 16, souls: 1800, region: 'ashen', soulItem: 'ashen_warden_soul', ability: null },
   'abyss-sovereign': { hp: 900, poise: 18, souls: 3000, region: 'abyss', soulItem: 'abyss_sovereign_soul', ability: null },
 };
@@ -377,19 +377,31 @@ export function canCraft(recipeId, items = {}, souls = 0) {
   for (const [id, n] of Object.entries(r.cost))
     if (int(obj(items)[id]) < n) missing[id] = n - int(obj(items)[id]);
   if (num(souls) < r.souls) missing.souls = r.souls - num(souls);
-  return { ok: !Object.keys(missing).length, reason: Object.keys(missing).length ? 'missing' : null, missing, recipe: r };
+  if (Object.keys(missing).length)
+    return { ok: false, reason: 'missing', missing, recipe: r };
+  // audit7: output must fully fit (room after cost is spent) or the
+  // craft is refused up front — menu disables the button on this too.
+  const room = canGrantIntoItems(
+    { [r.out]: int(obj(items)[r.out]) - (r.cost[r.out] || 0) },
+    r.out, r.outCount);
+  if (!room.ok) return { ok: false, reason: 'stack-full', missing,
+    overflow: room.overflow, recipe: r };
+  return { ok: true, reason: null, missing, recipe: r };
 }
 // Pure: returns NEW inventory/souls; input untouched. Stack caps from ITEMS.
 export function craft(recipeId, items = {}, souls = 0) {
   const chk = canCraft(recipeId, items, souls);
-  if (!chk.ok) return { ok: false, reason: chk.reason, missing: chk.missing, items: { ...obj(items) }, souls: num(souls) };
+  if (!chk.ok) return { ok: false, reason: chk.reason, missing: chk.missing,
+    overflow: chk.overflow || 0, items: { ...obj(items) }, souls: num(souls) };
   const r = chk.recipe, next = { ...obj(items) };
   for (const [id, n] of Object.entries(r.cost)) { next[id] = int(next[id]) - n; if (next[id] <= 0) delete next[id]; }
-  const cap = ITEMS[r.out]?.stack ?? 99;
-  const added = Math.min(r.outCount, Math.max(0, cap - int(next[r.out])));
-  if (!added) return { ok: false, reason: 'stack-full', items: { ...obj(items) }, souls: num(souls) };
-  next[r.out] = int(next[r.out]) + added;
-  return { ok: true, items: next, souls: num(souls) - r.souls, added, out: r.out };
+  // Central grant (audit7): canCraft already proved full room, so this
+  // grants all outCount; overflow is reported, never silently eaten.
+  const grant = grantIntoItems(next, r.out, r.outCount);
+  if (!grant.ok) return { ok: false, reason: 'stack-full',
+    overflow: grant.overflow, items: { ...obj(items) }, souls: num(souls) };
+  return { ok: true, items: next, souls: num(souls) - r.souls,
+    added: grant.granted, overflow: grant.overflow, out: r.out };
 }
 // Weapon upgrade +0..+5 at the smith: pale_iron + souls, +8% damage/level,
 // sockets unlock at +2/+4. Infusion swaps element share + scaling flavour.
@@ -1160,6 +1172,22 @@ export function collectContentIssues(regions = [], { applyFixes = false } = {}) 
     if (r.exit && r.exit.to !== 'ending' && !REGION_ORDER.includes(r.exit.to))
       bad('exit-target', `${r.id}.exit`, r.exit.to);
     if (r.gate?.boss && !BOSS_IDS.includes(r.gate.boss)) bad('gate-boss', `${r.id}.gate`, r.gate.boss);
+    // v8.2 mainBoss: explicit per region (null = authored no-main-boss);
+    // a present mainBoss must name a canonical boss of THIS region, at
+    // authored coords, distinct from the miniboss. gate.boss must agree.
+    if (!('mainBoss' in r)) bad('mainboss-missing', `${r.id}.mainBoss`, 'undefined');
+    else if (r.mainBoss !== null) {
+      const mb = r.mainBoss;
+      if (!BOSS_IDS.includes(mb.id)) bad('mainboss-id', `${r.id}.mainBoss`, mb.id);
+      else if (BOSS_DEFS[mb.id].region !== r.id)
+        bad('mainboss-region', `${r.id}.mainBoss`, mb.id);
+      if (!(mb.x > 0) || !Array.isArray(mb.arena) || mb.arena[1] <= mb.arena[0])
+        bad('mainboss-arena', `${r.id}.mainBoss`, JSON.stringify(mb.arena));
+      if (r.miniboss && (mb.id === r.miniboss.id || mb.x === r.miniboss.x))
+        bad('mainboss-miniboss-dupe', `${r.id}.mainBoss`, mb.id);
+      if (r.gate?.boss && r.gate.boss !== mb.id)
+        bad('gate-mainboss-mismatch', `${r.id}.gate`, r.gate.boss);
+    } else if (r.gate?.boss) bad('gate-boss-no-mainboss', `${r.id}.gate`, r.gate.boss);
     for (const e of arr(r.enemies)) {
       if (!ENEMY_TYPES.includes(e.type)) bad('enemy-type', `${r.id}.enemies`, e.type);
       else {

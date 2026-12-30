@@ -10,6 +10,10 @@ import { validateExtras } from './extras.js';
 // registry — unknown region/weapon/relic/skill/item/quest/codex/boss/
 // shrine/ability/ending ids are dropped, never trusted.
 export const SAVE_VER = 3;
+// Carried-souls ceiling (validateProgress souls cap); echo drops are
+// capped to the same value so a corrupt/hacked save cannot mint souls.
+export const SOULS_CAP = 9999999;
+export const ECHO_SOULS_CAP = SOULS_CAP;
 // Audit4 #16: spawn/echo x validated against the region's real width
 // (js/world/regions/*.js `width`; a test pins this map to the region data
 // so it cannot drift silently). Margin keeps the player off the edge wall.
@@ -37,7 +41,8 @@ export function defaultProgress() {
 function migrate(s) { // v2 (demo) -> v3 progress; unknown -> null
   if (s.ver === 2 || s.ver === undefined) {
     const p = defaultProgress();
-    p.spawn = clampSpawnX('frostfall', s.spawn); // v2 = frostfall only p.mor = num(s.mor, 0, -100, 100);
+    p.spawn = clampSpawnX('frostfall', s.spawn); // v2 = frostfall only
+    p.mor = num(s.mor, 0, -100, 100); // audit7: was inside the comment above
     p.souls = Math.round(num(s.souls, 0, 0, 999999)); p.choice = !!s.choice;
     p.hp = num(s.hp, 100, 1, 300); p.flasks = Math.round(num(s.flasks, 3, 0, 6));
     p.firstKill = !!s.firstKill; p.deaths = Math.round(num(s.deaths, 0, 0, 9999));
@@ -55,7 +60,7 @@ export function validateProgress(raw) {
   p.region = isKnown('regions', s.region) ? s.region : d.region;
   p.spawnRegion = isKnown('regions', s.spawnRegion) ? s.spawnRegion : p.region;
   p.spawn = clampSpawnX(p.spawnRegion, s.spawn); p.mor = num(s.mor, 0, -100, 100);
-  p.souls = Math.round(num(s.souls, 0, 0, 9999999));
+  p.souls = Math.round(num(s.souls, 0, 0, SOULS_CAP));
   p.hp = num(s.hp, 100, 1, 400); p.maxFlasks = Math.round(num(s.maxFlasks, 3, 1, 8));
   p.flasks = Math.round(num(s.flasks, 3, 0, p.maxFlasks));
   p.deaths = Math.round(num(s.deaths, 0, 0, 99999)); p.time = num(s.time, 0, 0, 1e7);
@@ -143,19 +148,25 @@ export function validateProgress(raw) {
   p.bossesDead = knownArr('bosses', s.bossesDead, 12);
   p.abilities = knownArr('abilities', s.abilities, 12);
   p.endings = knownArr('endings', s.endings, 12);
-  // free-form id lists: shape-checked (region-prefixed), length-capped
+  // audit7: roomsVisited/pickups/secrets/unsealedGates validated against
+  // the canonical registry sets — a shaped-but-unknown id (typo, stale
+  // content, hand-edited save) is dropped, not trusted. shortcuts stay
+  // shape-checked: their ids include mech:/encounter:/miniboss: records
+  // written by level.js extras flow, not a closed authored set.
   const shaped = v => [...new Set(arr(v, 200).filter(x =>
     typeof x === 'string' && x.length <= 80 &&
     [...REGISTRY.regions].some(r => x.startsWith(r + ':') ||
       x.startsWith(r + '-'))))];
-  p.secrets = shaped(s.secrets); p.pickups = shaped(s.pickups);
-  p.shortcuts = shaped(s.shortcuts); p.roomsVisited = shaped(s.roomsVisited);
-  p.unsealedGates = [...new Set(arr(s.unsealedGates, 40)
-    .filter(x => typeof x === 'string' && x.length <= 80))];
+  p.shortcuts = shaped(s.shortcuts);
+  p.secrets = knownArr('secrets', s.secrets, 40);
+  p.pickups = knownArr('pickups', s.pickups, 60);
+  p.roomsVisited = knownArr('roomsVisited', s.roomsVisited, 60);
+  p.unsealedGates = knownArr('unsealedGates', s.unsealedGates, 20);
   p.echo = s.echo && Number.isFinite(+s.echo.souls) && +s.echo.souls > 0 &&
       isKnown('regions', s.echo.region)
     ? { region: s.echo.region, x: clampSpawnX(s.echo.region, s.echo.x, 200),
-        souls: Math.round(+s.echo.souls) } : null;
+        // audit7 echo cap: never more than a player can carry
+        souls: Math.min(ECHO_SOULS_CAP, Math.round(+s.echo.souls)) } : null;
   p.ngPlus = Math.round(num(s.ngPlus, 0, 0, 9));
   p.tutorial = Math.round(num(s.tutorial, 0, 0, 20));
   p.extras = validateExtras(s.extras); // v7 achievements/mastery/focus/…

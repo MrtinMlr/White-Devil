@@ -143,7 +143,7 @@ export default {
   sealedGates: [
     { id: 'abyss-void-seal', x: 3550, kind: 'seal', reward: 'item:soul_shard' },
   ],
-  boss: { x: 5560, arena: [5400, 5740] },
+  mainBoss: { id: 'abyss-sovereign', x: 5560, arena: [5400, 5740] },
   exit: { x: 5890, to: 'ending' },
   landmarks: [
     { kind: 'void-rift', x: 1500 }, { kind: 'floating-isle', x: 3000 },

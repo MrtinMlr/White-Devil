@@ -10,7 +10,7 @@ import { validateExtras, statsSnapshot, evaluateAchievements,
   rankEventScore, decayRank, FOCUS_MAX, recordDeath, recordEcho,
   evaluateChallengeEvent, dailySeed, recordDailyBest, CHALLENGE_BY_ID,
   dailyModifierEffects, formatTime } from './extras.js';
-import { RELICS, ITEMS } from './progression.js';
+import { RELICS, ITEMS, grantItem } from './progression.js';
 import { saveProgress } from './save.js';
 
 export const extras = () => {
@@ -165,8 +165,8 @@ export function challengeEvent(ev) {
     pr.relicsOwned.push(reward.relic);
     toast('◆ ' + RELICS[reward.relic].name[G.lang]); }
   if (reward.item && ITEMS[reward.item])
-    pr.items[reward.item] = Math.min(ITEMS[reward.item].stack,
-      (pr.items[reward.item] || 0) + 1);
+    { const g = grantItem(pr, reward.item, 1, { overflowSouls: true });
+      P.souls += g.soulsDelta; }
   if (!ex.challengesDone.includes(cm.challenge))
     ex.challengesDone.push(cm.challenge);
   ex.challengeWins = ex.challengeWins || {};

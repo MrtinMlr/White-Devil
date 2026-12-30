@@ -149,6 +149,12 @@ export default {
     { id: 'mother-tree', name: { fa: 'درخت مادر', en: 'Mother Tree' }, x0: 4050, x1: 4600, y0: 40, y1: 420, kind: 'boss', connections: ['spore-deep'] },
   ],
   gate: { id: 'crimson-rift', x: 4400, kind: 'dash' },
+  // v8.2 explicit design: Crimson has NO main boss. The climax is the
+  // Mother's Thorn miniboss (above) + the dash-rift gate, which needs
+  // Shadow Dash from the Pale Bishop. mainBoss:null is authored, not a
+  // missing field: nothing may fabricate a boss from the miniboss here,
+  // and no bossesDead/replay/soul/ability reward exists for this region.
+  mainBoss: null,
   sealedGates: [
     { id: 'crimson-thorn-seal', x: 2050, kind: 'seal', reward: 'item:frost_crystal' },
   ],

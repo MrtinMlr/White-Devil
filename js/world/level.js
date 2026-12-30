@@ -8,8 +8,8 @@ import { toast } from '../ui/hud.js';
 import { saveProgress } from '../systems/save.js';
 import { scalingFor } from '../systems/difficulty.js';
 import { discoverCodexFor } from '../systems/narrative.js';
-import { ENEMY_RESISTANCES, ENEMY_LOOT, gateState, ITEMS, RELICS }
-  from '../systems/progression.js';
+import { ENEMY_RESISTANCES, ENEMY_LOOT, gateState, ITEMS, RELICS,
+  grantItem } from '../systems/progression.js';
 import { handleQuestEvent, pollQuests } from '../systems/quests.js';
 import { bossReplayRecord, BOSS_REPLAY_MODS } from '../systems/extras.js';
 import { challengeEvent } from '../systems/live.js';
@@ -48,17 +48,22 @@ export const ENEMY_STATS = {
   // shieldbearer (combat slice FSM): heavy poise, guard-forward, cathedral/ashen
   shieldbearer: { hp: 98, poise: 9, souls: 175, h: 44 } };
 // ------------------------------------------------ boss identity (v7.1)
+// BOSS_DEFS is the ONLY source for a main boss's hp/name/souls/poise/home
+// (v8.2): region data authors mainBoss {id,x,arena} and nothing else —
+// any hp/name/souls/poise a region file tried to add is ignored at spawn.
+// home MUST equal the region's authored mainBoss.x (wiring test pins it);
+// replay travel spawns at home-460.
 // One source for intro card + HP-bar identity (render.js) + replay routing.
 // ornament: 'crystal' | 'halo' | 'flame' | 'eye' drawn by render.js.
 export const BOSS_DEFS = {
   'frost-guardian': { hp: 420, poise: 12, souls: 800, region: 'frostfall',
-    home: 4260, name: { fa: 'نگهبان دروازه', en: 'GATE GUARDIAN' } },
+    home: 4440, name: { fa: 'نگهبان دروازه', en: 'GATE GUARDIAN' } },
   'pale-bishop': { hp: 520, poise: 10, souls: 1200, region: 'cathedral',
-    home: 4600, name: { fa: 'اسقف سپید', en: 'THE PALE BISHOP' } },
+    home: 4860, name: { fa: 'اسقف سپید', en: 'THE PALE BISHOP' } },
   'ashen-warden': { hp: 680, poise: 16, souls: 1800, region: 'ashen',
-    home: 5020, name: { fa: 'نگهبان خاکستر', en: 'ASHEN WARDEN' } },
+    home: 5160, name: { fa: 'نگهبان خاکستر', en: 'ASHEN WARDEN' } },
   'abyss-sovereign': { hp: 900, poise: 18, souls: 3000, region: 'abyss',
-    home: 5380, name: { fa: 'فرمانروای مغاک', en: 'ABYSS SOVEREIGN' } } };
+    home: 5560, name: { fa: 'فرمانروای مغاک', en: 'ABYSS SOVEREIGN' } } };
 export const BOSS_IDENTITY = {
   'frost-guardian': { ornament: 'crystal', accent: '#bfe0ff', deep: '#2c5f8a',
     fill: ['#eaf6ff', '#7fb6e8', '#1d4e79'],
@@ -72,7 +77,40 @@ export const BOSS_IDENTITY = {
   'abyss-sovereign': { ornament: 'eye', accent: '#c4a6ff', deep: '#4a2a8a',
     fill: ['#e6d9ff', '#9a6aff', '#341266'],
     epithet: { fa: 'تاجِ زیرِ همهٔ پایان‌ها', en: 'Crown Beneath Every Ending' } } };
-export const bossIdentity = id => BOSS_IDENTITY[id] || BOSS_IDENTITY['frost-guardian'];
+// Unknown id must NEVER silently wear the Frost Guardian's identity
+// (audit7): neutral grey identity + one console warning per unknown id.
+export const BOSS_IDENTITY_UNKNOWN = { ornament: 'diamond',
+  accent: '#c9c9c9', deep: '#4a4a4a',
+  fill: ['#e8e8e8', '#9a9a9a', '#3a3a3a'],
+  epithet: { fa: 'ناشناخته', en: 'Unknown' } };
+const _warnedBossIds = new Set();
+export function bossIdentity(id) {
+  if (BOSS_IDENTITY[id]) return BOSS_IDENTITY[id];
+  if (!_warnedBossIds.has(id)) { _warnedBossIds.add(id);
+    console.warn('[white-devil] unknown boss id:', id); }
+  return BOSS_IDENTITY_UNKNOWN;
+}
+// Resolve a region's main boss from authored mainBoss ONLY (v8.2).
+// Returns {id,x,arena,def} or null. null is a real design (Crimson:
+// miniboss + dash gate) — never fabricate a boss from gate/miniboss data,
+// and an unknown mainBoss.id spawns nothing instead of a wrong boss.
+// gate.boss, when present, must agree; on mismatch mainBoss wins + warn.
+export function resolveMainBoss(data) {
+  const mb = data?.mainBoss;
+  if (!mb) return null;
+  const def = BOSS_DEFS[mb.id];
+  if (!def) { bossIdentity(mb.id); return null; } // warns once
+  if (data.gate?.boss && data.gate.boss !== mb.id &&
+      !_warnedBossIds.has('gate:' + data.id)) {
+    _warnedBossIds.add('gate:' + data.id);
+    console.warn('[white-devil] gate boss', data.gate.boss,
+      '!= mainBoss', mb.id, 'in', data.id, '— mainBoss wins'); }
+  const x = Number.isFinite(+mb.x) ? +mb.x : def.home;
+  const arena = Array.isArray(mb.arena) && mb.arena.length === 2 &&
+    mb.arena.every(Number.isFinite) && mb.arena[1] > mb.arena[0]
+    ? [mb.arena[0], mb.arena[1]] : [x - 340, x + 280];
+  return { id: mb.id, x, arena, def };
+}
 
 // ------------------------------------------- extras (defensive persistence)
 // v7.1 fields live on G.progress.extras. validateExtras() (extras.js, owned
@@ -336,27 +374,29 @@ export function applyRegion(data) {
   }
   // flyers keep their authored hover height (homeY): basement shades and
   // canopy wraiths are placed by data, not clamped to the GY corridor.
-  const bossId = data.gate?.boss || data.boss?.id ||
-    (data.id==='cathedral' ? 'pale-bishop' : null);
-  const bdef = BOSS_DEFS[bossId] || {};
+  // v8.2: main boss comes from authored mainBoss only. No gate.boss /
+  // cathedral-name fallback, no miniboss fabrication (Crimson = null).
+  const mainBoss = resolveMainBoss(data);
+  const bossId = mainBoss?.id || null;
+  const bdef = mainBoss?.def || {};
   G.bossDead = bossId ? !!G.progress?.bossesDead.includes(bossId) : false;
   // Boss replay (v7.1): a defeated boss respawns for a rematch while
   // extras.bossReplay names it; gate/progress truth (bossDead) is untouched.
   const replay = extrasState().bossReplay;
   const isReplay = !!(bossId && replay && replay.bossId === bossId);
   if (bossId && (!G.bossDead || isReplay)) {
-    const bx = data.boss?.x || (data.gate.x - 320);
+    const bx = mainBoss.x;
     const replayHpMul = isReplay && normalizeChallengeMods(
       replay.worldMods || replay.mods).ngPlus ? 1.4 : 1;
-    const hp = Math.round((data.boss?.hp || bdef.hp || 360) *
+    const hp = Math.round(bdef.hp *
       scalingFor(G.S, G.progress).bossHpMul * replayHpMul);
-    G.boss = { type: 'boss', id: bossId, name: data.boss?.name || bdef.name || null, x: bx,
-      y: GY - 58, vx: 0, vy: 0, hp, maxhp: hp, poise: data.boss?.poise || bdef.poise || 12,
-      maxPoise: data.boss?.poise || bdef.poise || 12, dir: -1, t: 0, state: 'sleep', st: 0,
+    G.boss = { type: 'boss', id: bossId, name: bdef.name, x: bx,
+      y: GY - 58, vx: 0, vy: 0, hp, maxhp: hp, poise: bdef.poise,
+      maxPoise: bdef.poise, dir: -1, t: 0, state: 'sleep', st: 0,
       cd: 0, hurt: 0, awake: false, phase: 1, dead: false, hitDone: false,
-      roared: false, home: bx, arena: data.boss?.arena || [bx - 340, bx + 280],
-      arenaHome: data.boss?.arena || [bx - 340, bx + 280],
-      status: {}, souls: Math.round((data.boss?.souls || bdef.souls || 600) *
+      roared: false, home: bx, arena: [...mainBoss.arena],
+      arenaHome: [...mainBoss.arena],
+      status: {}, souls: Math.round(bdef.souls *
         scalingFor(G.S, G.progress).soulsMul),
       // audit3 #4/#5/#6 per-boss mechanics state
       weakT: 0, weak: null, finisherT: 0, armor: bossId === 'frost-guardian' ? 120 : 0,
@@ -543,8 +583,8 @@ export function mapRooms(progress, data = G.regionData) {
   for (const s of data.secrets || [])
     pushIcon('secret', s.id, s.x + (s.w || 60) / 2, s.y + (s.h || 80),
       { found: !!progress?.secrets?.includes(s.id) });
-  if (data.boss) pushIcon('boss', data.gate?.boss || 'boss', data.boss.x, GY,
-    { dead: !!progress?.bossesDead?.includes(data.gate?.boss) });
+  if (data.mainBoss) pushIcon('boss', data.mainBoss.id, data.mainBoss.x, GY,
+    { dead: !!progress?.bossesDead?.includes(data.mainBoss.id) });
   if (data.miniboss) pushIcon('miniboss', data.miniboss.id,
     data.miniboss.x, (data.miniboss.y ?? GY - 50) + 50);
   for (const m of data.mechanisms || [])
@@ -639,13 +679,24 @@ function enterZone(z) {
 }
 
 // ------------------------------------------------ rewards / loot
-export function grantReward(reward, bonusSouls = 0) {
-  const pr = G.progress; let label = '';
+// Item rewards go through central grantItem (audit7): stack limit is
+// enforced here for destructible/backtrack/mechanism/encounter/miniboss
+// loot, and overflow converts to souls at soulValue instead of vanishing
+// (label says so). Returns the display label; grantRewardResult() below
+// exposes the structured result for callers/tests that need overflow.
+export function grantRewardResult(reward, bonusSouls = 0) {
+  const pr = G.progress; let label = '', grant = null;
   const [kind, val] = String(reward || '').split(':');
   if (kind === 'souls') { P.souls += +val || 0; label = '+' + (+val || 0); }
   else if (kind === 'item' && ITEMS[val]) {
-    if (pr) { pr.items = pr.items || {}; pr.items[val] = (pr.items[val] || 0) + 1; }
-    label = ITEMS[val].name[G.lang];
+    grant = pr ? grantItem(pr, val, 1, { overflowSouls: true }) : null;
+    if (grant?.soulsDelta) P.souls += grant.soulsDelta;
+    label = ITEMS[val].name[G.lang] + (grant && !grant.ok
+      ? (grant.soulsDelta
+        ? (fa() ? ` (کیف پر — +${grant.soulsDelta} روح)`
+                : ` (bag full — +${grant.soulsDelta} souls)`)
+        : (fa() ? ' (کیف پر است)' : ' (bag full)'))
+      : '');
   } else if (kind === 'relic' && RELICS[val]) {
     if (pr && !pr.relicsOwned.includes(val)) pr.relicsOwned.push(val);
     label = RELICS[val].name[G.lang];
@@ -655,8 +706,10 @@ export function grantReward(reward, bonusSouls = 0) {
   }
   if (bonusSouls) { P.souls += bonusSouls;
     label += (label ? ' · ' : '') + '+' + bonusSouls; }
-  return label;
+  return { label, grant, kind, val };
 }
+export const grantReward = (reward, bonusSouls = 0) =>
+  grantRewardResult(reward, bonusSouls).label;
 function removePlat(ref) {
   if (!ref) return;
   const i = plats.indexOf(ref); if (i >= 0) plats.splice(i, 1);
@@ -828,7 +881,7 @@ function dropBarriers(list) {
 function lockBarriers(x0, x1, floorY) {
   const out = [];
   for (const x of [x0, x1]) {
-    out.push(barrierWall(x, floorY - 190, 18, 190));
+    out.push(barrierWall(x, floorY - 320, 18, 320)); // v8.2: wall-jump+dash cannot escape lock-ins
     burst(x + 9, floorY - 90, 26, '#c8d2e0', 170, 0.9, 160, 3);
   }
   return out;
