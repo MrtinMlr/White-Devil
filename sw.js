@@ -2,7 +2,7 @@
 // audio. Bump VERSION with js/core/state.js VERSION on every release:
 // old caches are deleted on activate, so a new deploy never serves a
 // stale mix of shell/audio.
-const VERSION = '8.3';
+const VERSION = '9.0';
 const SHELL_CACHE = 'wd-shell-' + VERSION;
 const AUDIO_CACHE = 'wd-audio-' + VERSION;
 const SHELL = [
@@ -19,6 +19,8 @@ const SHELL = [
  "assets/icon-512.png",
  "assets/icon-180.png",
  "assets/audio/manifest.json",
+ "assets/sprites/manifest.json",
+ "assets/sprites/hero-longsword.png",
  "js/audio.js",
  "js/boot-guard.js",
  "js/input.js",

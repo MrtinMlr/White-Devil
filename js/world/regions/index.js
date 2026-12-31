@@ -11,7 +11,8 @@
 //           Stacked 18px bands render as strata cliffs (render depth).
 //   walls   {x,y,w,h} indestructible stone (building shells, pillars).
 //   enemies {type,x,y,elite?,hp?,poise?,souls?,patrol?} y = TOP of body.
-//   shrines [x,...] on GY (registry-pinned). npcs {id,x} on GY.
+//   shrines [x,...] registry-pinned x; feet y resolves from geometry
+//   at x (level.js supportAt). npcs {id,x,y} y = feet floor line.
 //   pickups {id,kind,x,y} y = centre; kind: souls|flask|key|shard|consumable.
 //   traps   {kind,x,y,w,period?,offset?,activeDur?,warnDur?} rhythm data.
 //   movers  {kind,x,y,w,dx,dy,period} kind: pingpong|falling|elevator|
@@ -31,9 +32,16 @@
 //           hp/name/souls/poise come from BOSS_DEFS only, never from
 //           region data. null = authored no-main-boss design (Crimson:
 //           miniboss + dash gate). Distinct from miniboss {id,...}.
-//   gate    {x,kind:'boss'|'seal'|'dash',boss?} blocks exit until cleared.
-//   exit    {x,to} next region id, or 'ending' after the Abyss.
-//   landmarks {kind,x} / decor {kind,x,y} y = base line it stands on.
+//   gate    {x,y,kind:'boss'|'seal'|'dash',boss?} y = feet; blocks exit.
+//   sealedGates {id,x,y,kind:'seal',reward?} y = feet on its real floor
+//   (strata gates sit at y=302, not GY). exit {x,to} next region.
+//   landmarks {kind,x,y} / decor {kind,x,y} y = authored base line.
+//   walls   may carry role:'pillar'|'gable'|'post'|'shell' (free top
+//   with rendered capital/cornice; validator requires it otherwise).
+//   buildings {id,kind,x0,x1,floors:[y],roofY} + stairs {x,y,w,topY,
+//   dir}: architecture facade/stair data aligned to real slabs
+//   (validateGeometry in level.js checks every region).
+//   rooms   {..,kind,purpose,connections} purpose + entry/exit graph.
 //   palette sky = band colours top->horizon; fog = rgba() string.
 //   music   {root: tonic Hz, mode, tempo: bpm}.
 export const REGION_ORDER = ['frostfall', 'cathedral', 'crimson', 'ashen', 'abyss'];

@@ -35,7 +35,7 @@ export default {
     G(1750, GY, 800), L(1860, 244, 170), L(2160, 200, 150), L(2360, 246, 140),
     // D. Witch Hollow: hollow-tree interior (floors 226/150, root cellar)
     S(2550, GY, 400, 16), S(3100, GY, 250, 16), S(2820, 226, 420, 14), L(2720, 268, 110),
-    S(2880, 150, 300, 14), L(3100, 188, 110),
+    S(2820, 150, 360, 14), L(3100, 188, 110),
     G(2700, 438, 560), // root cellar (hole 2950-3100, elevator shaft)
     // E. Spore Deep: chase ground, falling branches, mini-boss clearing
     G(3350, 334, 420), G(3770, GY, 380), L(3480, 250, 160), L(3780, 206, 140),
@@ -43,10 +43,10 @@ export default {
     G(4050, GY, 550), L(4140, 252, 150), L(4360, 206, 140),
   ],
   walls: [
-    { x: 2796, y: 150, w: 24, h: 92 },            // hollow tree west (door below)
-    { x: 3240, y: 150, w: 24, h: 92 },            // hollow tree east
+    { x: 2796, y: 150, w: 24, h: 92, role: 'lintel' },            // hollow tree west (door below)
+    { x: 3240, y: 150, w: 24, h: 92, role: 'lintel' }, // hollow tree east
     { x: 2700, y: 318, w: 24, h: 120 },           // cellar west
-    { x: 3236, y: 318, w: 24, h: 120 },           // cellar east
+    { x: 3236, y: 318, w: 24, h: 120 },
   ],
   enemies: [
     { type: 'thorn', x: 720, y: GY - 40, patrol: [560, 800] },
@@ -61,8 +61,8 @@ export default {
     { type: 'husk', x: 3900, y: GY - 40, patrol: [3760, 4060] },   // root patrol
   ],
   shrines: [230, 2660, 4140],
-  npcs: [{ id: 'herbalist', x: 420 }, { id: 'thorn-witch', x: 2720 },
-    { id: 'pilgrim', x: 4200 }],
+  npcs: [{ id: 'herbalist', x: 420, y: GY }, { id: 'thorn-witch', x: 2720, y: GY },
+    { id: 'pilgrim', x: 4200, y: GY }],
   pickups: [
     { id: 'crimson-antidote-1', kind: 'consumable', item: 'cleansing_salt', x: 630, y: 192 },
     { id: 'crimson-souls-1', kind: 'souls', x: 1355, y: 184 },
@@ -149,15 +149,15 @@ export default {
       clue: { x: 4210, y: 252, text: { fa: 'رون، شاخه را صدا می‌زند…', en: 'The rune calls the branch…' } } },
   ],
   rooms: [
-    { id: 'thorn-edge', name: { fa: 'لبهٔ خار', en: 'Thorn Edge' }, x0: 0, x1: 850, y0: 80, y1: 420, kind: 'quiet', connections: ['gallows-grove'] },
-    { id: 'gallows-grove', name: { fa: 'بیشهٔ دار', en: 'Gallows Grove' }, x0: 850, x1: 1750, y0: 80, y1: 420, kind: 'fight', connections: ['thorn-edge', 'blood-roots'] },
-    { id: 'blood-roots', name: { fa: 'ریشه‌های خون', en: 'Blood Roots' }, x0: 1750, x1: 2550, y0: 80, y1: 420, kind: 'explore', connections: ['gallows-grove', 'witch-hollow'] },
-    { id: 'witch-hollow', name: { fa: 'گودی جادوگر', en: 'Witch Hollow' }, x0: 2550, x1: 3350, y0: 60, y1: 360, kind: 'rest', connections: ['blood-roots', 'root-cellar', 'spore-deep'] },
-    { id: 'root-cellar', name: { fa: 'زیرزمین ریشه', en: 'Root Cellar' }, x0: 2550, x1: 3350, y0: 360, y1: 480, kind: 'puzzle', connections: ['witch-hollow'] },
-    { id: 'spore-deep', name: { fa: 'ژرفای هاگ', en: 'Spore Deep' }, x0: 3350, x1: 4050, y0: 80, y1: 420, kind: 'heavy', connections: ['witch-hollow', 'mother-tree'] },
-    { id: 'mother-tree', name: { fa: 'درخت مادر', en: 'Mother Tree' }, x0: 4050, x1: 4600, y0: 40, y1: 420, kind: 'boss', connections: ['spore-deep'] },
+    { id: 'thorn-edge', name: { fa: 'لبهٔ خار', en: 'Thorn Edge' }, x0: 0, x1: 850, y0: 80, y1: 420, kind: 'quiet', purpose: 'quiet entry: herbalist, canopy secret', connections: ['gallows-grove'] },
+    { id: 'gallows-grove', name: { fa: 'بیشهٔ دار', en: 'Gallows Grove' }, x0: 850, x1: 1750, y0: 80, y1: 420, kind: 'fight', purpose: 'thorn fights, floor vs canopy routes', connections: ['thorn-edge', 'blood-roots'] },
+    { id: 'blood-roots', name: { fa: 'ریشه‌های خون', en: 'Blood Roots' }, x0: 1750, x1: 2550, y0: 80, y1: 420, kind: 'explore', purpose: 'root walls block floor, canopy passes over', connections: ['gallows-grove', 'witch-hollow'] },
+    { id: 'witch-hollow', name: { fa: 'گودی جادوگر', en: 'Witch Hollow' }, x0: 2550, x1: 3350, y0: 60, y1: 360, kind: 'rest', purpose: 'rest: shrine and thorn-witch in the hollow tree', connections: ['blood-roots', 'root-cellar', 'spore-deep'] },
+    { id: 'root-cellar', name: { fa: 'زیرزمین ریشه', en: 'Root Cellar' }, x0: 2550, x1: 3350, y0: 360, y1: 480, kind: 'puzzle', purpose: 'puzzle: root lever under the hollow', connections: ['witch-hollow'] },
+    { id: 'spore-deep', name: { fa: 'ژرفای هاگ', en: 'Spore Deep' }, x0: 3350, x1: 4050, y0: 80, y1: 420, kind: 'heavy', purpose: 'heavy spore fights on the deep strata', connections: ['witch-hollow', 'mother-tree'] },
+    { id: 'mother-tree', name: { fa: 'درخت مادر', en: 'Mother Tree' }, x0: 4050, x1: 4600, y0: 40, y1: 420, kind: 'boss', purpose: 'mini-boss climax and dash rift gate', connections: ['spore-deep'] },
   ],
-  gate: { id: 'crimson-rift', x: 4400, kind: 'dash' },
+  gate: { id: 'crimson-rift', x: 4400, y: GY, kind: 'dash' },
   // v8.2 explicit design: Crimson has NO main boss. The climax is the
   // Mother's Thorn miniboss (above) + the dash-rift gate, which needs
   // Shadow Dash from the Pale Bishop. mainBoss:null is authored, not a
@@ -165,12 +165,12 @@ export default {
   // and no bossesDead/replay/soul/ability reward exists for this region.
   mainBoss: null,
   sealedGates: [
-    { id: 'crimson-thorn-seal', x: 2050, kind: 'seal', reward: 'item:frost_crystal' },
+    { id: 'crimson-thorn-seal', x: 2050, y: GY, kind: 'seal', reward: 'item:frost_crystal' },
   ],
   exit: { x: 4510, to: 'ashen' },
   landmarks: [
-    { kind: 'gallows-tree', x: 1400 }, { kind: 'root-arch', x: 2600 },
-    { kind: 'mother-tree', x: 4330 },
+    { kind: 'gallows-tree', x: 1400, y: GY }, { kind: 'root-arch', x: 2600, y: GY },
+    { kind: 'mother-tree', x: 4330, y: GY },
   ],
   decor: [
     { kind: 'thorn-bush', x: 110, y: GY }, { kind: 'mushroom', x: 640, y: GY },
@@ -191,12 +191,12 @@ export default {
     { id: 'mother-tree', name: { fa: 'درخت مادر', en: 'Mother Tree' }, epithet: { fa: 'شکاف تاریک در ریشه‌هاست', en: 'A dark rift in the roots' }, x0: 4050, x1: 4600, kind: 'boss' },
   ],
   shortcuts: [
-    { id: 'crimson-door', name: { fa: 'ریشه‌در', en: 'Root Door' }, nearX: 330, farX: 4180, kind: 'locked-door' },
+    { id: 'crimson-door', name: { fa: 'ریشه‌در', en: 'Root Door' }, nearX: 330, farX: 4180, nearY: GY, farY: GY, kind: 'locked-door' },
   ],
   destructibles: [
     { id: 'crimson-crate-1', kind: 'crate', x: 680, y: GY, w: 38, h: 38, loot: 'souls:100', name: { fa: 'صندوق ریشه‌پوش', en: 'Rootbound Crate' } },
     { id: 'crimson-wall-1', kind: 'wall', x: 2020, y: GY, w: 26, h: 150, loot: 'item:grave_ash', bonusSouls: 140, name: { fa: 'دیوار خارپوش', en: 'Thorn-Cracked Wall' } },
-    { id: 'crimson-crate-2', kind: 'crate', x: 2980, y: GY, w: 38, h: 38, loot: 'item:cleansing_salt', name: { fa: 'صندوق گیاه‌شناس', en: 'Herbalist Crate' } },
+    { id: 'crimson-crate-2', kind: 'crate', x: 2920, y: GY, w: 38, h: 38, loot: 'item:cleansing_salt', name: { fa: 'صندوق گیاه‌شناس', en: 'Herbalist Crate' } },
     { id: 'crimson-crate-3', kind: 'crate', x: 3680, y: 334, w: 38, h: 38, loot: 'souls:170', name: { fa: 'صندوق هاگ', en: 'Spore Crate' } },
     { id: 'crimson-wall-2', kind: 'wall', x: 2380, y: GY, w: 26, h: 150, loot: 'souls:180', name: { fa: 'ریشهٔ سدکننده', en: 'Blocking Root' } },
     { id: 'crimson-wall-3', kind: 'wall', x: 2880, y: 438, w: 26, h: 110, loot: 'souls:150', name: { fa: 'ریشهٔ توخالی', en: 'Hollow Root' } },
@@ -206,6 +206,13 @@ export default {
     { id: 'crimson-dash-cache', kind: 'dash', x: 3850, y: 206, reward: 'souls:500', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف مادر', en: 'Mother Rift Cache' } },
     { id: 'crimson-canopy-cache', kind: 'dash', x: 820, y: 168, reward: 'souls:380', barrier: { dx: -40, w: 20, h: 120 }, name: { fa: 'گنجینهٔ تاج درخت', en: 'Canopy Cache' } },
     { id: 'crimson-cellar-cache', kind: 'seal', x: 3200, y: 438, reward: 'item:grave_salt', bonusSouls: 260, barrier: { dx: -40, w: 20, h: 120 }, name: { fa: 'گنجینهٔ زیرزمین', en: 'Cellar Cache' } },
+  ],
+  buildings: [
+    { id: 'hollow-tree', kind: 'root-hollow', x0: 2796, x1: 3264,
+      floors: [318, 226], roofY: 150 },
+  ],
+  stairs: [
+    { x: 2720, y: 318, w: 100, topY: 226, dir: 1 },   // root stair ledge
   ],
   story: {
     intro: {

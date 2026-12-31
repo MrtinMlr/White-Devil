@@ -227,7 +227,7 @@ export function deflectProjectiles(){if(P.dead||!P.block)return 0;
    t:0,col:'#ffe9a8'});
   {const g=deflectGrade(P.blockT,stats().parryWindow);
    P.counterT=Math.max(P.counterT,g.riposteWindow);
-   P._riposteGrade=g.grade;
+   P._riposteGrade=g.grade;P._parryT=0.42;P._parryGrade=g.grade;
    if(g.grade==='perfect'){P._goldFlash=0.25;
     G.hitstop=Math.max(G.hitstop,0.14)}}combatParry();
   toast(G.lang==='fa'?'پرتابه دفع شد!':'Projectile deflected!')}
@@ -293,7 +293,8 @@ export function hurtPlayer(dmg,fall,fromX,opts={}){if(P.dead)return;
       txt:g.grade.toUpperCase()+'!',t:0,
       col:g.grade==='perfect'?'#ffe9a8':'#cfd6ff'});
      P.st=clamp(P.st+22,0,100);P.counterT=g.riposteWindow;
-     P._riposteGrade=g.grade;Bus.emit('parry');combatParry();return}
+     P._riposteGrade=g.grade;P._parryT=0.42;P._parryGrade=g.grade;
+     Bus.emit('parry');combatParry();return}
    // Block is not free (audit9 #30): 35% chip, posture drains, and a
    // broken guard staggers the hero for 0.8s.
    dmg=Math.ceil(dmg*.35);P.st=clamp(P.st-16,0,100);
@@ -437,7 +438,7 @@ export function hitEnemy(e,dmg,poiseDmg=1,atk=null){const form=moralityForm();co
   G.floaters.push({x:e.x,y:e.y-20,txt:'+'+gain,t:0,col:'#e8c877'});
   if(!G.firstKill){G.firstKill=true;toast(I18N[G.lang].firstBlood);
    if(pr)discoverCodexFor(pr,'lore','firstKill')}
-  if(e.type==='boss'){if(!e.arenaBoss)G.bossDead=true;$('bossbar')?.classList.add('hidden');
+  if(e.type==='boss'){P._victoryT=1.8;if(!e.arenaBoss)G.bossDead=true;$('bossbar')?.classList.add('hidden');
     if(pr&&e.id&&!e.arenaBoss&&!pr.bossesDead.includes(e.id)){pr.bossesDead.push(e.id);
       const soulItem=BOSS_SOUL_ITEM[e.id];
       if(soulItem&&ITEMS[soulItem]){const g=grantItem(pr,soulItem,1,{overflowSouls:true});P.souls+=g.soulsDelta;
@@ -516,7 +517,9 @@ export function updatePlayer(dt){
  if(P._prevY!==undefined&&P._prevY-P.y>110&&P.y<230)P._pitT=0.5;
  P._prevY=P.y; if(P._pitT>0)P._pitT-=dt;
  P._atkHeld=actHeld('attack')?(P._atkHeld||0)+dt:0;
- for(const k of['_stFlash','_goldFlash','_pitFlash','_staggerT'])
+ for(const k of['_stFlash','_goldFlash','_pitFlash','_staggerT',
+   '_parryT','_victoryT','_wallJumpT','_turnT','_runStartT','_runStopT',
+   '_landHeavyT'])
    P[k]=Math.max(0,(P[k]||0)-dt);
  for(const k of['ifr','hurt','landT','rollCD','comboT','atkBuf','rollBuf','healBuf','intBuf','counterT','skillCD','skillBuf','stanceBuf'])
    P[k]=Math.max(0,(P[k]||0)-dt);
@@ -619,7 +622,8 @@ export function updatePlayer(dt){
  const wallSliding=!P.onG&&P.wall!==0&&Math.sign(ax)===P.wall&&P.vy>0;
  if(wallSliding){P.vy=Math.min(P.vy,150);P.dir=-P.wall;
   if(rnd()<.5)burst(P.x+P.wall*10,P.y+30,1,'#d7e2f0',35,0.35,80)}
- if(P.jbuf>0&&wallSliding){P.vy=T.jumpV*0.94;P.vx=-P.wall*300;P.dir=-P.wall;
+ if(P.jbuf>0&&wallSliding){P._wallJumpT=0.28;
+  P.vy=T.jumpV*0.94;P.vx=-P.wall*300;P.dir=-P.wall;
   P.jbuf=0;P.jumpCut=false;sfx.jump()}
  else if(P.jbuf>0&&P.coyote>0&&P.rollT===undefined&&P.healT<=0){
   if(P._dashBase){P.dashT=undefined;P._dashProfile=null;
@@ -634,9 +638,18 @@ export function updatePlayer(dt){
    const feet=P.y+42;
    for(const p of plats){if(p[4]&&Math.abs(p[1]-feet)<3&&
      P.x>p[0]+44&&P.x<p[0]+p[2]-44){P.safeX=P.x;break}}}
- if(!wasG&&P.onG){P.landT=0.16;P.landV=fallV;if(fallV>390){sfx.land(groundSurface());
+ if(!wasG&&P.onG){P.landT=0.16;P.landV=fallV;
+  if(fallV>560)P._landHeavyT=0.45;if(fallV>390){sfx.land(groundSurface());
    burst(P.x,P.y+42,12,'#d7e2f0',115,0.5,150);if(fallV>560)addShake(0.18)}}
  P.x=clamp(P.x,24,WORLD-24);
+ /* v9 anim-state transitions: run start/stop + turn (selection only) */
+ {const pv=P._animPrev||(P._animPrev={vx:0,dir:P.dir});
+  const sp=Math.abs(P.vx),psp=Math.abs(pv.vx);
+  if(P.onG&&P.rollT===undefined&&P.atkT===undefined){
+   if(pv.dir!==P.dir&&psp>80)P._turnT=0.22;
+   else if(psp<40&&sp>=40&&Math.abs(ax)>0.2)P._runStartT=0.26;
+   else if(psp>170&&sp<60&&Math.abs(ax)<=0.2)P._runStopT=0.3}
+  pv.vx=P.vx;pv.dir=P.dir}
  /* run cycle distance-driven; footstep on contact poses */
  if(P.onG&&Math.abs(P.vx)>40){const prev=P.runPh;
   P.runPh+=Math.abs(P.vx)*dt/118;

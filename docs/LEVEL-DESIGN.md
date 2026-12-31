@@ -1,4 +1,4 @@
-# White Devil — Level Design (v8, audit5 slice B)
+# White Devil — Level Design (v8 levels, v9 part A geometry)
 
 Real levels, not corridors. Every region is authored as a sequence of
 paced spaces (quiet → explore → fight → rest → heavy → boss) with a
@@ -79,14 +79,73 @@ and boss ids, quest reach events, fast travel, NG+/difficulty
 scaling (all spawns go through `mkEnemy`). New ids are region-prefixed
 so save shape-validation keeps them.
 
+## v9 part A — world geometry + architecture render
+
+- **Support resolution, no fixed GY placement.** Every placed object
+  (shrine/NPC/gate/sealed gate/shortcut ends/mechanism/pickup/trap/
+  destructible/backtrack/boss/training/wounded/echo/tombstone/hero
+  tree) carries authored x,y (y = feet floor line) and resolves its
+  support surface from actual platform geometry at x
+  (`supportAt` in level.js, applied in `applyRegion`, consumed by
+  render.js). Multi-floor aware: exposed tops only (headroom >= hero
+  height, so buried strata bands never win), nearest authored floor
+  or authored room band. Enemy/player/boss shadows fall on the
+  surface below the feet (`shadowAt`), scaled/faded by height, so
+  flyers read their landing floor. GY remains only the authored
+  main-floor constant and a no-surface fallback.
+- **Geometry validator** (`validateGeometry`, pure, exported;
+  `tests/geometry.test.mjs`): floating slab/ledge, column not
+  reaching floor/ceiling, wall/plat overlap, door/gate unconnected,
+  entity embedded/unsupported, pickup hover, visual-standable vs
+  physics thickness (`platRenderDepth`: slabs/ledges render at real
+  thickness + fascia, earth masses deep — a house floor no longer
+  paints earth over its basement), main-path surface graph
+  spawn->gate/exit, room purpose/entry/exit, building/stair
+  alignment. Allowlist entries carry explicit design reasons (Abyss
+  floating isles, pillar/gable/lintel tops, merged earth).
+  Findings fixed in data: Abyss void seal was over a pit gap
+  (x3550 -> 3500), Crimson/Ashen roofs floated between shell walls
+  (extended to the west shell, east entry gap kept), Cathedral crypt
+  ceiling slab floated between holes (extended to neighbour slab),
+  Frostfall shortcut door stands in the 334 dip, wrong-height spawns
+  (cathedral narthex husk, ashen forge-yard/terrace husks, frostfall
+  house cultist, crypt enemies inside the seal-cache barrier, ashen
+  crank + abyss rune off their ledges, crimson crate over the cellar
+  hole, cathedral cache past its ledge end), sealed gates on their
+  real floors (choir/forge seals at y=302 strata).
+- **Modular architecture render.** Connected floors with corner
+  tiles only at exposed ends (joined ends capless), slab fascia +
+  joists (roof/floor thickness), ledge support brackets, pillars
+  with base plinth + capital + inset window slit, doors/gates seated
+  with threshold steps. Authored `buildings[]` facades baked per
+  building (Frostfall timber Pilgrim House flagship: posts, braces,
+  warm inset windows, snow eave + icicles, basement stone; Cathedral
+  stone + stained lancets; Crimson root ribs; Ashen riveted iron +
+  forge glow; Abyss void rune seams) and `stairs[]` with treads,
+  stringer and handrail aligned to the real stair ledges/slabs.
+- **Parallax depth.** Far sky/range, mid structures, architecture +
+  play layer, mid fog behind actors, foreground silhouettes per
+  region at 1.16x with occlusion fade when the hero passes behind,
+  plus the existing particle/snow layers. Static layers bake/cache
+  (ground segments, facades, stairs, foreground, decor sprites);
+  offscreen plats/buildings/stairs/decor culled.
+- **Rooms** carry `purpose` plus entry/exit (= authored connections,
+  normalized in `applyRegion`); validator checks kind, purpose,
+  reciprocity and spawn connectivity.
+
 ## Known limits (honest)
 
-- Shrines/NPCs/gates render on the GY line (render.js, not this
-  slice), so they sit on GY floors; basement/roof NPCs are not
-  possible yet. Enemy shadows also draw at GY.
-- Background is screen-fixed; interiors read through walls/floors/
-  decor, not a separate interior backdrop.
+- Prompt plaques in loop.js (not this slice) still position some
+  prompts at GY offsets; placed objects now expose resolved y
+  (npcs/sealedGates/shortcuts/G.gatePlacement/G.wounded) for that fix.
+  NPC/gate proximity checks there are still x-only.
+- Echo save shape stores x only, so its render floor resolves
+  nearest the main floor; storing death y needs a save-shape change
+  in another slice.
 - Mechanism levers render via decor (chain/statue) + sparkle +
   prompt plaque; no dedicated lever sprite yet.
+- Facades are backdrop architecture behind the play layer; windows
+  are inset in the facade, not openings in physics walls.
 - Playtime per region is authored intent (encounter/space counts),
   verified by bot traversal, not yet by a human first-clear timer.
+  Visual acceptance still needs Martin's phone screenshots.

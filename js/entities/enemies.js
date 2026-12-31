@@ -3,7 +3,7 @@ import { approach,rnd,clamp } from '../core/utils.js';
 import { sfx } from '../audio.js';
 // Audio asset stem for an enemy type ('cult' in-game = 'cultist' bank).
 const audioType=e=>e.type==='cult'?'cultist':e.type;
-import { collide,segmentBlocked } from '../engine/physics.js';
+import { collide,segmentBlocked,queryLivePlats } from '../engine/physics.js';
 import { burst } from '../systems/particles.js';
 import { hurtPlayer,tickStatus,dailyMul } from './player.js';
 import { plats } from '../world/level.js';
@@ -46,14 +46,48 @@ export function makeShieldbearer(spec = {}) {
 // Enemy FSMs (game-ai): perceive -> decide -> act. Husk swordsman, cultist
 // caster, wraith flyer (swoop), brute armored (overhead slam, high poise).
 // Stagger interrupts any state; separation stops stacking.
-export function separate(e){for(const o of G.enemies){
- if(o===e||o.dead||o.type==='wraith'||o.type==='shade'||o.type==='dummy')continue;
- const d=e.x-o.x;if(Math.abs(d)<34&&Math.abs(e.y-o.y)<50){
-  const push=Math.sign(d||1)*(34-Math.abs(d))*0.5;
-  const nx=e.x+push; // audit2 #7: never separate through a solid wall
-  const blocked=plats.some(pl=>pl[4]&&nx+11>pl[0]&&nx-11<pl[0]+pl[2]&&
-    e.y+40>pl[1]+2&&e.y<pl[1]+pl[3]&&!(e.x+11>pl[0]&&e.x-11<pl[0]+pl[2]));
-  if(!blocked)e.x=nx}}}
+// Separation (v9 C): entity spatial hash (64px cells, rebuilt per pass
+// into reused buckets) instead of the O(n^2) all-pairs scan; neighbour
+// indices are visited in authored order so pushes match the old scan.
+// Wall test goes through the platform hash in physics.js.
+const _sepBuckets=new Map(),_sepCand=[],_sepPlatCand=[],_sepUsed=[];
+function sepPush(e,o){
+ const d=e.x-o.x;if(Math.abs(d)>=34||Math.abs(e.y-o.y)>=50)return;
+ const push=Math.sign(d||1)*(34-Math.abs(d))*0.5;
+ const nx=e.x+push; // audit2 #7: never separate through a solid wall
+ queryLivePlats(nx-11,e.y,nx+11,e.y+40,_sepPlatCand,false); // any-hit
+ let blocked=false;
+ for(let i=0;i<_sepPlatCand.length;i++){const pl=plats[_sepPlatCand[i]];
+  if(pl[4]&&nx+11>pl[0]&&nx-11<pl[0]+pl[2]&&
+    e.y+40>pl[1]+2&&e.y<pl[1]+pl[3]&&
+    !(e.x+11>pl[0]&&e.x-11<pl[0]+pl[2])){blocked=true;break}}
+ if(!blocked)e.x=nx}
+export function separate(e,list=G.enemies){
+ for(const o of list){
+  if(o===e||o.dead||o.type==='wraith'||o.type==='shade'||o.type==='dummy')continue;
+  sepPush(e,o)}}
+// One pass for every grounded enemy near focusX (loop.js calls this
+// once per sim step; replaces its per-enemy separate() loop).
+export function separateAll(list=G.enemies,focusX=P.x,range=980){
+ const CELL=64;
+ for(let i=0;i<_sepUsed.length;i++)_sepUsed[i].length=0;
+ _sepUsed.length=0;
+ for(let i=0;i<list.length;i++){const o=list[i];
+  if(o.dead||o.type==='wraith'||o.type==='shade'||o.type==='dummy')continue;
+  const k=(Math.floor(o.x/CELL)+512)*4096+(Math.floor(o.y/CELL)+512);
+  let b=_sepBuckets.get(k);if(!b)_sepBuckets.set(k,b=[]);
+  if(!b.length)_sepUsed.push(b);
+  b.push(i)}
+ for(let i=0;i<list.length;i++){const e=list[i];
+  if(e.dead||e.type==='wraith'||e.type==='shade'||e.type==='dummy')continue;
+  if(Math.abs(e.x-focusX)>=range)continue;
+  _sepCand.length=0;
+  const cx=Math.floor(e.x/CELL),cy=Math.floor(e.y/CELL);
+  for(let gx=cx-1;gx<=cx+1;gx++)for(let gy=cy-1;gy<=cy+1;gy++){
+   const b=_sepBuckets.get((gx+512)*4096+(gy+512));if(!b)continue;
+   for(let j=0;j<b.length;j++)if(b[j]!==i)_sepCand.push(b[j])}
+  _sepCand.sort((a,b)=>a-b); // authored order = old scan order
+  for(let j=0;j<_sepCand.length;j++)sepPush(e,list[_sepCand[j]])}}
 // Ledge awareness (v8 multi-height combat): a ground enemy chasing
 // across a balcony/terrace stops at the edge instead of walking off
 // into the pit (which used to teleport it home and break encounters).

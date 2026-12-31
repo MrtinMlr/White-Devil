@@ -112,6 +112,406 @@ export function resolveMainBoss(data) {
   return { id: mb.id, x, arena, def };
 }
 
+// ------------------------------------------------ geometry core (v9 A)
+// Every world object carries x,y + a support surface resolved from the
+// actual platform geometry at its x — never a fixed GY line. GY remains
+// only the authored main-floor constant in region data (and a legacy
+// fallback when a point has NO surface at all). Conventions: entity y
+// for npc/shrine/gate/shortcut/mechanism/destructible = FEET (floor
+// line); enemy/pickup y = top/centre as before, support = floor below.
+// Multi-floor: candidates are exposed tops at x (headroom >= hero
+// height, so buried strata bands / covered floors never win); the
+// winner is nearest the authored feet y, or inside the authored room
+// band (opts.band = [feetY0, feetY1]) when given.
+export const FLYING_TYPES = new Set(['wraith', 'shade']);
+export function surfacesOf(data) {
+  if (Array.isArray(data)) return data;
+  const out = [];
+  for (const p of data?.plats || []) out.push({ x: p.x, y: p.y, w: p.w,
+    h: p.h ?? 12, solid: !p.oneway, oneway: !!p.oneway, tag: 'plat',
+    standable: true });
+  for (const w of data?.walls || []) out.push({ x: w.x, y: w.y, w: w.w,
+    h: w.h, solid: true, oneway: false, tag: 'wall', standable: true,
+    role: w.role || null });
+  for (const m of data?.mechanisms || []) if (m.bridge)
+    out.push({ x: m.bridge.x, y: m.bridge.y, w: m.bridge.w,
+      h: m.bridge.h ?? 14, solid: !m.bridge.oneway,
+      oneway: !!m.bridge.oneway, tag: 'bridge', standable: true,
+      id: m.id });
+  for (const m of data?.movers || []) {
+    out.push({ x: m.x, y: m.y, w: m.w, h: 12, solid: false,
+      oneway: true, tag: 'mover', standable: true, kind: m.kind });
+    if (m.kind === 'elevator' || m.dx || m.dy)
+      out.push({ x: m.x + (m.dx || 0), y: m.y + (m.dy || 0), w: m.w,
+        h: 12, solid: false, oneway: true, tag: 'mover', standable: true,
+        kind: m.kind });
+  }
+  // Breakable / gated solids: real geometry for embedding + headroom,
+  // never a support an entity is authored to stand on.
+  for (const d of data?.destructibles || [])
+    out.push({ x: d.x - d.w / 2, y: d.y - d.h, w: d.w, h: d.h,
+      solid: true, oneway: false, tag: 'destructible', standable: false,
+      id: d.id });
+  for (const b of data?.backtracks || []) if (b.barrier)
+    out.push({ x: b.x + (b.barrier.dx || -34),
+      y: b.y - (b.barrier.h || 140), w: b.barrier.w || 22,
+      h: b.barrier.h || 140, solid: true, oneway: false, tag: 'barrier',
+      standable: false, id: b.id });
+  for (const m of data?.mechanisms || []) if (m.barrier)
+    out.push({ x: m.barrier.x, y: m.barrier.y, w: m.barrier.w,
+      h: m.barrier.h, solid: true, oneway: false, tag: 'barrier',
+      standable: false, id: m.id });
+  return out;
+}
+// Clear height above a surface top at x (to the lowest solid underside
+// above it). Buried tops (strata band under a band, floor under a slab
+// with < hero height) report < 42 and are not standable there.
+export function headroomAt(surfaces, s, x) {
+  let ceil = -Infinity;
+  for (const o of surfaces) {
+    if (o === s || !o.solid || o.tag === 'destructible' ||
+        o.tag === 'barrier') continue;
+    if (x >= o.x && x < o.x + o.w && o.y + o.h <= s.y + 0.5)
+      ceil = Math.max(ceil, o.y + o.h);
+  }
+  return s.y - ceil;
+}
+export function supportAt(data, x, authoredY = null, opts = {}) {
+  const surfaces = surfacesOf(data);
+  const need = opts.headroom ?? 42;
+  let best = null, bestScore = Infinity;
+  for (const s of surfaces) {
+    if (!s.standable || x < s.x - 1 || x > s.x + s.w + 1) continue;
+    if (headroomAt(surfaces, s, Math.min(Math.max(x, s.x), s.x + s.w - 1)) < need)
+      continue;
+    if (opts.band && (s.y < opts.band[0] || s.y > opts.band[1])) continue;
+    const target = authoredY ?? GY;
+    // nearest authored floor; ties: solid over one-way, wider surface
+    const score = Math.abs(s.y - target) * 1000 +
+      (s.oneway ? 10 : 0) - Math.min(s.w, 900) / 1000;
+    if (score < bestScore) { bestScore = score; best = s; }
+  }
+  if (!best) return null;
+  return { x, y: best.y, surface: best, dy: best.y - (authoredY ?? GY),
+    inferred: authoredY == null && !opts.band };
+}
+// Surface a shadow falls on: first exposed top at/below the feet.
+// Returns height above it so render can scale/fade (flyers, jumps).
+export function shadowAt(data, x, feetY) {
+  const surfaces = surfacesOf(data);
+  let best = null;
+  for (const s of surfaces) {
+    if (!s.standable || x < s.x || x >= s.x + s.w) continue;
+    if (s.y < feetY - 4) continue;
+    if (headroomAt(surfaces, s, x) < 20) continue;
+    if (!best || s.y < best.y) best = s;
+  }
+  return best ? { x, y: best.y, surface: best,
+    height: Math.max(0, best.y - feetY) } : null;
+}
+// Visual thickness of a platform. Physics h is truth: earth masses
+// (h>=60) extend into the cliff face; slabs/ledges render at their
+// real thickness + fascia, so a house floor never paints earth over
+// the basement below it (the old y>=GY depth rule did exactly that).
+export function platRenderDepth(p) {
+  const h = Array.isArray(p) ? p[3] : (p.h ?? 12);
+  const oneway = Array.isArray(p) ? !p[4] : !!p.oneway;
+  if (oneway) return h + 2;
+  return h >= 60 ? 168 : h + 6;
+}
+const _rectOverlap = (a, b) => ({
+  ox: Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x),
+  oy: Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) });
+const _touchX = (a, b) => // a's end meets b's side, y ranges overlap
+  (Math.abs(a.x + a.w - b.x) <= 2 || Math.abs(b.x + b.w - a.x) <= 2) &&
+  a.y < b.y + b.h && b.y < a.y + a.h;
+// Pure geometry validator (v9 A): floating slabs/ledges, columns not
+// reaching floor/ceiling, overlapping walls, unconnected doors,
+// entities embedded in / unsupported by geometry, visual-standable vs
+// physics mismatch, blocked main path, room purpose/entry/exit.
+// `allowed` records explicit design reasons (Abyss floating isles,
+// pillar capitals, merged earth, ledge-into-wall joins) — nothing is
+// silently waived.
+export function validateGeometry(data, opts = {}) {
+  const issues = [], allowed = [];
+  const bad = (code, at, message) => issues.push({ code, at, message,
+    region: data?.id || null });
+  const ok = (code, at, reason) => allowed.push({ code, at, reason,
+    region: data?.id || null });
+  if (!data) return { ok: false, issues: [{ code: 'no-data' }], allowed };
+  const surfaces = surfacesOf(data);
+  const plats = surfaces.filter(s => s.tag === 'plat');
+  const walls = surfaces.filter(s => s.tag === 'wall');
+  const abyss = data.id === 'abyss';
+  // -- structural support for slabs / ledges / walls
+  const jumpConnected = s => surfaces.some(o => o !== s && o.standable &&
+    Math.max(0, Math.max(o.x - (s.x + s.w), s.x - (o.x + o.w))) <= 170 &&
+    o.y - s.y >= -150 && o.y - s.y <= 110);
+  for (const p of plats) {
+    if (p.h >= 60) continue; // earth mass: reaches below the play space
+    const joined = surfaces.some(o => o !== p &&
+      (_touchX(p, o) || // end meets a wall / slab side
+       (Math.abs(o.y - (p.y + p.h)) <= 2 && o.x < p.x + p.w &&
+        p.x < o.x + o.w) || // rests on a surface below (strata stack)
+       (Math.abs(p.y - (o.y + o.h)) <= 2 && o.x < p.x + p.w &&
+        p.x < o.x + o.w) || // hangs joined under a slab (strata stack)
+       (o.tag === 'wall' && _rectOverlap(p, o).ox > 2 &&
+        _rectOverlap(p, o).oy > 2))); // shell wall passes through it
+    if (p.oneway) {
+      if (!jumpConnected(p))
+        bad('floating-ledge', [p.x, p.y],
+          `ledge ${p.x},${p.y} w${p.w} not jump-connected to any surface`);
+      else if (abyss) ok('floating-ledge', [p.x, p.y],
+        'Abyss floating isle (jump-connected, rune-lit underside)');
+      // else: bracket/strut visual in ground renderer = design support
+    } else if (!joined) {
+      if (abyss && jumpConnected(p)) ok('floating-slab', [p.x, p.y],
+        'Abyss floating isle (jump-connected)');
+      else bad('floating-slab', [p.x, p.y],
+        `slab ${p.x},${p.y} w${p.w} h${p.h} touches no wall/slab/stack`);
+    }
+  }
+  for (const w of walls) {
+    const bot = w.y + w.h;
+    const botOk = surfaces.some(s => s !== w && w.x + w.w > s.x &&
+      w.x < s.x + s.w && ((bot >= s.y - 2 && bot <= s.y + s.h + 2) ||
+        (s.tag === 'plat' && s.y > w.y && s.y < bot)));
+    if (!botOk && w.role === 'lintel') {
+      // lintel over a door: framed by the roof structure above, opening
+      // below must land on a real floor (walk-through height)
+      const below = supportAt(surfaces, w.x + w.w / 2, bot + 76);
+      if (below && below.y - bot >= 56 && below.y - bot <= 130)
+        ok('column-floor', [w.x, w.y],
+          `door lintel, ${below.y - bot}px opening to floor ${below.y}`);
+      else bad('column-floor', [w.x, w.y],
+        `lintel ${w.x},${w.y} opening below reaches no floor`);
+    } else if (!botOk) bad('column-floor', [w.x, w.y],
+      `wall ${w.x},${w.y} ${w.w}x${w.h} bottom ${bot} reaches no floor`);
+    const topJoined = surfaces.some(s => s !== w && s.tag === 'plat' &&
+      ((_touchX(w, s) && Math.abs(s.y - w.y) <= 20) ||
+       (Math.abs(s.y + s.h - w.y) <= 2 && w.x + w.w > s.x &&
+        w.x < s.x + s.w) ||
+       (_rectOverlap(w, s).ox > 2 && _rectOverlap(w, s).oy > 2 &&
+        s.y <= w.y + 20)));
+    if (!topJoined) {
+      if (['pillar','gable','post','lintel'].includes(w.role))
+        ok('column-ceiling', [w.x, w.y],
+          `${w.role} with rendered base+capital/cornice, free top by design`);
+      else bad('column-ceiling', [w.x, w.y],
+        `wall ${w.x},${w.y} top joins no ceiling and has no pillar/gable role`);
+    }
+  }
+  // -- overlaps
+  for (let i = 0; i < surfaces.length; i++)
+    for (let j = i + 1; j < surfaces.length; j++) {
+      const a = surfaces[i], b = surfaces[j];
+      const { ox, oy } = _rectOverlap(a, b);
+      if (ox <= 4 || oy <= 4) continue;
+      if (a.tag === 'wall' && b.tag === 'wall')
+        bad('wall-overlap', [a.x, a.y],
+          `walls ${a.x},${a.y} and ${b.x},${b.y} overlap ${ox}x${oy}`);
+      else if (a.tag === 'plat' && b.tag === 'plat' && a.y === b.y &&
+          a.h < 60 && b.h < 60)
+        bad('plat-overlap', [a.x, a.y],
+          `slabs ${a.x},${a.y} and ${b.x},${b.y} share a top, overlap ${ox}`);
+      else if (a.tag === 'plat' && b.tag === 'plat' && a.y === b.y)
+        ok('plat-overlap', [a.x, a.y], 'merged earth mass (one cliff face)');
+      else if ((a.oneway || b.oneway) && a.tag === 'plat' &&
+          b.tag === 'plat') {
+        const ledge = a.oneway ? a : b;
+        if (ox > ledge.w * 0.6)
+          bad('ledge-buried', [ledge.x, ledge.y],
+            `ledge ${ledge.x},${ledge.y} ${ox}px buried in solid`);
+        else ok('ledge-buried', [ledge.x, ledge.y],
+          'ledge end joined into architecture/earth');
+      }
+    }
+  // -- visual vs physics thickness
+  for (const p of plats) {
+    const depth = platRenderDepth(p);
+    if (depth < p.h - 2)
+      bad('visual-physics', [p.x, p.y],
+        `plat ${p.x},${p.y} renders ${depth} deep, physics h ${p.h}`);
+    if (p.oneway) continue; // sparse brackets, no solid underside
+    for (const s of surfaces) {
+      if (s === p || !s.standable) continue;
+      const ox = Math.min(p.x + p.w, s.x + s.w) - Math.max(p.x, s.x);
+      if (ox > 24 && s.y > p.y + p.h && s.y < p.y + depth &&
+          headroomAt(surfaces, s, Math.max(p.x, s.x) + 4) >= 42)
+        bad('visual-physics', [p.x, p.y],
+          `plat ${p.x},${p.y} visual depth ${depth} covers standable ` +
+          `surface at y${s.y} below it`);
+    }
+  }
+  // -- entities: support + embedding
+  const embedded = (x, top, feet, halfW = 8, ignoreBarrier = false) =>
+    surfaces.some(s =>
+    s.solid && s.tag !== 'destructible' &&
+    !(ignoreBarrier && s.tag === 'barrier') && x + halfW > s.x &&
+    x - halfW < s.x + s.w && top + 4 < s.y + s.h && feet - 4 > s.y &&
+    // standing ON a surface is not embedding in it
+    Math.abs(feet - s.y) > 4);
+  const checkFeet = (kind, id, x, feet, halfW = 8) => {
+    const sup = supportAt(surfaces, x, feet);
+    if (!sup) { bad('entity-unsupported', [x, feet],
+      `${kind} ${id} at x${x} has no support surface`); return null; }
+    if (Math.abs(sup.y - feet) > 6)
+      bad('entity-unsupported', [x, feet],
+        `${kind} ${id} feet ${feet}, nearest support ${sup.y} at x${x}`);
+    if (embedded(x, feet - 42, feet, halfW))
+      bad('entity-embedded', [x, feet],
+        `${kind} ${id} body intersects solid geometry at x${x}`);
+    return sup;
+  };
+  for (const s of data.shrines || []) {
+    const x = typeof s === 'number' ? s : s.x;
+    const y = typeof s === 'number' ? GY : (s.y ?? GY);
+    checkFeet('shrine', `${data.id}:${x}`, x, y, 14);
+  }
+  for (const n of data.npcs || []) checkFeet('npc', n.id, n.x, n.y ?? GY);
+  for (const m of data.mechanisms || []) checkFeet('mechanism', m.id, m.x, m.y);
+  for (const d of data.destructibles || [])
+    checkFeet('destructible', d.id, d.x, d.y, Math.min(d.w / 2, 14));
+  for (const b of data.backtracks || []) checkFeet('backtrack', b.id, b.x, b.y);
+  for (const t of data.traps || [])
+    checkFeet('trap', t.kind, t.x + t.w / 2, t.y, 4);
+  for (const d of data.decor || []) {
+    if (d.kind === 'chain' || d.kind === 'banner') continue; // hanging
+    checkFeet('decor', d.kind, d.x, d.y ?? GY, 6);
+  }
+  const enemySpecs = [...(data.enemies || []),
+    ...(data.encounters || []).flatMap(e => (e.waves || []).flat()),
+    ...(data.miniboss ? [data.miniboss, ...(data.miniboss.adds || []),
+      ...(data.miniboss.adds2 || [])] : [])];
+  for (const e of enemySpecs) {
+    const h = ENEMY_STATS[e.type === 'cultist' ? 'cult' : e.type]?.h || 40;
+    const feet = (e.y ?? GY - h) + h;
+    if (embedded(e.x, feet - h, feet))
+      bad('entity-embedded', [e.x, feet],
+        `enemy ${e.type} at x${e.x} intersects solid geometry`);
+    if (FLYING_TYPES.has(e.type)) {
+      if (!shadowAt(surfaces, e.x, feet))
+        ok('flyer-shadow', [e.x, feet],
+          'flyer over void: no shadow surface (Abyss/ravine hover)');
+    } else checkFeet('enemy', e.type, e.x, feet);
+  }
+  for (const p of data.pickups || []) {
+    const sh = shadowAt(surfaces, p.x, p.y);
+    if (!sh || sh.y - p.y < 6 || sh.y - p.y > 56)
+      bad('pickup-hover', [p.x, p.y],
+        `pickup ${p.id} centre ${p.y}, support below ` +
+        `${sh ? sh.y : 'none'} (want 6..56 hover)`);
+    if (embedded(p.x, p.y - 8, p.y + 8, 5, true)) // behind seal = design
+      bad('entity-embedded', [p.x, p.y], `pickup ${p.id} inside solid`);
+  }
+  // -- doors / gates connected to a floor both sides
+  const checkDoor = (kind, id, x, y) => {
+    const sup = checkFeet(kind, id, x, y, 10);
+    if (!sup) return;
+    const sideOk = dx => { const o = supportAt(surfaces, x + dx, y);
+      return o && Math.abs(o.y - y) <= 6; };
+    if (!sideOk(-20) || !sideOk(20))
+      bad('door-unconnected', [x, y],
+        `${kind} ${id} at x${x} lacks floor on one side`);
+  };
+  if (data.gate) checkDoor('gate', data.gate.id, data.gate.x,
+    data.gate.y ?? GY);
+  for (const g of data.sealedGates || [])
+    if (g.id !== data.gate?.id) checkDoor('sealed-gate', g.id, g.x, g.y ?? GY);
+  for (const sc of data.shortcuts || []) {
+    checkDoor('shortcut-near', sc.id, sc.nearX, sc.nearY ?? GY);
+    checkDoor('shortcut-far', sc.id, sc.farX, sc.farY ?? GY);
+  }
+  if (data.exit) {
+    const sup = supportAt(surfaces, data.exit.x, data.exit.y ?? GY);
+    if (!sup || Math.abs(sup.y - (data.exit.y ?? GY)) > 6)
+      bad('door-unconnected', [data.exit.x, data.exit.y ?? GY],
+        `exit at x${data.exit.x} has no floor`);
+  }
+  if (data.mainBoss) checkFeet('boss', data.mainBoss.id, data.mainBoss.x,
+    data.mainBoss.y ?? GY, 16);
+  if (data.training) checkFeet('training', 'dummy', data.training.x,
+    data.training.y ?? GY, 12);
+  for (const l of data.landmarks || [])
+    if (l.y === undefined)
+      bad('landmark-y', [l.x, GY], `landmark ${l.kind} has no authored base y`);
+  // -- buildings / stairs alignment (architecture data)
+  for (const b of data.buildings || []) {
+    for (const fy of [...(b.floors || []), b.roofY]) {
+      if (fy === undefined) continue;
+      const has = plats.some(p => Math.abs(p.y - fy) <= 2 &&
+        p.x < b.x1 && p.x + p.w > b.x0);
+      if (!has) bad('building-floor', [b.x0, fy],
+        `building ${b.id} floor/roof y${fy} matches no slab in ${b.x0}..${b.x1}`);
+    }
+  }
+  for (const st of data.stairs || []) {
+    const bot = supportAt(surfaces, st.x, st.y);
+    const top = supportAt(surfaces, st.x + (st.dir || 1) * st.w, st.topY);
+    if (!bot || Math.abs(bot.y - st.y) > 6)
+      bad('stair-align', [st.x, st.y], `stair bottom ${st.y} off support`);
+    if (!top || Math.abs(top.y - st.topY) > 6)
+      bad('stair-align', [st.x, st.topY], `stair top ${st.topY} off support`);
+  }
+  // -- rooms: purpose / entry / exit sanity
+  const KINDS = new Set(['quiet', 'explore', 'fight', 'rest', 'heavy',
+    'puzzle', 'risk', 'boss']);
+  for (const r of data.rooms || []) {
+    if (!KINDS.has(r.kind))
+      bad('room-purpose', [r.x0, r.y0 || 0], `room ${r.id} kind ${r.kind}`);
+    if (!r.purpose)
+      bad('room-purpose', [r.x0, r.y0 || 0], `room ${r.id} has no purpose`);
+    if (!(r.connections || []).length)
+      bad('room-entry-exit', [r.x0, r.y0 || 0],
+        `room ${r.id} has no entry/exit connections`);
+  }
+  for (const issue of roomGraph(data).issues)
+    bad('room-entry-exit', [0, 0], issue);
+  // -- main path: surface graph spawn -> gate/exit (jump envelope;
+  //    physics-sim reachability lives in tests/levels.test.mjs)
+  const nodes = surfaces.filter(s => s.standable);
+  const spawnSup = data.spawn
+    ? supportAt(surfaces, data.spawn.x, (data.spawn.y ?? GY - 42) + 42)
+    : null;
+  if (!spawnSup) bad('main-path', [data.spawn?.x || 0, GY],
+    'spawn has no support surface');
+  else {
+    const seen = new Set([spawnSup.surface]), q = [spawnSup.surface];
+    const doorSurf = (x, y) => supportAt(surfaces, x, y)?.surface;
+    const teleports = (data.shortcuts || []).map(sc =>
+      [doorSurf(sc.nearX, sc.nearY ?? GY), doorSurf(sc.farX, sc.farY ?? GY)])
+      .filter(([a, b]) => a && b);
+    while (q.length) {
+      const a = q.shift();
+      for (const b of nodes) {
+        if (seen.has(b)) continue;
+        const gap = Math.max(0, Math.max(b.x - (a.x + a.w),
+          a.x - (b.x + b.w)));
+        const rise = a.y - b.y; // >0 = target above
+        if ((gap <= 150 && rise <= 104) || (gap <= 190 && rise < 0)) {
+          seen.add(b); q.push(b);
+        }
+      }
+      for (const [x, y] of teleports) {
+        const other = a === x ? y : a === y ? x : null;
+        if (other && !seen.has(other)) { seen.add(other); q.push(other); }
+      }
+    }
+    const targets = [['gate', data.gate?.x, data.gate?.y ?? GY],
+      ['exit', data.exit?.x, data.exit?.y ?? GY]];
+    for (const [kind, x, y] of targets) {
+      if (x === undefined) continue;
+      const s = doorSurf(x, y);
+      if (!s || !seen.has(s))
+        bad('main-path', [x, y],
+          `${kind} surface at x${x} unreachable from spawn (gap/rise)`);
+    }
+  }
+  return { ok: issues.length === 0, issues, allowed,
+    stats: { surfaces: surfaces.length, plats: plats.length,
+      walls: walls.length } };
+}
+
 // ------------------------------------------- extras (defensive persistence)
 // v7.1 fields live on G.progress.extras. validateExtras() (extras.js, owned
 // by another slice) must preserve: shortcuts, broken, backtrackOpened,
@@ -242,7 +642,7 @@ function startRegionCinematic(data, spawnX, firstVisit) {
     sub: data.subtitle?.[G.lang] || '' });
 }
 const normPlat = p => Array.isArray(p) ? p.slice(0, 5)
-  : [p.x, p.y, p.w, p.h ?? (p.y >= GY ? 120 : 12), p.oneway ? 0 : (p.solid ?? (p.y >= GY ? 1 : 0))];
+  : [p.x, p.y, p.w, p.h ?? 12, p.oneway ? 0 : (p.solid ?? 1)];
 // v8.3 balance: frostfall warmup — the opening road hits softer while
 // the player learns (x<2000: x0.55, x<3000: x0.75), full strength after.
 export const warmupMulFor = (region, x) =>
@@ -250,10 +650,18 @@ export const warmupMulFor = (region, x) =>
 function mkEnemy(spec) {
   const type = spec.type === 'cultist' ? 'cult' : spec.type;
   const st = ENEMY_STATS[type] || ENEMY_STATS.husk;
+  // v9: spawn feet resolve from geometry at x (authored y wins as the
+  // floor selector; no authored y = nearest exposed floor, not GY).
+  const _h = spec.h || st.h;
+  const _sup = G.regionData ? supportAt(G.regionData, spec.x,
+    spec.y !== undefined ? spec.y + _h : null) : null;
+  const _feet = spec.y !== undefined ? spec.y + _h : (_sup?.y ?? GY);
+  const _y = _feet - _h;
   const sc = scalingFor(G.S, G.progress); // audit3 #7/#8 difficulty + NG+
   const hp = Math.round((spec.hp || st.hp) * (spec.elite ? 2.1 : 1) *
     (spec.phantom ? 1.6 : 1) * sc.enemyHpMul);
-  return { type, x: spec.x, y: spec.y ?? (GY - st.h), vx: 0, vy: 0, hp, maxhp: hp,
+  return { type, x: spec.x, y: _y, supportY: _sup?.y ?? _feet,
+    flying: FLYING_TYPES.has(type), vx: 0, vy: 0, hp, maxhp: hp,
     poise: spec.poise || st.poise, maxPoise: spec.poise || st.poise,
     dir: spec.dir || -1, t: rnd() * 9, state: 'idle', st: 0,
     cd: type === 'cult' || type === 'acolyte' ? 1 : 0, hurt: 0, home: spec.x,
@@ -263,14 +671,17 @@ function mkEnemy(spec) {
       sc.soulsMul),
     phantom: !!spec.phantom,
     status: {}, role: spec.role || null, h: spec.h || st.h, _lastHp: hp,
-    homeY: spec.y ?? (GY - st.h), name: spec.name || null,
+    homeY: _y, name: spec.name || null,
     miniboss: !!spec.miniboss, encounterId: spec.encounterId || null,
     // patrol (v7.1): waypoint walk while unalerted; updateWorld drives it,
     // the enemy FSM (enemies.js) takes over the moment it perceives you.
     // spec.patrol = [x1, x2] or {points:[[x,y],...], speed, pause}
     patrol: spec.patrol ? {
-      points: (Array.isArray(spec.patrol) ? spec.patrol.map(x => [x, spec.y ?? (GY - st.h)])
-        : (spec.patrol.points || []).map(pt => Array.isArray(pt) ? pt : [pt.x, pt.y ?? (GY - st.h)])),
+      points: (Array.isArray(spec.patrol)
+        ? spec.patrol.map(x => [x, (G.regionData
+            ? supportAt(G.regionData, x, _feet)?.y ?? _feet : _feet) - _h])
+        : (spec.patrol.points || []).map(pt => Array.isArray(pt) ? pt
+            : [pt.x, pt.y ?? _y])),
       speed: (Array.isArray(spec.patrol) ? 34 : spec.patrol.speed) || 34,
       pause: (Array.isArray(spec.patrol) ? 1.6 : spec.patrol.pause) ?? 1.6,
       i: 0, wait: rnd() * 1.2 } : null,
@@ -283,32 +694,53 @@ function mkEnemy(spec) {
 export function applyRegion(data) {
   G.regionData = data; G.region = data.id; WORLD = data.width || 5600;
   plats = (data.plats || []).map(normPlat);
+  // v9: every placed object resolves feet/support from geometry at x.
+  const _surfaces = surfacesOf(data);
+  const _feet = (x, y) => supportAt(_surfaces, x, y ?? null)?.y ?? y ?? GY;
+  const _withSupport = (o, x, y) => { const sup = supportAt(_surfaces, x, y ?? null);
+    return { ...o, y: sup?.y ?? y ?? GY, support: sup?.surface || null,
+      supportY: sup?.y ?? y ?? GY }; };
   shrines = (data.shrines || []).map(s => typeof s === 'number'
-    ? { x: s, lit: false, id: `${data.id}:${s}` }
-    : { x: s.x, lit: false, id: s.id || `${data.id}:${s.x}` });
-  traps = (data.traps || []).map(t => ({ ...t, t: rnd() * 2 }));
+    ? _withSupport({ x: s, lit: false, id: `${data.id}:${s}` }, s, GY)
+    : _withSupport({ x: s.x, lit: false, id: s.id || `${data.id}:${s.x}` },
+        s.x, s.y ?? GY));
+  traps = (data.traps || []).map(t => ({ ...t, t: rnd() * 2,
+    supportY: _feet(t.x + t.w / 2, t.y) }));
   movers = (data.movers || []).map(m => ({ ...m, ox: m.x, oy: m.y,
     ph: m.ph ?? (m.kind && m.kind !== 'pingpong' ? 0 : rnd() * 6), vx: 0, vy: 0,
     // v8 mover kinds: pingpong | falling | elevator | activated
     kind: m.kind || 'pingpong', state: 'idle', t: 0, k: 0, dir: 1 }));
   pickups = (data.pickups || []).map(p => ({ ...p,
+    supportY: shadowAt(_surfaces, p.x, p.y)?.y ?? null,
     taken: !!G.progress?.pickups.includes(p.id) }));
-  npcs = (data.npcs || []).map(n => ({ ...n }));
-  rooms = (data.rooms || []).map(r => ({ ...r }));
-  sealedGates = (data.sealedGates || []).map(g => ({ ...g,
-    open: gateState(g, G.progress, false).open }));
+  npcs = (data.npcs || []).map(n => _withSupport({ ...n }, n.x, n.y ?? GY));
+  rooms = (data.rooms || []).map(r => ({ ...r,
+    entry: [...(r.connections || [])], exit: [...(r.connections || [])] }));
+  sealedGates = (data.sealedGates || []).map(g =>
+    _withSupport({ ...g, open: gateState(g, G.progress, false).open },
+      g.x, g.y ?? GY));
+  G.gatePlacement = data.gate
+    ? _withSupport({ id: data.gate.id, x: data.gate.x }, data.gate.x,
+        data.gate.y ?? GY) : null;
+  G.exitPlacement = data.exit
+    ? _withSupport({ x: data.exit.x, to: data.exit.to }, data.exit.x,
+        data.exit.y ?? GY) : null;
   secrets = (data.secrets || []).map(s => ({ ...s,
     found: !!G.progress?.secrets.includes(s.id || `${data.id}:${s.x}`) }));
   { // v7.1 world objects, persistence applied from extras
     const ex = extrasState();
     zones = (data.zones || data.rooms || []).map(z => ({ ...z }));
     shortcuts = (data.shortcuts || []).map(sc => ({ ...sc,
+      nearY: _feet(sc.nearX, sc.nearY ?? GY),
+      farY: _feet(sc.farX, sc.farY ?? GY),
       open: ex.shortcuts.includes(sc.id) }));
     destructibles = (data.destructibles || []).map(d => ({ ...d,
+      supportY: _feet(d.x, d.y),
       hp: d.hp || (d.kind === 'wall' ? 3 : 1),
       maxhp: d.hp || (d.kind === 'wall' ? 3 : 1),
       broken: ex.broken.includes(d.id), _hitAt: -9 }));
     backtracks = (data.backtracks || []).map(b => ({ ...b,
+      supportY: _feet(b.x, b.y),
       opened: ex.backtrackOpened.includes(b.id) }));
     // Unbroken destructibles + unopened backtrack barriers are real solid
     // plats (physics reads the same array); breaking splices the plat out.
@@ -327,7 +759,7 @@ export function applyRegion(data) {
       const d = { id: w.id || `wall:${w.x}:${w.y}`, kind: 'wall',
         x: w.x + w.w / 2, y: w.y + w.h, w: w.w, h: w.h, hp: 999,
         maxhp: 999, broken: false, indestructible: true, _hitAt: -9,
-        name: w.name || null };
+        name: w.name || null, role: w.role || null };
       d._plat = [w.x, w.y, w.w, w.h, 1]; plats.push(d._plat);
       destructibles.push(d);
     }
@@ -337,8 +769,9 @@ export function applyRegion(data) {
     // mechanism's barrier (portcullis) is a solid plat; opening removes
     // it and/or adds its bridge plat. Grouped mechanisms (3 bells)
     // release their shared barrier/bridge only when all are open.
-    mechanisms = (data.mechanisms || []).map(m => ({ ...m,
-      open: ex.shortcuts.includes('mech:' + m.id) }));
+    mechanisms = (data.mechanisms || []).map(m =>
+      _withSupport({ ...m, open: ex.shortcuts.includes('mech:' + m.id) },
+        m.x, m.y));
     for (const m of mechanisms) {
       const group = m.group
         ? mechanisms.filter(o => o.group === m.group) : [m];
@@ -380,9 +813,12 @@ export function applyRegion(data) {
     if (sc.redPhantoms > 0) {
       const spots = [0.38, 0.62, 0.82], kinds = ['shade', 'acolyte', 'brute'];
       for (let i = 0; i < sc.redPhantoms; i++) {
+        const px2 = Math.round(WORLD * spots[i]);
+        const sup = supportAt(data, px2, GY);
+        if (!sup) continue; // no floor there: no floating phantom
         const ph = mkEnemy({ type: kinds[i % kinds.length],
-          x: Math.round(WORLD * spots[i]), y: GY - 44, elite: true,
-          phantom: true,
+          x: px2, y: sup.y - (ENEMY_STATS[kinds[i % kinds.length]]?.h || 40),
+          elite: true, phantom: true,
           name: { fa: 'شبح سرخ', en: 'RED PHANTOM' } });
         G.enemies.push(ph);
       }
@@ -390,8 +826,9 @@ export function applyRegion(data) {
   }
   if (data.training) { // training arena dummy: invulnerable, stats tracked
     G.training = G.training || { hits:0,total:0,last:0,max:0,combo:0,maxCombo:0,staggers:0,poise:5,lastAt:-9 };
+    const _dummyFeet = _feet(data.training.x, data.training.y ?? GY);
     G.enemies.push({ type:'dummy', x:data.training.x,
-      y:(data.training.y ?? GY)-48, vx:0, vy:0,
+      y:_dummyFeet-48, supportY:_dummyFeet, flying:false, vx:0, vy:0,
       hp:1e9, maxhp:1e9, poise:5, maxPoise:5, dir:-1, t:0, state:'idle', st:0,
       cd:0, hurt:0, home:data.training.x, dead:false, hitDone:false, alert:0,
       elite:false, souls:0, status:{} });
@@ -414,8 +851,9 @@ export function applyRegion(data) {
       replay.worldMods || replay.mods).ngPlus ? 1.4 : 1;
     const hp = Math.round(bdef.hp *
       scalingFor(G.S, G.progress).bossHpMul * replayHpMul);
+    const _bossFeet = _feet(bx, data.mainBoss.y ?? GY);
     G.boss = { type: 'boss', id: bossId, name: bdef.name, x: bx,
-      y: GY - 58, vx: 0, vy: 0, hp, maxhp: hp, poise: bdef.poise,
+      y: _bossFeet - 58, supportY: _bossFeet, vx: 0, vy: 0, hp, maxhp: hp, poise: bdef.poise,
       maxPoise: bdef.poise, dir: -1, t: 0, state: 'sleep', st: 0,
       cd: 0, hurt: 0, awake: false, phase: 1, dead: false, hitDone: false,
       roared: false, home: bx, arena: [...mainBoss.arena],
@@ -430,8 +868,12 @@ export function applyRegion(data) {
       resistances: ENEMY_RESISTANCES.boss };
   } else G.boss = null;
   const wk=(data.npcs||[]).find(n=>n.id==='wounded-knight');
-  G.wounded = data.wounded ? { x: data.wounded.x ?? data.wounded, done: !!G.progress?.choice }
-    : wk ? { x: wk.x, done: !!G.progress?.choice } : null;
+  G.wounded = data.wounded
+    ? { x: data.wounded.x ?? data.wounded,
+        y: _feet(data.wounded.x ?? data.wounded, data.wounded.y ?? GY),
+        done: !!G.progress?.choice }
+    : wk ? { x: wk.x, y: _feet(wk.x, wk.y ?? GY),
+        done: !!G.progress?.choice } : null;
   G.projectiles = [];
   if (data.music && setRegionMusic) setRegionMusic(data.music);
   if (G.progress && !G.progress.discovered.includes(data.id))
@@ -459,7 +901,10 @@ export async function loadRegion(id, spawnX, opts = {}) {
     const firstVisit = !(G.progress?.discovered || []).includes(id);
     applyRegion(data);
     const sx = spawnX ?? data.spawn?.x ?? 170;
-    P.x = P.safeX = sx; P.y = data.spawn?.y ?? GY - 42;
+    P.x = P.safeX = sx;
+    { const sup = supportAt(data, sx, (data.spawn?.y ?? GY - 42) + 42);
+      P.y = sup && Math.abs(sup.y - ((data.spawn?.y ?? GY - 42) + 42)) <= 60
+        ? sup.y - 42 : (data.spawn?.y ?? GY - 42); }
     if (G.progress) markRoomVisited(G.progress, id, sx, data, P.y);
     if (P.spawnRegion !== id) { P.spawn = sx; P.spawnRegion = id; }
     G.cam.x = clamp(P.x - 320, 0, Math.max(0, WORLD - 640)); G.cam.y = 0;
@@ -566,17 +1011,11 @@ export function roomPath(data, fromId, toId) {
   while (cur) { path.unshift(cur); cur = prev.get(cur); }
   return path;
 }
-// Floor a shrine/NPC stands on: authored data gives only x, so infer the
-// plat top under that x nearest GY (the main floor line). This is what
-// assigns the icon to ONE room — the hall, not the basement under it.
-export function floorYAt(data, x) {
-  let best = GY, bestD = Infinity;
-  for (const p of data?.plats || []) {
-    if (x < p.x || x > p.x + p.w) continue;
-    const d = Math.abs(p.y - GY);
-    if (d < bestD) { bestD = d; best = p.y; }
-  }
-  return best;
+// Floor under x nearest the main floor line, exposed tops only (v9:
+// buried strata bands no longer win). Legacy x-only callers; authored
+// entities carry y and resolve through supportAt directly.
+export function floorYAt(data, x, authoredY = null) {
+  return supportAt(data, x, authoredY)?.y ?? GY;
 }
 // Map data from REAL geometry (audit6): each room carries its bounds,
 // normalized rect (nx/ny/nw/nh in 0..1 over region width x [-80,480]),
@@ -600,24 +1039,30 @@ export function mapRooms(progress, data = G.regionData) {
   for (const s of data.shrines || []) {
     const x = typeof s === 'number' ? s : s.x;
     const id = typeof s === 'number' ? `${data.id}:${x}` : (s.id || `${data.id}:${x}`);
-    pushIcon('shrine', id, x, floorYAt(data, x), { lit: lit.has(id) });
+    pushIcon('shrine', id, x,
+      floorYAt(data, x, typeof s === 'number' ? GY : (s.y ?? GY)),
+      { lit: lit.has(id) });
   }
   for (const n of data.npcs || [])
-    pushIcon('npc', n.id, n.x, n.y !== undefined ? n.y + 42 : floorYAt(data, n.x));
+    pushIcon('npc', n.id, n.x, floorYAt(data, n.x, n.y ?? GY));
   for (const s of data.secrets || [])
     pushIcon('secret', s.id, s.x + (s.w || 60) / 2, s.y + (s.h || 80),
       { found: !!progress?.secrets?.includes(s.id) });
-  if (data.mainBoss) pushIcon('boss', data.mainBoss.id, data.mainBoss.x, GY,
+  if (data.mainBoss) pushIcon('boss', data.mainBoss.id, data.mainBoss.x,
+    floorYAt(data, data.mainBoss.x, data.mainBoss.y ?? GY),
     { dead: !!progress?.bossesDead?.includes(data.mainBoss.id) });
   if (data.miniboss) pushIcon('miniboss', data.miniboss.id,
     data.miniboss.x, (data.miniboss.y ?? GY - 50) + 50);
   for (const m of data.mechanisms || [])
     pushIcon('mechanism', m.id, m.x, m.y);
   for (const sc of data.shortcuts || []) {
-    pushIcon('shortcut', sc.id + ':near', sc.nearX, sc.nearY ?? GY);
-    pushIcon('shortcut', sc.id + ':far', sc.farX, sc.farY ?? GY);
+    pushIcon('shortcut', sc.id + ':near', sc.nearX,
+      floorYAt(data, sc.nearX, sc.nearY ?? GY));
+    pushIcon('shortcut', sc.id + ':far', sc.farX,
+      floorYAt(data, sc.farX, sc.farY ?? GY));
   }
-  if (data.gate) pushIcon('gate', data.gate.id, data.gate.x, GY);
+  if (data.gate) pushIcon('gate', data.gate.id, data.gate.x,
+    floorYAt(data, data.gate.x, data.gate.y ?? GY));
   const seg = (x, y, w, h, solid, tag) => ({ x, y, w, h, solid, tag,
     at: norm(x, y), size: [+(w / W).toFixed(4), +(h / ySpan).toFixed(4)] });
   return (data.rooms || []).map(r => {
@@ -696,7 +1141,8 @@ function enterZone(z) {
   const data = G.regionData;
   if (data?.gate) {
     const here = roomAt(data, P.x, P.y);
-    const goal = roomAt(data, data.gate.x, GY - 42);
+    const goal = roomAt(data, data.gate.x,
+      floorYAt(data, data.gate.x, data.gate.y ?? GY) - 42);
     G.roomRoute = here && goal && here.id !== goal.id
       ? roomPath(data, here.id, goal.id) : null;
   }
@@ -786,12 +1232,12 @@ function useShortcut(sc, atFar) {
         showNotice(sc.name?.[G.lang] || '',
           fa() ? 'از سوی دیگر باز می‌شود' : 'It opens from the other side',
           '#c98a6a', 2.8);
-        playSpatial('clang', sc.nearX, GY - 60); }
+        playSpatial('clang', sc.nearX, (sc.nearY ?? GY) - 60); }
       return;
     }
     sc.open = true;
     if (!ex.shortcuts.includes(sc.id)) ex.shortcuts.push(sc.id);
-    burst(sc.farX, GY - 70, 40, '#f2d38a', 180, 1.1, -50, 2);
+    burst(sc.farX, (sc.farY ?? GY) - 70, 40, '#f2d38a', 180, 1.1, -50, 2);
     addShake(0.35); sfx.shrine?.();
     showNotice(fa() ? 'میان‌بر باز شد' : 'SHORTCUT OPENED',
       sc.name?.[G.lang] || '', '#f2d38a', 3.4);
@@ -965,7 +1411,8 @@ function tickEncounters() {
         if (enc.lock) {
           clampInsideLock(enc.lock[0], enc.lock[1]);
           enc._barriers = lockBarriers(enc.lock[0], enc.lock[1],
-            enc.lockY ?? GY);
+            enc.lockY ?? floorYAt(G.regionData,
+              (enc.lock[0] + enc.lock[1]) / 2));
         }
         if (enc.name) showNotice(enc.name[G.lang] || '',
           enc.sub?.[G.lang] || '',
@@ -984,7 +1431,8 @@ function tickEncounters() {
         if (enc.wave < enc.waves.length) {
           enc._nextWaveT = 0.9;
           for (const spec of enc.waves[enc.wave])
-            burst(spec.x, (spec.y ?? GY - 40) + 20, 18, '#e0483a',
+            burst(spec.x, (spec.y ?? floorYAt(G.regionData, spec.x) - 40) + 20,
+              18, '#e0483a',
               120, 0.9, -80, 2);
           showNotice(fa() ? 'نیروی کمکی در راه است!' : 'REINFORCEMENTS INCOMING!',
             enc.name?.[G.lang] || '', '#e0483a', 2.2);
@@ -1019,7 +1467,8 @@ function tickMiniboss() {
         !P.dead) {
       mb.state = 'active';
       clampInsideLock(a0, a1);
-      mb._barriers = lockBarriers(a0, a1, mb.lockY ?? GY);
+      mb._barriers = lockBarriers(a0, a1,
+        mb.lockY ?? floorYAt(G.regionData, mb.x, (mb.y ?? GY - 50) + 50));
       showNotice(mb.name?.[G.lang] || '',
         mb.sub?.[G.lang] || (fa() ? 'مینی‌باس' : 'MINI-BOSS'),
         '#e0483a', 3.6);
@@ -1305,11 +1754,13 @@ export function updateWorld(dt) {
     }
     e._lastHp = e.hp;
   };
+  const _decalY = (x, feet) =>
+    (shadowAt(G.regionData, x, feet)?.y ?? feet) + 2;
   for (const e of G.enemies) if (e.type !== 'dummy')
-    track(e, Math.min(GY, e.y + (e.h || 40)) + 2,
+    track(e, _decalY(e.x, e.y + (e.h || 40)),
       e.type === 'ember' ? 'scorch' : 'blood');
-  if (G.boss) track(G.boss, GY + 2, 'blood');
-  track(P, Math.min(GY, P.y + 42) + 2, 'blood');
+  if (G.boss) track(G.boss, _decalY(G.boss.x, G.boss.y + 58), 'blood');
+  track(P, _decalY(P.x, P.y + 42), 'blood');
   if (G.boss?.dead && !G.boss._settled) settleBossDown(G.boss);
 
   // patrols: walk waypoints while unalerted; FSM owns them once alerted

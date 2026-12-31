@@ -35,7 +35,7 @@ export default {
     L(2580, 244, 140),
     // D. Deserter Post + Forge interior (floor 226, lava basement 438)
     S(2800, GY, 460, 16), S(3420, GY, 280, 16), S(3120, 226, 420, 14), L(3020, 268, 110),
-    S(3200, 150, 260, 14), L(3380, 188, 110),
+    S(3120, 150, 340, 14), L(3380, 188, 110),
     G(3000, 438, 640), // basement (hole 3260-3400 in the yard floor*)
     // E. Ember Works: vent floor, rampart elevator, combo ground
     G(3700, 430, 440), G(3860, 334, 280), G(4140, GY, 440), L(3780, 380, 100), L(3860, 252, 170), L(4160, 206, 150),
@@ -44,11 +44,11 @@ export default {
     G(4580, GY, 1020), L(4780, 252, 170), L(5080, 206, 150), L(5240, 262, 120),
   ],
   walls: [
-    { x: 3096, y: 150, w: 24, h: 92 },            // forge west (door below)
-    { x: 3540, y: 150, w: 24, h: 92 },            // forge east
+    { x: 3096, y: 150, w: 24, h: 92, role: 'lintel' },            // forge west (door below)
+    { x: 3540, y: 150, w: 24, h: 92, role: 'lintel' }, // forge east
     { x: 3000, y: 318, w: 24, h: 120 },           // basement west
-    { x: 3616, y: 318, w: 24, h: 120 },           // basement east
-    { x: 4960, y: 222, w: 24, h: 96 },            // arena chimney pillar
+    { x: 3616, y: 318, w: 24, h: 120 },
+    { x: 4960, y: 222, w: 24, h: 96, role: 'pillar' },            // arena chimney pillar
   ],
   enemies: [
     { type: 'ember', x: 780, y: GY - 40, patrol: [620, 920] },
@@ -63,13 +63,13 @@ export default {
     // deserter post where Niloofar waits.
     { type: 'shade', x: 3000, y: GY - 40, elite: true, patrol: [2900, 3120] },
     { type: 'ember', x: 4550, y: GY - 40, patrol: [4440, 4640] },  // ember_watch road
-    { type: 'husk', x: 1050, y: GY - 40, patrol: [940, 1180] },    // forge-yard patrol
+    { type: 'husk', x: 950, y: GY - 40, patrol: [860, 980] },    // forge-yard patrol
     { type: 'husk', x: 4720, y: GY - 40 },
   ],
   shrines: [250, 2920, 4660],
-  npcs: [{ id: 'smith', x: 520 }, { id: 'deserter', x: 3000 },
-    { id: 'pilgrim', x: 940 }, { id: 'smith', x: 3480 },
-    { id: 'deserter', x: 4520 }],
+  npcs: [{ id: 'smith', x: 520, y: GY }, { id: 'deserter', x: 3000, y: GY },
+    { id: 'pilgrim', x: 940, y: GY }, { id: 'smith', x: 3480, y: GY },
+    { id: 'deserter', x: 4520, y: GY }],
   pickups: [
     { id: 'ashen-souls-1', kind: 'souls', x: 695, y: 186 },
     { id: 'ashen-forge-key', kind: 'key', x: 2435, y: 174 },
@@ -93,7 +93,7 @@ export default {
     { kind: 'activated', activatedBy: 'ashen-keep-crank', x: 4660, y: 296, w: 84, dx: 0, dy: -88, period: 3.6 },
   ],
   mechanisms: [
-    { id: 'ashen-road-crank', kind: 'crank', x: 2040, y: 240,
+    { id: 'ashen-road-crank', kind: 'crank', x: 2100, y: 240,
       name: { fa: 'چرخ راه پرچم‌ها', en: 'Banner Road Crank' },
       releaseName: { fa: 'درگاه راه بالا رفت', en: 'THE ROAD PORTCULLIS RISES' },
       barrier: { x: 2780, y: 128, w: 24, h: 190 } },
@@ -124,7 +124,7 @@ export default {
       x0: 3780, x1: 4400, lock: [3760, 4420], lockY: 334,
       waves: [[{ type: 'shieldbearer', x: 4300, y: 274 },
                { type: 'ember', x: 3945, y: 212 }],
-              [{ type: 'husk', x: 3840, y: 294 },
+              [{ type: 'husk', x: 3920, y: 294 },
                { type: 'husk', x: 4360, y: GY - 40 }]],
       reward: 'souls:420' },
   ],
@@ -146,28 +146,28 @@ export default {
       clue: { x: 3300, y: 438, text: { fa: 'دیوار غربی کوره ترک دارد…', en: 'The forge west wall is cracked…' } } },
   ],
   rooms: [
-    { id: 'forge-yard', name: { fa: 'حیاط کوره', en: 'Forge Yard' }, x0: 0, x1: 1000, y0: 60, y1: 420, kind: 'quiet', connections: ['lava-cuts'] },
-    { id: 'lava-cuts', name: { fa: 'برش‌های گدازه', en: 'Lava Cuts' }, x0: 1000, x1: 1900, y0: 80, y1: 480, kind: 'explore', connections: ['forge-yard', 'banner-road'] },
-    { id: 'banner-road', name: { fa: 'راه پرچم‌ها', en: 'Banner Road' }, x0: 1900, x1: 2800, y0: 80, y1: 420, kind: 'fight', connections: ['lava-cuts', 'deserter-post'] },
-    { id: 'deserter-post', name: { fa: 'پست فراری', en: 'Deserter Post' }, x0: 2800, x1: 3700, y0: 60, y1: 360, kind: 'rest', connections: ['banner-road', 'forge-basement', 'ember-works'] },
-    { id: 'forge-basement', name: { fa: 'زیرزمین کوره', en: 'Forge Basement' }, x0: 2800, x1: 3700, y0: 360, y1: 480, kind: 'puzzle', connections: ['deserter-post'] },
-    { id: 'ember-works', name: { fa: 'کارگاه اخگر', en: 'Ember Works' }, x0: 3700, x1: 4580, y0: 80, y1: 420, kind: 'heavy', connections: ['deserter-post', 'inner-keep'] },
-    { id: 'inner-keep', name: { fa: 'دژ درونی', en: 'Inner Keep' }, x0: 4580, x1: 5600, y0: 60, y1: 420, kind: 'boss', connections: ['ember-works'] },
+    { id: 'forge-yard', name: { fa: 'حیاط کوره', en: 'Forge Yard' }, x0: 0, x1: 1000, y0: 60, y1: 420, kind: 'quiet', purpose: 'quiet entry: smith, forge yard', connections: ['lava-cuts'] },
+    { id: 'lava-cuts', name: { fa: 'برش‌های گدازه', en: 'Lava Cuts' }, x0: 1000, x1: 1900, y0: 80, y1: 480, kind: 'explore', purpose: 'explore over lava floor, low route', connections: ['forge-yard', 'banner-road'] },
+    { id: 'banner-road', name: { fa: 'راه پرچم‌ها', en: 'Banner Road' }, x0: 1900, x1: 2800, y0: 80, y1: 420, kind: 'fight', purpose: 'road fights and portcullis crank', connections: ['lava-cuts', 'deserter-post'] },
+    { id: 'deserter-post', name: { fa: 'پست فراری', en: 'Deserter Post' }, x0: 2800, x1: 3700, y0: 60, y1: 360, kind: 'rest', purpose: 'rest: shrine and deserter at the forge', connections: ['banner-road', 'forge-basement', 'ember-works'] },
+    { id: 'forge-basement', name: { fa: 'زیرزمین کوره', en: 'Forge Basement' }, x0: 2800, x1: 3700, y0: 360, y1: 480, kind: 'puzzle', purpose: 'puzzle: basement lever raises works bridge', connections: ['deserter-post'] },
+    { id: 'ember-works', name: { fa: 'کارگاه اخگر', en: 'Ember Works' }, x0: 3700, x1: 4580, y0: 80, y1: 420, kind: 'heavy', purpose: 'heavy forge fights and mini-boss', connections: ['deserter-post', 'inner-keep'] },
+    { id: 'inner-keep', name: { fa: 'دژ درونی', en: 'Inner Keep' }, x0: 4580, x1: 5600, y0: 60, y1: 420, kind: 'boss', purpose: 'boss arena and keep gate', connections: ['ember-works'] },
   ],
-  gate: { id: 'ashen-keep-gate', x: 5340, kind: 'boss', boss: 'ashen-warden' },
+  gate: { id: 'ashen-keep-gate', x: 5340, y: GY, kind: 'boss', boss: 'ashen-warden' },
   sealedGates: [
-    { id: 'ashen-forge-seal', x: 2450, kind: 'seal', reward: 'item:pale_iron' },
+    { id: 'ashen-forge-seal', x: 2450, y: 302, kind: 'seal', reward: 'item:pale_iron' },
   ],
   mainBoss: { id: 'ashen-warden', x: 5160, arena: [5000, 5320] },
   exit: { x: 5490, to: 'abyss' },
   landmarks: [
-    { kind: 'forge-chimney', x: 1300 }, { kind: 'war-banner', x: 3200 },
-    { kind: 'broken-gate', x: 4700 },
+    { kind: 'forge-chimney', x: 1300, y: GY }, { kind: 'war-banner', x: 3200, y: GY },
+    { kind: 'broken-gate', x: 4700, y: GY },
   ],
   decor: [
     { kind: 'banner', x: 130, y: GY }, { kind: 'anvil', x: 560, y: GY },
     { kind: 'ember-vent', x: 860, y: GY }, { kind: 'chain', x: 1200, y: 430 },
-    { kind: 'statue', x: 1980, y: 302 }, { kind: 'chain', x: 2040, y: 240 },
+    { kind: 'statue', x: 1980, y: 302 }, { kind: 'chain', x: 2100, y: 240 },
     { kind: 'candle', x: 2920, y: GY }, { kind: 'anvil', x: 3300, y: 226 },
     { kind: 'chain', x: 3480, y: 438 }, { kind: 'ember-vent', x: 3560, y: 438 },
     { kind: 'banner', x: 3900, y: 334 }, { kind: 'chain', x: 4420, y: GY },
@@ -184,7 +184,7 @@ export default {
     { id: 'inner-keep', name: { fa: 'دژ درونی', en: 'Inner Keep' }, epithet: { fa: 'نگهبان خاکستر اینجاست', en: 'The Ashen Warden waits' }, x0: 4580, x1: 5600, kind: 'boss' },
   ],
   shortcuts: [
-    { id: 'ashen-door', name: { fa: 'درِ کوره', en: 'Forge Door' }, nearX: 350, farX: 4580, kind: 'locked-door' },
+    { id: 'ashen-door', name: { fa: 'درِ کوره', en: 'Forge Door' }, nearX: 350, farX: 4580, nearY: GY, farY: GY, kind: 'locked-door' },
   ],
   destructibles: [
     { id: 'ashen-crate-1', kind: 'crate', x: 760, y: GY, w: 38, h: 38, loot: 'item:firebomb', name: { fa: 'صندوق مهمات', en: 'Munitions Crate' } },
@@ -196,6 +196,13 @@ export default {
     { id: 'ashen-seal-cache', kind: 'seal', x: 700, y: 208, reward: 'item:pale_iron', bonusSouls: 240, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ کوره', en: 'Sealed Forge Cache' } },
     { id: 'ashen-dash-cache', kind: 'dash', x: 4235, y: 206, reward: 'souls:550', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف اخگر', en: 'Ember Rift Cache' } },
     { id: 'ashen-lava-cache', kind: 'dash', x: 1860, y: 430, reward: 'souls:480', barrier: { dx: -40, w: 20, h: 120 }, name: { fa: 'گنجینهٔ گدازه', en: 'Lava Cache' } },
+  ],
+  buildings: [
+    { id: 'forge', kind: 'iron-forge', x0: 3096, x1: 3564,
+      floors: [318, 226], roofY: 150 },
+  ],
+  stairs: [
+    { x: 3020, y: 318, w: 100, topY: 226, dir: 1 },   // forge stair ledge
   ],
   story: {
     intro: {

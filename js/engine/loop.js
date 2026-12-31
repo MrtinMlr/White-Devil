@@ -5,10 +5,11 @@ import { WORLD, GY, traps, movers, pickups, secrets, npcs, shrines,
   TUTORIAL_STEPS } from '../world/level.js';
 import { updatePlayer, hurtPlayer, hitEnemy, tryFinisher } from '../entities/player.js';
 import { finisherAvailable } from '../entities/boss.js';
-import { pointHitsPlatform } from './physics.js';
-import { updateEnemy, separate } from '../entities/enemies.js';
+import { pointHitsPlatform, FEEL, cameraTarget, landingTier,
+  createAdaptiveQuality } from './physics.js';
+import { updateEnemy, separateAll } from '../entities/enemies.js';
 import { setMusicIntensity, sfx } from '../audio.js';
-import { burst, POOL } from '../systems/particles.js';
+import { burst, POOL, addShake } from '../systems/particles.js';
 import { updateHUD, toast } from '../ui/hud.js';
 import { latchInputs } from '../input.js';
 import { draw } from '../render.js';
@@ -19,7 +20,8 @@ import { ITEMS, RELICS, WEAPONS, gateState, unsealGate,
   projectileSweptHit,
   grantItem } from '../systems/progression.js';
 import { collectPickup, collectSecret } from '../systems/collect.js';
-import { decisionPointFor, DECISION_POINTS } from '../systems/narrative.js';
+import { decisionPointFor, DECISION_POINTS, bossDialogueFor,
+  discoverCodexFor } from '../systems/narrative.js';
 import { shiftMorality, MORALITY } from '../systems/morality.js';
 import { questEvent, questPoll, tickExtras, recordEchoOutcome,
   checkAchievements } from '../systems/live.js';
@@ -80,12 +82,31 @@ function gateLockedMsg() {
 function inGateZone() {
   const d = G.regionData; if (!d?.exit) return false;
   const lo = Math.min(d.gate?.x ?? d.exit.x, d.exit.x) - 80;
+  // Resolved gate feet (part A): standing on a floor far above/below
+  // the arch is not "at the gate" even at the same x.
+  const feetY = G.gatePlacement?.y ?? G.exitPlacement?.y;
+  if (feetY != null && Math.abs(P.y + 42 - feetY) > 110) return false;
   return P.x > lo && P.x < d.exit.x + 90;
+}
+// Boss dialogue (v9 C): pre = story card on wake, mid = toast on
+// phase 2+, post = toast on death + pact codex for the Guardian.
+// Flags live on the boss instance, so replays re-speak, saves don't.
+function bossDialogue(phase) {
+  const b = G.boss; if (!b?.id) return;
+  const lines = bossDialogueFor(b.id, phase);
+  if (!lines.length) return;
+  const text = lines.map(l => l[G.lang]).join('\n');
+  if (phase === 'pre' && G.ui.storyCard)
+    G.ui.storyCard(b.name?.[G.lang] || '', text);
+  else toast(lines[0][G.lang]);
+  if (phase === 'post' && b.id === 'frost-guardian' && G.progress)
+    discoverCodexFor(G.progress, 'lore', 'pact');
 }
 async function transition(to) {
   if (transitioning) return; transitioning = true;
   try {
     if (to === 'ending') {
+      if (G.progress) discoverCodexFor(G.progress, 'lore', 'truth');
       // v8.3 (audit9 #53): the Last Gate decision comes first; its
       // choice feeds endingFor() in showEnding.
       const pt = DECISION_POINTS.find(x => x.decision === 'last_gate');
@@ -145,19 +166,41 @@ export function update(dt) { G.time += dt;
   if (G.state === 'play' && !G.loading) {
     G.playTime = (G.playTime || 0) + dt;
     P.noise = P.onG && Math.abs(P.vx) > 200 ? 1 : P.atkT !== undefined ? 0.8 : 0.2;
+    const wasGrounded = P.onG, fallVy = P.vy;
+    const bossWasAwake = !!G.boss?.awake;
     updatePlayer(dt);
+    // Landing weight (v9 C): tier by impact speed drives squash time,
+    // camera dip and extra dust/shake on top of player.js's landing.
+    if (!wasGrounded && P.onG && !P.dead && fallVy > 0) {
+      const tier = landingTier(P._landVy ?? fallVy);
+      P.landT = tier.landT; P.landV = P._landVy ?? fallVy;
+      G._landDip = tier.dip;
+      if (tier.dust) burst(P.x, P.y + 42, tier.dust, '#d7e2f0',
+        115, 0.5, 150);
+      if (tier.shake) addShake(tier.shake);
+    }
+    if (G._landDip > 0) G._landDip = Math.max(0, G._landDip - dt * 26);
+    if (G.boss?.awake && !bossWasAwake && !G.boss._dlgPre) {
+      G.boss._dlgPre = true; bossDialogue('pre'); }
     // two-tier AI: full near, light far (timers tick, state preserved)
-    G.enemies.forEach(e => { if (e.dead) return;
-      if (Math.abs(e.x - P.x) < 980) updateEnemy(e, dt);
+    for (let i = 0; i < G.enemies.length; i++) { const e = G.enemies[i];
+      if (e.dead) continue;
+      if (Math.abs(e.x - P.x) < 980) updateEnemy(e, dt); // AI culling
       else { e.cd = Math.max(0, e.cd - dt); e.hurt = Math.max(0, e.hurt - dt);
-        e.st += dt; if (e.alert > 0) e.alert = Math.max(0, e.alert - dt * 0.5); } });
-    if (G.boss && !G.boss.dead) updateEnemy(G.boss, dt);
+        e.st += dt; if (e.alert > 0) e.alert = Math.max(0, e.alert - dt * 0.5); } }
+    if (G.boss && !G.boss.dead) {
+      const phaseWas = G.boss.phase || 1;
+      updateEnemy(G.boss, dt);
+      if ((G.boss.phase || 1) >= 2 && phaseWas < 2 && !G.boss._dlgMid) {
+        G.boss._dlgMid = true; bossDialogue('mid'); }
+    }
+    // Death usually lands via player attack/projectile, not updateEnemy.
+    if (G.boss?.dead && G.boss._dlgPre && !G.boss._dlgPost) {
+      G.boss._dlgPost = true; bossDialogue('post'); }
     // Separation pass (audit6): grounded enemies that don't separate in
     // their own FSM (casters) still can't stack into one sprite; the
     // wall-aware push lives in enemies.js separate().
-    for (const e of G.enemies)
-      if (!e.dead && e.type !== 'wraith' && e.type !== 'shade' &&
-          Math.abs(e.x - P.x) < 980) separate(e);
+    separateAll(G.enemies, P.x, 980); // spatial-hash separation (v9 C)
     if (G.combatT > 0) { G.combatT -= dt;
       if (!G.boss || !G.boss.awake || G.bossDead)
         setMusicIntensity(G.combatT > 0 ? 1 : 0); }
@@ -207,12 +250,13 @@ export function update(dt) { G.time += dt;
       const active = cyc > period - activeDur;
       t.active = active;
       t.warn = !active && cyc > period - activeDur - warnDur;
-      if (active && P.onG && P.x > t.x && P.x < t.x + t.w &&
+      if (active && Math.abs(P.x - (t.x + t.w / 2)) < 220 && P.onG &&
+          P.x > t.x && P.x < t.x + t.w &&
           Math.abs(P.y + 42 - t.y) < 16 && P.ifr <= 0)
         hurtPlayer(16, false, t.x + t.w / 2, { status: 'bleed', buildup: 30 }); });
     // pickups (v8.3 collect.js: independent key ids; a failed grant
     // leaves the pickup in the world and fires NO quest event)
-    pickups.forEach(p => { if (p.taken) return;
+    pickups.forEach(p => { if (p.taken || Math.abs(P.x - p.x) > 90) return;
       if (Math.abs(P.x - p.x) < 30 && Math.abs(P.y + 21 - p.y) < 44) {
         const pr = G.progress;
         const r = collectPickup(pr, p, P);
@@ -237,7 +281,7 @@ export function update(dt) { G.time += dt;
         saveProgress(); } });
     if ((G._bagFullT || 0) > 0) G._bagFullT -= dt;
     // secrets (same overflow policy: soulValue-0 rewards stay unclaimed)
-    secrets.forEach(s => { if (s.found) return;
+    secrets.forEach(s => { if (s.found || Math.abs(P.x - s.x) > 220) return;
       if (P.x > s.x && P.x < s.x + (s.w || 60) && P.y + 42 > s.y && P.y < s.y + (s.h || 80)) {
         const pr = G.progress;
         const r = collectSecret(pr, s, P);
@@ -275,38 +319,45 @@ export function update(dt) { G.time += dt;
     // NPC / gate interaction + on-screen prompt (DOM pill, tap = interact)
     const d = G.regionData;
     G.gateOpen = gateOpen();
+    const feet = P.y + 42; // resolved-y proximity (part A + v9 C)
     const npcNear = npcs.find(n => Math.abs(P.x - n.x) < 52 &&
+      Math.abs(feet - (n.y ?? GY)) < 72 &&
       !(n.id === 'wounded-knight' && G.wounded && !G.wounded.done));
     const fa = G.lang === 'fa';
     const prm = G.prompt || (G.prompt = {}); prm.locked = false;
     const sealNear = sealedGates.find(g => !g.open &&
-      Math.abs(P.x - g.x) < 64 && g.id !== d?.gate?.id);
-    const shrineNear = shrines.find(sh => Math.abs(P.x - sh.x) < 40);
+      Math.abs(P.x - g.x) < 64 && Math.abs(feet - (g.y ?? GY)) < 90 &&
+      g.id !== d?.gate?.id);
+    const shrineNear = shrines.find(sh => Math.abs(P.x - sh.x) < 40 &&
+      Math.abs(feet - (sh.y ?? GY)) < 72);
     const decisionNear = decisionPointFor(G.region, P.x, G.progress);
     // Spare verb (audit9 #45): a staggered regular enemy can be spared.
     const spareNear = G.enemies.find(e => !e.dead && !e.miniboss &&
       e.state === 'stagger' && Math.abs(e.x - P.x) < 64);
     if (finisherAvailable(G.boss, P.x)) {
-      prm.x = G.boss.x; prm.y = GY - 96;
+      prm.x = G.boss.x; prm.y = G.boss.y - 38;
       prm.text = fa ? 'E — ضربهٔ نهایی!' : 'E — Finisher!'; }
-    else if (sealNear) { prm.x = sealNear.x; prm.y = GY - 120;
+    else if (sealNear) { prm.x = sealNear.x; prm.y = (sealNear.y ?? GY) - 120;
       prm.text = G.progress?.abilities.includes('holy-seal')
         ? (fa ? 'E — مهر را بشکن' : 'E — Break the seal')
         : (fa ? 'دروازهٔ مهرشده — مهر مقدس لازم است' : 'Sealed gate — needs the Holy Seal');
       prm.locked = !G.progress?.abilities.includes('holy-seal'); }
-    else if (G.wounded && !G.wounded.done && Math.abs(P.x - G.wounded.x) < 52) {
-      prm.x = G.wounded.x; prm.y = GY - 66;
+    else if (G.wounded && !G.wounded.done && Math.abs(P.x - G.wounded.x) < 52 &&
+        Math.abs(feet - (G.wounded.y ?? GY)) < 72) {
+      prm.x = G.wounded.x; prm.y = (G.wounded.y ?? GY) - 66;
       prm.text = fa ? 'E — نزدیک شو' : 'E — Approach'; }
-    else if (decisionNear) { prm.x = decisionNear.x; prm.y = GY - 84;
+    else if (decisionNear) { prm.x = decisionNear.x; prm.y = feet - 84;
       prm.text = decisionNear.label[G.lang]; }
-    else if (spareNear) { prm.x = spareNear.x; prm.y = GY - 84;
+    else if (spareNear) { prm.x = spareNear.x; prm.y = spareNear.y - 44;
       prm.text = fa ? 'E — ببخشش' : 'E — Spare'; }
-    else if (npcNear) { prm.x = npcNear.x; prm.y = GY - 84;
+    else if (npcNear) { prm.x = npcNear.x; prm.y = (npcNear.y ?? GY) - 84;
       prm.text = fa ? 'E — گفت‌وگو' : 'E — Talk'; }
-    else if (shrineNear && !npcNear) { prm.x = shrineNear.x; prm.y = GY - 92;
+    else if (shrineNear && !npcNear) { prm.x = shrineNear.x; prm.y = (shrineNear.y ?? GY) - 92;
       prm.text = fa ? 'E — زیارتگاه' : 'E — Shrine'; }
     else if (inGateZone()) {
-      prm.x = (d.gate ? d.gate.x + 56 : d.exit.x); prm.y = GY - 196;
+      prm.x = (G.gatePlacement ? G.gatePlacement.x + 56
+        : d.gate ? d.gate.x + 56 : d.exit.x);
+      prm.y = (G.gatePlacement?.y ?? GY) - 196;
       prm.text = G.gateOpen
         ? (fa ? 'E — ورود به منطقه بعد' : 'E — Enter the next region')
         : (fa ? 'E — دروازه بسته است' : 'E — The gate is sealed');
@@ -317,7 +368,7 @@ export function update(dt) { G.time += dt;
       else if (sealNear) { P.intBuf = 0;
         const r = unsealGate(G.progress, sealNear);
         if (r.ok) { sealNear.open = true; sfx.shrine();
-          burst(sealNear.x, GY - 70, 34, '#f0d48a', 160, 0.9, -50, 2);
+          burst(sealNear.x, (sealNear.y ?? GY) - 70, 34, '#f0d48a', 160, 0.9, -50, 2);
           const [rk, rv] = String(sealNear.reward || '').split(':');
           if (rk === 'souls') { P.souls += +rv || 0; toast('+' + (+rv || 0)); }
           else if (rk === 'item' && ITEMS[rv] && G.progress) {
@@ -340,7 +391,8 @@ export function update(dt) { G.time += dt;
         toast(fa ? 'بخشیدی‌اش. +اخلاق' : 'You spare it. Morality rises');
         checkAchievements(); saveProgress(); }
       else if (npcNear && !(G.wounded && !G.wounded.done &&
-          Math.abs(P.x - G.wounded.x) < 52)) {
+          Math.abs(P.x - G.wounded.x) < 52 &&
+          Math.abs(feet - (G.wounded.y ?? GY)) < 72)) {
         P.intBuf = 0; G._talkedNpc = true; G.ui.talkNpc?.(npcNear.id); }
       else if (shrineNear && !inGateZone()) {
         P.intBuf = 0; G.ui.openShrine?.(shrineNear); }
@@ -358,8 +410,9 @@ export function update(dt) { G.time += dt;
     // hit enemies/boss, enemy shots only the hero, never each other.
     { const list = G.projectiles; let w = 0;
       const targets = _projTargets; targets.length = 0;
-      for (const e of G.enemies) targets.push(e);
-      if (G.boss) targets.push(G.boss);
+      for (const e of G.enemies) // culling: shots live near the hero
+        if (Math.abs(e.x - P.x) < 1300) targets.push(e);
+      if (G.boss && Math.abs(G.boss.x - P.x) < 1300) targets.push(G.boss);
       for (let i = 0; i < list.length; i++) { const p = list[i];
         if (stepOneProjectile(p, dt, targets)) list[w++] = p; }
       list.length = w; }
@@ -368,19 +421,23 @@ export function update(dt) { G.time += dt;
     G._questT = (G._questT || 0) - dt;
     if (G._questT <= 0) { G._questT = 0.5;
       questEvent({ type: 'reach', region: G.region, x: P.x }); }
-    const look = clamp(P.vx * 0.34, -92, 92) + P.dir * 26;
-    // Boss camera bias (audit9 #35): frame hero + boss together.
-    const focusX = G.boss?.awake && !G.boss.dead
-      ? P.x * 0.82 + clamp(G.boss.x, P.x - 280, P.x + 280) * 0.18 : P.x;
-    const tx = clamp(focusX - W / 2 + look, 0, Math.max(0, WORLD - W));
-    const camK = G.S.reduced ? 2.6 : 5.2; // reduced motion: gentler pan
-    G.cam.x = lerp(G.cam.x, tx, 1 - Math.exp(-camK * dt));
-    const ty = clamp(P.y - 238 + clamp(P.vy * 0.045, -22, 30), -252, 176);
-    G.cam.y = lerp(G.cam.y, ty, 1 - Math.exp(-4.2 * dt));
+    // Camera (v9 C): lookahead itself is smoothed so a direction flip
+    // pans instead of snapping; boss bias + landing dip in the target.
+    const cam = cameraTarget({ x: P.x, y: P.y, vx: P.vx, vy: P.vy,
+      dir: P.dir, viewW: W, worldW: WORLD, look: G._look ?? 0,
+      bossX: G.boss?.awake && !G.boss.dead ? G.boss.x : null,
+      landDip: G._landDip || 0 });
+    const lookRate = G.S.reduced ? FEEL.camera.lookRateReduced
+      : FEEL.camera.lookRate;
+    G._look = lerp(G._look ?? cam.look, cam.look,
+      1 - Math.exp(-lookRate * dt));
+    const camK = G.S.reduced ? FEEL.camera.kReduced : FEEL.camera.k;
+    G.cam.x = lerp(G.cam.x, cam.tx, 1 - Math.exp(-camK * dt));
+    G.cam.y = lerp(G.cam.y, cam.ty, 1 - Math.exp(-FEEL.camera.yK * dt));
     G._hudT = (G._hudT || 0) - dt; // DOM HUD at 30Hz, not per sim step
     if (G._hudT <= 0) { G._hudT = 1 / 30; updateHUD(); }
   }
-  const q = QUALITY[G.S.qual] || QUALITY[1];
+  const q = QUALITY[G._qualEff ?? G.S.qual] || QUALITY[1]; // adaptive (v9 C)
   const snowN = Math.round((G.S.parts === 0 ? 30 : G.S.parts === 1 ? 70 : 125) * q.parts);
   while (G.snow.length < snowN) G.snow.push({ x: rndFx() * W, y: rndFx() * H,
     v: 16 + rndFx() * 36, ph: rndFx() * 9, sz: rndFx() < .24 ? 3 : 2 });
@@ -402,8 +459,10 @@ export function update(dt) { G.time += dt;
     } else { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; }
     if (p.life <= 0) p.on = false; }
   if (G.afterimages?.length) { // teleport ghosts fade (audit9 #18)
-    for (const ai of G.afterimages) ai.t += dt;
-    G.afterimages = G.afterimages.filter(ai => ai.t < 0.45); }
+    const ais = G.afterimages; let w = 0;
+    for (let i = 0; i < ais.length; i++) { const ai = ais[i];
+      ai.t += dt; if (ai.t < 0.45) ais[w++] = ai; }
+    ais.length = w; }
   { const fl = G.floaters; let w = 0;
     for (let i = 0; i < fl.length; i++) { const f = fl[i];
       f.t += dt; f.y -= 34 * dt; if (f.t < 0.85) fl[w++] = f; }
@@ -411,8 +470,9 @@ export function update(dt) { G.time += dt;
 }
 export const STEP = 1 / 60; let acc = 0, last = performance.now();
 export function stepSim(dt) {
-  if (G.hitstop > 0) { G.hitstop -= dt; dt *= 0.06; }
-  else if (G.slowmo > 0) { G.slowmo -= dt; dt *= 0.3; } // kill beat
+  if (G.hitstop > 0) { G.hitstop -= dt; dt *= FEEL.combat.hitstopTimeScale; }
+  else if (G.slowmo > 0) { G.slowmo -= dt;
+    dt *= FEEL.combat.slowmoTimeScale; } // kill beat
   if (G.state === 'menu' || G.state === 'play') update(dt);
   else { G.time += dt; updateHUD();
     G.snow.forEach(s => { s.y += s.v * dt; s.x -= 18 * dt;
@@ -436,7 +496,9 @@ function snapshot() { // pooled fields: zero allocation per frame
 const PERF_N = 240, perfFrame = new Float32Array(PERF_N);
 let perfI = 0, perfCount = 0, perfSpikes = 0, perfSim = 0, perfDraw = 0;
 const perfStats = { avgMs: 0, p50Ms: 0, p99Ms: 0, low1Fps: 0, spikes: 0,
-  worstMs: 0, simMs: 0, drawMs: 0, steps: 0, frames: 0 };
+  worstMs: 0, simMs: 0, drawMs: 0, steps: 0, frames: 0,
+  qualEff: 1, qualOffset: 0 };
+const adaptive = createAdaptiveQuality();
 function perfSnapshot() {
   const n = Math.min(perfCount, PERF_N);
   if (!n) return perfStats;
@@ -454,8 +516,8 @@ function perfSnapshot() {
   return perfStats;
 }
 if (typeof window !== 'undefined')
-  window.__wdPerf = { snapshot: perfSnapshot, stats: perfStats,
-    reset() { perfI = 0; perfCount = 0; perfSpikes = 0; } };
+  window.__wdPerf = { snapshot: perfSnapshot, stats: perfStats, adaptive,
+    reset() { perfI = 0; perfCount = 0; perfSpikes = 0; adaptive.reset(); } };
 export function startLoop() {
   let fpsN = 0, fpsT = performance.now(), perfT = fpsT;
   function frame(now) { requestAnimationFrame(frame);
@@ -464,6 +526,13 @@ export function startLoop() {
     if (rawMs > 0 && rawMs < 1000) {
       perfFrame[perfI] = rawMs; perfI = (perfI + 1) % PERF_N;
       perfCount++; if (rawMs > 25) perfSpikes++;
+      // Adaptive quality: sustained overrun only (see physics.js).
+      // Effective quality never exceeds the user's own setting.
+      if (G.state === 'play') {
+        perfStats.qualOffset = adaptive.step(rawMs);
+        G._qualEff = clamp(G.S.qual + perfStats.qualOffset, 0, 2);
+        perfStats.qualEff = G._qualEff;
+      }
     }
     fpsN++; if (now - fpsT >= 1000) { G.fps = fpsN; fpsN = 0; fpsT = now; }
     const t0 = performance.now();
@@ -474,7 +543,8 @@ export function startLoop() {
     if (n === 4) acc = 0;
     perfStats.steps = n;
     G.alpha = clamp(acc / STEP, 0, 1);
-    if (G.hitstop <= 0) G.trauma = Math.max(0, G.trauma - dtR * 1.8); // #33
+    if (G.hitstop <= 0) G.trauma = Math.max(0,
+      G.trauma - dtR * FEEL.shake.decayPerSec); // #33
     const t1 = performance.now();
     draw();
     const t2 = performance.now();

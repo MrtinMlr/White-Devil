@@ -1,12 +1,14 @@
 import { G,P } from './core/state.js';
 import { W,H,clamp,hash } from './core/utils.js';
 import { I18N } from './core/i18n.js';
-import { GY,plats,shrines,T,traps,movers,pickups,npcs,sealedGates,
+import { plats,shrines,T,traps,movers,pickups,npcs,sealedGates,
  destructibles,shortcuts,backtracks,updateWorld,cinematicCamX,
- bossIdentity,challengeModLabels } from './world/level.js';
+ bossIdentity,challengeModLabels,supportAt,shadowAt,platRenderDepth,
+ surfacesOf } from './world/level.js';
 import { px,dither,glowDither } from './art/pixel.js';
 import { drawShrine,deadTree } from './art/background.js';
-import { drawRegionBackground,drawRegionGround,drawRegionDecor,drawTrainingArena } from './art/regions-art.js';
+import { drawRegionBackground,drawRegionGround,drawRegionDecor,drawTrainingArena,
+ drawArchitecture,drawForeground,drawFogLayer } from './art/regions-art.js';
 import { drawHero,drawEnemySprite,drawWounded,heroPose,drawNpcSprite } from './art/sprites.js';
 import { weaponStateOf } from './systems/progression.js';
 import { bossWeakPoint } from './entities/boss.js';
@@ -27,37 +29,66 @@ const camX=()=>{const p=G.prevCam;
 const camY=()=>{const p=G.prevCam;if(!p||Math.abs(G.cam.y-p.y)>90)return G.cam.y;
  return p.y+(G.cam.y-p.y)*(G.alpha??1)};
 // Scene rendering: parallax, world props, actors, particles, vignette.
-let _tombCache=null,_tombPlats=null;
-function tombstones(){ if(_tombPlats===plats&&_tombCache)return _tombCache;
- _tombPlats=plats;_tombCache=[];
+// v9: no fixed GY placement — every object stands on the support
+// surface resolved from geometry at its x (level.js supportAt/shadowAt).
+let _surfData=null,_surf=null;
+const surfaces=()=>{ if(_surfData!==G.regionData){
+  _surfData=G.regionData;_surf=G.regionData?surfacesOf(G.regionData):[];}
+ return _surf; };
+const supportY=(x,authoredY=null)=>supportAt(surfaces(),x,authoredY)?.y??null;
+// Shadow on the surface below the feet, scaled/faded by height above it
+// (flyers and jumps read their landing floor).
+function drawShadow(sx,worldX,feetY,cy,baseW,alpha=.30){
+ const sh=shadowAt(surfaces(),worldX,feetY);if(!sh)return;
+ const k=clamp(1-sh.height/260,.32,1);
+ ctx.fillStyle=`rgba(10,10,18,${(alpha*k).toFixed(3)})`;
+ ctx.beginPath();ctx.ellipse(sx,sh.y-cy+3,baseW*(0.55+0.45*k),3.4*k+0.8,0,0,7);
+ ctx.fill(); }
+let _platMeta=null,_platMetaKey=null;
+function platMeta(){ const key=plats.length+'|'+(plats[0]?.join(',')||'');
+ if(_platMeta&&_platMetaKey===key&&_platMeta.plats===plats)return _platMeta.list;
+ const list=plats.map(p=>({
+  depth:platRenderDepth(p),ledge:!p[4],slab:!!p[4]&&p[3]<=20,
+  edgeL:!plats.some(o=>o!==p&&Math.abs(o[1]-p[1])<=2&&o[0]<p[0]&&o[0]+o[2]>=p[0]-2),
+  edgeR:!plats.some(o=>o!==p&&Math.abs(o[1]-p[1])<=2&&o[0]+o[2]>p[0]+p[2]&&o[0]<=p[0]+p[2]+2)}));
+ _platMeta={plats,list};_platMetaKey=key;return list; }
+let _tombCache=null,_tombData=null;
+function tombstones(){ if(_tombData===G.regionData&&_tombCache)return _tombCache;
+ _tombData=G.regionData;_tombCache=[];
  for(let i=0;i<80;i++){const wx=i*72+hash(i*3)*40;
-  if(plats.some(p=>p[1]>=GY&&wx>p[0]&&wx<p[0]+p[2]))
-   _tombCache.push({wx,h:10+hash(i*7)*18});}
+  const sup=supportAt(surfaces(),wx,318);
+  if(sup&&sup.y>=300&&sup.y<=340)
+   _tombCache.push({wx,y:sup.y,h:10+hash(i*7)*18});}
  return _tombCache; }
 export function drawWorld(){
  const cx=camX(),cy=camY();
- plats.forEach(p=>{const x=p[0]-cx,y=p[1]-cy;
-  if(x+p[2]<-30||x>W+30)return;
-  const ground=p[1]>=GY;
+ drawArchitecture(ctx,G.regionData,cx,cy,G.time);
+ {const meta=platMeta();
+ plats.forEach((p,i)=>{const x=p[0]-cx,y=p[1]-cy;
+  if(x+p[2]<-30||x>W+30||y>H+200||y+p[3]<-80)return; // cull offscreen
+  const m=meta[i];
   drawRegionGround(ctx,G.region,G.regionData?.palette,x,y,p[2],{worldX:p[0],
-    depth:ground?168:18,supports:ground,ledge:!ground})});
+    depth:m.depth,supports:p[3]>=60,ledge:m.ledge,slab:m.slab,
+    edgeL:m.edgeL,edgeR:m.edgeR})});}
  /* environmental storytelling: tombstones, broken crosses, banners */
- if(G.region==='frostfall'){const y=GY-cy;
-  for(const tb of tombstones()){const x=Math.round(tb.wx-cx);
+ if(G.region==='frostfall'){
+  for(const tb of tombstones()){const x=Math.round(tb.wx-cx),y=tb.y-cy;
   if(x<-30||x>W+30)continue;
   const h=tb.h;
   px(ctx,x-5,y-h,10,h,'#4a5462');px(ctx,x-5,y-h,10,3,'#eef4fc');
   px(ctx,x-5,y-h+5,10,2,'#333c48');
   if(h>21){px(ctx,x-1,y-h-9,3,10,'#4a5462');px(ctx,x-6,y-h-7,13,3,'#4a5462');
    px(ctx,x-6,y-h-7,13,1,'#eef4fc')}}}
- shrines.forEach(s=>{const x=s.x-cx,y=GY-cy;
+ shrines.forEach(s=>{const x=s.x-cx,y=s.y-cy;
   if(x>-90&&x<W+90)drawShrine(ctx,x,y,G.time,s.lit)});
- drawRegionDecor(ctx,G.regionData,cx,cy,G.time,GY);
+ drawRegionDecor(ctx,G.regionData,cx,cy,G.time);
  {const tr=G.regionData?.training;if(tr){const x=tr.x-cx;
-  if(x>-180&&x<W+180)drawTrainingArena(ctx,x,GY-cy,G.time,G.training,G.lang,Math.abs(P.x-tr.x)<190)}}
- /* hero tree by first shrine, like reference */
- {const x=430-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,196,31,G.time)}
- {const x=3560-cx;if(x>-220&&x<W+220)deadTree(ctx,x,GY-cy,168,97,G.time)}
+  const ty=(supportY(tr.x,tr.y??318)??318)-cy;
+  if(x>-180&&x<W+180)drawTrainingArena(ctx,x,ty,G.time,G.training,G.lang,Math.abs(P.x-tr.x)<190)}}
+ /* hero trees stand on their real floor (430: pass floor, 3560: chasm) */
+ for(const[tx,th,seed]of[[430,196,31],[3560,168,97]]){
+  const x=tx-cx;if(x>-220&&x<W+220)
+   deadTree(ctx,x,(supportY(tx,318)??318)-cy,th,seed,G.time)}
  drawDecals(cx,cy);
  drawWorldObjects(cx,cy);
  // traps / movers / pickups / npcs / echo / gate (v6 regions)
@@ -67,21 +98,26 @@ export function drawWorld(){
    px(ctx,x+i+1,y-h-4,2,5,t.active?'#c81e1e':'#5a5462')}
   if(t.warn)px(ctx,x,y-3,t.w,3,'rgba(220,40,40,.55)')});
  movers.forEach(m=>{const x=m.x-cx,y=m.y-cy;if(x+m.w<-20||x>W+20)return;
-  drawRegionGround(ctx,G.region,G.regionData?.palette,x,y,m.w,{worldX:m.ox,depth:16,supports:false,ledge:true});
+  drawRegionGround(ctx,G.region,G.regionData?.palette,x,y,m.w,{worldX:m.ox,depth:14,supports:false,ledge:true});
   px(ctx,x,y-3,m.w,3,G.regionData?.palette?.accent||'#c9a44a')});
  pickups.forEach(p=>{if(p.taken)return;const x=p.x-cx,y=p.y-cy+Math.sin(G.time*3+p.x)*3;
-  if(x<-20||x>W+20)return;glowDither(ctx,x,y,16,'242,211,138',.45);
+  if(x<-20||x>W+20)return;
+  if(p.supportY!=null){ctx.fillStyle='rgba(10,10,18,.22)';ctx.beginPath();
+   ctx.ellipse(x,p.supportY-cy+2,9,2.4,0,0,7);ctx.fill()}
+  glowDither(ctx,x,y,16,'242,211,138',.45);
   px(ctx,x-3,y-5,7,10,'#f2d38a');px(ctx,x-1,y-8,3,4,'#fff3cf')});
- npcs.forEach(n=>{const x=n.x-cx,y=GY-cy;if(x<-40||x>W+40)return;
+ npcs.forEach(n=>{const x=n.x-cx,y=n.y-cy;if(x<-40||x>W+40)return;
   if(n.id==='wounded-knight'&&G.wounded&&!G.wounded.done)return;
   drawNpcSprite(ctx,n.id,x,y,Math.sign(P.x-n.x)||1,G.time,false);
   if(Math.abs(P.x-n.x)<60){const bob=Math.sin(G.time*4)*2;
    px(ctx,x-3,y-78+bob,7,7,'#f0d48a');px(ctx,x-1,y-76+bob,3,3,'#fff3cf')}});
- if(G.echo&&G.echo.region===G.region){const x=G.echo.x-cx,y=GY-cy;
+ if(G.echo&&G.echo.region===G.region){const x=G.echo.x-cx;
+  const y=(supportY(G.echo.x,G.echo.y??318)??318)-cy;
   if(x>-40&&x<W+40){glowDither(ctx,x,y-24,34,'160,200,255',.5);
    px(ctx,x-4,y-34,9,20,'rgba(190,220,255,.85)');px(ctx,x-2,y-42,5,8,'#eaf4ff')}}
  sealedGates.forEach(g=>{if(g.id===G.regionData?.gate?.id)return;
-  const x=g.x-cx,y=GY-cy;if(x<-120||x>W+120)return;
+  const x=g.x-cx,y=g.y-cy;if(x<-120||x>W+120)return;
+  px(ctx,x-16,y-4,88,5,'#576476'); // threshold seated in the floor
   px(ctx,x-6,y-150,12,150,'#3d4654');px(ctx,x+44,y-150,12,150,'#3d4654');
   px(ctx,x-12,y-164,68,14,'#46525e');
   if(g.open){const pu=.26+.1*Math.sin(G.time*3);
@@ -90,11 +126,14 @@ export function drawWorld(){
    for(let i=0;i<3;i++)px(ctx,x+12+i*12,y-150,4,150,'#232033');
    glowDither(ctx,x+25,y-88,36,'240,212,138',.5);
    px(ctx,x+18,y-98,14,20,'#171321');px(ctx,x+23,y-91,5,7,'#f0d48a')}});
- {const d=G.regionData;if(d&&d.gate){const x=d.gate.x-cx,y=GY-cy,open=!!G.gateOpen;
+ {const d=G.regionData;if(d&&d.gate){const x=d.gate.x-cx,
+  y=(G.gatePlacement?.y??supportY(d.gate.x,d.gate.y??318)??318)-cy,open=!!G.gateOpen;
   if(x>-200&&x<W+200){
    if(open){glowDither(ctx,x+56,y-94,130,'255,224,160',.5);
     glowDither(ctx,x+56,y-6,90,'255,224,160',.35)}
+   px(ctx,x-14,y-4,140,5,'#576476'); // threshold seated in the floor
    px(ctx,x,y-190,18,190,'#3d4654');px(ctx,x+94,y-190,18,190,'#3d4654');
+   px(ctx,x-4,y-14,26,14,'#46525e');px(ctx,x+90,y-14,26,14,'#46525e');
    px(ctx,x-8,y-208,128,18,'#46525e');
    px(ctx,x+2,y-196,14,4,'#eef4fc');px(ctx,x+96,y-196,14,4,'#eef4fc');
    if(open){const pu=.34+.12*Math.sin(G.time*3.2);
@@ -108,7 +147,7 @@ export function drawWorld(){
     const seal=d.gate.kind==='seal'?'240,212,138':d.gate.kind==='dash'?'176,96,255':'224,72,58';
     glowDither(ctx,x+56,y-110,44,seal,.5);
     px(ctx,x+48,y-122,16,22,'#171321');px(ctx,x+53,y-114,6,8,`rgb(${seal})`)}}}}
- if(G.wounded&&!G.wounded.done){const x=G.wounded.x-cx,y=GY-cy;
+ if(G.wounded&&!G.wounded.done){const x=G.wounded.x-cx,y=(G.wounded.y??318)-cy;
   if(x>-70&&x<W+70)drawWounded(ctx,x,y,G.time)}}
 let _vig=null;
 function vignette(){ if(_vig)return _vig;
@@ -156,15 +195,15 @@ export function draw(){
  const RCX=camX(),RCY=camY();
  drawRegionBackground(ctx,G.region,G.regionData?.palette,G.state==='menu'?G.time*22:RCX,G.time);
  /* light rays */
- if(G.S.qual){ctx.fillStyle='rgba(255,244,200,.05)';
+ if((G._qualEff??G.S.qual)>0){ctx.fillStyle='rgba(255,244,200,.05)';
   for(let i=0;i<3;i++){const rx=120+i*210-((RCX*0.06)%210);
    ctx.beginPath();ctx.moveTo(rx,0);ctx.lineTo(rx+52,0);
    ctx.lineTo(rx+150,H);ctx.lineTo(rx+40,H);ctx.fill()}}
  drawWorld();
+ drawFogLayer(ctx,G.region,RCX,G.time,.08); // mid fog, behind actors
  G.enemies.forEach(e=>{if(e.dead||Math.abs(e.x-RCX-W/2)>W/2+90)return;
   const ex=ix(e)-RCX,ey=iy(e)-RCY;
-  ctx.fillStyle='rgba(10,10,18,.28)';ctx.beginPath();
-  ctx.ellipse(ex,GY-RCY+3,15,3.4,0,0,7);ctx.fill();
+  drawShadow(ex,ix(e),iy(e)+(e.h||40),RCY,15,.28);
   drawEnemySprite(ctx,e.type==='cult'?'cultist':e.type,ex,ey+((e.type==='brute'||e.type==='thorn'||e.type==='ember')?50:(e.type==='wraith'||e.type==='shade')?34:e.type==='dummy'?48:e.type==='shieldbearer'?44:40),
    e.dir,G.time,e.hurt>0.08,e);
   if(e.type!=='dummy'&&e.hp<e.maxhp){const x=ex,y=ey;
@@ -186,16 +225,16 @@ export function draw(){
   ctx.save();ctx.strokeStyle='rgba(167,120,255,.75)';ctx.lineWidth=2;
   ctx.setLineDash([7,6]);ctx.lineDashOffset=-G.time*30;
   for(const bx of G.boss.arena){ctx.beginPath();
-   ctx.moveTo(bx-RCX,40-RCY);ctx.lineTo(bx-RCX,GY-RCY);ctx.stroke()}
+   const by=(supportY(bx,G.boss.supportY??318)??318)-RCY;
+   ctx.moveTo(bx-RCX,40-RCY);ctx.lineTo(bx-RCX,by);ctx.stroke()}
   ctx.setLineDash([]);ctx.restore();
-  if(G.boss.phase===3){const rx=G.boss.x-RCX,ry=GY-RCY;
+  if(G.boss.phase===3){const rx=G.boss.x-RCX,ry=(G.boss.supportY??318)-RCY;
    glowDither(ctx,rx,ry-8,34,'150,100,255',0.4);
    px(ctx,rx-2,ry-26,4,26,'#a678ff');px(ctx,rx-8,ry-16,16,3,'#c4a6ff')}}
  if(G.boss&&!G.boss.dead&&Math.abs(G.boss.x-RCX-W/2)<W/2+140){
   if(G.boss.state==='windup')
    teleMarker(ix(G.boss)-RCX,iy(G.boss)-RCY-34,G.boss._teleKind||'melee',true);
-  ctx.fillStyle='rgba(10,10,18,.32)';ctx.beginPath();
-  ctx.ellipse(ix(G.boss)-RCX,GY-RCY+4,26,5,0,0,7);ctx.fill();
+  drawShadow(ix(G.boss)-RCX,ix(G.boss),iy(G.boss)+58,RCY,26,.32);
   drawEnemySprite(ctx,'boss',ix(G.boss)-RCX,iy(G.boss)-RCY+58,G.boss.dir,G.time,
    G.boss.hurt>0.08,G.boss);
   const wp=bossWeakPoint(G.boss);
@@ -209,8 +248,7 @@ export function draw(){
      drawHero(ctx,gp.x-RCX,gp.y-RCY+42,1,'idle',G.time,0,0,'longsword');
      ctx.restore();px(ctx,gp.x-RCX-10,gp.y-RCY-8,20,2,'rgba(168,200,255,.6)')}}}
  {const hx=ix(P)-RCX,hy=iy(P)-RCY;
-  ctx.fillStyle='rgba(10,10,18,.30)';ctx.beginPath();
-  ctx.ellipse(hx,GY-RCY+3,P.onG?14:10,3.2,0,0,7);ctx.fill();
+  drawShadow(hx,ix(P),iy(P)+42,RCY,14,.30);
   if(P.ifr>0&&P.rollT===undefined&&!P.dead&&(G.time*14|0)%2===0)ctx.globalAlpha=.55;
   // lean into run/turn + landing squash: cheap life on top of sprite poses
   const lean=P.onG?clamp(P.vx/262,-1,1)*0.055:clamp(P.vx/262,-1,1)*0.03;
@@ -267,13 +305,9 @@ export function draw(){
   ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=3;
   const fx=f.x-RCX,fy=f.y-RCY;ctx.strokeText(f.txt,fx,fy);ctx.fillText(f.txt,fx,fy)});
  ctx.globalAlpha=1;
- /* foreground arch silhouettes, sparse (depth) */
- ctx.fillStyle='rgba(16,14,24,.30)';
- for(let i=0;G.state!=='menu'&&G.region==='frostfall'&&i<6;i++){const x=Math.round(i*1180-((RCX*1.18)%(6*1180)));
-  if(x<-90||x>W+90)continue;
-  ctx.fillRect(x,0,10,H);ctx.fillRect(x-3,0,16,16);ctx.fillRect(x-3,H-18,16,18);
-  ctx.fillStyle='rgba(238,244,252,.35)';ctx.fillRect(x-3,0,16,3);
-  ctx.fillStyle='rgba(16,14,24,.30)'}
+ /* foreground silhouettes (depth), occlusion-faded behind the hero */
+ if(G.state!=='menu')
+  drawForeground(ctx,G.region,G.regionData?.palette,RCX,ix(P)-RCX);
  if(G.debug){ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(8,8,250,102);
   ctx.fillStyle='#9fe8a8';ctx.font='11px monospace';ctx.textAlign='left';
   ctx.fillText(`region ${G.region} state ${G.state}`,14,24);
@@ -285,7 +319,7 @@ export function draw(){
   ctx.strokeStyle='rgba(255,80,80,.8)';ctx.strokeRect(P.x-RCX-9,P.y-RCY,18,42)}
  ctx.restore();
  // Screen-space effects OUTSIDE the shake transform (audit9 #35).
- if(G.S.qual&&!G.S.reduced)ctx.drawImage(vignette(),0,0); // #113
+ if((G._qualEff??G.S.qual)>0&&!G.S.reduced)ctx.drawImage(vignette(),0,0); // #113
  if(G.dailyMods?.fog&&G.state==='play'){
   const fg=ctx.createRadialGradient(W/2,H/2,H*0.22,W/2,H/2,H*0.72);
   fg.addColorStop(0,'rgba(180,190,205,0)');
@@ -418,7 +452,9 @@ function drawDecals(cx,cy){
 function drawWorldObjects(cx,cy){
  const accent=G.regionData?.palette?.accent||GOLD;
  for(const sc of shortcuts)for(const[dx,far]of[[sc.nearX,false],[sc.farX,true]]){
-  const x=dx-cx,y=GY-cy;if(x<-110||x>W+110)continue;
+  const x=dx-cx,y=((far?sc.farY:sc.nearY)??318)-cy;
+  if(x<-110||x>W+110)continue;
+  px(ctx,x-40,y-4,80,5,'#576476'); // threshold step seated in floor
   // stone arch + door
   px(ctx,x-30,y-118,12,118,'#39424f');px(ctx,x+18,y-118,12,118,'#39424f');
   px(ctx,x-38,y-134,76,16,'#46525e');px(ctx,x-38,y-134,76,3,accent);
@@ -460,6 +496,13 @@ function drawWorldObjects(cx,cy){
    for(let ry=y0+16;ry<y-4;ry+=22){px(ctx,x0,ry,d.w,2,'#2b333f');
     px(ctx,x0+((ry/22|0)%2?6:14),ry-20,2,20,'#2b333f')}
    px(ctx,x0,y0,d.w,4,'#576476');px(ctx,x0,y0,3,d.h,'rgba(255,255,255,.13)');
+   if(d.indestructible){ // pillar/shell: base plinth + capital/cornice
+    px(ctx,x0-4,y-12,d.w+8,12,'#46525e');px(ctx,x0-4,y-12,d.w+8,3,'#667482');
+    px(ctx,x0-5,y0-2,d.w+10,10,'#46525e');px(ctx,x0-5,y0-2,d.w+10,3,accent);
+    if(d.h>=90&&d.w>=20){ // inset window slit in the architecture
+     const wy=y0+26;px(ctx,x-5,wy,10,30,'#14101f');
+     px(ctx,x-3,wy+2,6,26,accent);px(ctx,x-1,wy+2,2,26,'#fff3cf');
+     px(ctx,x-7,wy+30,14,3,'#576476')}}
    ctx.strokeStyle=cracked?'rgba(255,214,150,.95)':'rgba(12,14,20,.85)';
    ctx.lineWidth=cracked?2.2:1.6;ctx.beginPath();
    ctx.moveTo(x+2,y0+8);ctx.lineTo(x-5,y0+d.h*0.34);

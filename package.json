@@ -1,12 +1,12 @@
 {
   "name": "white-devil",
-  "version": "8.3.0",
+  "version": "9.0.0",
   "private": true,
   "description": "White Devil — dark-fantasy 2D pixel action platformer (no build step, ES modules)",
   "type": "module",
   "scripts": {
     "serve": "python3 -m http.server 8000",
-    "test": "node tests/run.mjs && node tests/extras.test.mjs && node tests/audio.test.mjs && node tests/levels.test.mjs && node tests/wiring.test.mjs && node tests/wiring2.test.mjs && node tests/combat.test.mjs && node tests/wiring3.test.mjs",
+    "test": "node tests/run.mjs && node tests/extras.test.mjs && node tests/audio.test.mjs && node tests/levels.test.mjs && node tests/wiring.test.mjs && node tests/wiring2.test.mjs && node tests/combat.test.mjs && node tests/wiring3.test.mjs && node tests/geometry.test.mjs && node tests/sprites.test.mjs && node tests/feel-perf.test.mjs",
     "e2e": "node tests/e2e.mjs --require",
     "check": "for f in $(find js -name '*.js'); do node --check \"$f\"; done && for f in tests/*.mjs; do node --check \"$f\"; done",
     "lufs": "python3 tools/check-lufs.py"

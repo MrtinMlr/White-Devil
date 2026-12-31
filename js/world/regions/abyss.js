@@ -44,7 +44,7 @@ export default {
   walls: [
     { x: 3720, y: 318, w: 24, h: 120 },           // under-isle west
     { x: 4256, y: 318, w: 24, h: 120 },           // under-isle east
-    { x: 5380, y: 228, w: 22, h: 90 },            // throne pillar
+    { x: 5380, y: 228, w: 22, h: 90, role: 'pillar' },            // throne pillar
   ],
   enemies: [
     { type: 'shade', x: 720, y: 200 },
@@ -60,8 +60,8 @@ export default {
     { type: 'wraith', x: 1650, y: 190, patrol: [1520, 1820] },     // rift patrol
   ],
   shrines: [240, 2780, 5240],
-  npcs: [{ id: 'mirror-self', x: 460 }, { id: 'nameless-pilgrim', x: 2720 },
-    { id: 'mirror-self', x: 5300 }],
+  npcs: [{ id: 'mirror-self', x: 460, y: GY }, { id: 'nameless-pilgrim', x: 2720, y: GY },
+    { id: 'mirror-self', x: 5300, y: GY }],
   pickups: [
     { id: 'abyss-shard-1', kind: 'shard', x: 630, y: 188 },
     { id: 'abyss-souls-1', kind: 'souls', x: 2485, y: 160 },
@@ -82,7 +82,7 @@ export default {
     { kind: 'falling', x: 5020, y: 272, w: 92, period: 3.0 },
   ],
   mechanisms: [
-    { id: 'abyss-rune-shore', kind: 'rune', x: 1330, y: 302,
+    { id: 'abyss-rune-shore', kind: 'rune', x: 1280, y: 302,
       name: { fa: 'رون ساحل مغاک', en: 'Void Shore Rune' },
       releaseName: { fa: 'جزیره‌ای بیدار شد', en: 'AN ISLE WAKES' } },
     { id: 'abyss-rune-road', kind: 'rune', x: 4280, y: 302,
@@ -132,27 +132,27 @@ export default {
       clue: { x: 4000, y: 438, text: { fa: 'زیر جزیره، دیوار ترک دارد…', en: 'Beneath the isle, a cracked wall…' } } },
   ],
   rooms: [
-    { id: 'void-shore', name: { fa: 'ساحل مغاک', en: 'Void Shore' }, x0: 0, x1: 1500, y0: 60, y1: 420, kind: 'quiet', connections: ['rift-fields'] },
-    { id: 'rift-fields', name: { fa: 'میدان‌های شکاف', en: 'Rift Fields' }, x0: 1500, x1: 2720, y0: 60, y1: 420, kind: 'explore', connections: ['void-shore', 'mirror-depths'] },
-    { id: 'mirror-depths', name: { fa: 'ژرفای آینه', en: 'Mirror Depths' }, x0: 2720, x1: 3660, y0: 60, y1: 420, kind: 'heavy', connections: ['rift-fields', 'black-sun-road'] },
-    { id: 'black-sun-road', name: { fa: 'راه خورشید سیاه', en: 'Black Sun Road' }, x0: 3660, x1: 4480, y0: 60, y1: 360, kind: 'explore', connections: ['mirror-depths', 'under-isle', 'throne-approach'] },
-    { id: 'under-isle', name: { fa: 'زیر جزیره', en: 'Beneath the Isle' }, x0: 3660, x1: 4480, y0: 360, y1: 480, kind: 'risk', connections: ['black-sun-road'] },
-    { id: 'throne-approach', name: { fa: 'آستانهٔ تخت', en: 'Throne Approach' }, x0: 4480, x1: 5240, y0: 60, y1: 420, kind: 'heavy', connections: ['black-sun-road', 'sovereign-throne'] },
-    { id: 'sovereign-throne', name: { fa: 'تخت فرمانروا', en: "Sovereign's Throne" }, x0: 5240, x1: 6000, y0: 40, y1: 420, kind: 'boss', connections: ['throne-approach'] },
+    { id: 'void-shore', name: { fa: 'ساحل مغاک', en: 'Void Shore' }, x0: 0, x1: 1500, y0: 60, y1: 420, kind: 'quiet', purpose: 'quiet entry: mirror-self, first isles', connections: ['rift-fields'] },
+    { id: 'rift-fields', name: { fa: 'میدان‌های شکاف', en: 'Rift Fields' }, x0: 1500, x1: 2720, y0: 60, y1: 420, kind: 'explore', purpose: 'floating isle platforming, rune wakes isles', connections: ['void-shore', 'mirror-depths'] },
+    { id: 'mirror-depths', name: { fa: 'ژرفای آینه', en: 'Mirror Depths' }, x0: 2720, x1: 3660, y0: 60, y1: 420, kind: 'heavy', purpose: 'heavy mirror fights on the strata', connections: ['rift-fields', 'black-sun-road'] },
+    { id: 'black-sun-road', name: { fa: 'راه خورشید سیاه', en: 'Black Sun Road' }, x0: 3660, x1: 4480, y0: 60, y1: 360, kind: 'explore', purpose: 'explore: shrine road under the black sun', connections: ['mirror-depths', 'under-isle', 'throne-approach'] },
+    { id: 'under-isle', name: { fa: 'زیر جزیره', en: 'Beneath the Isle' }, x0: 3660, x1: 4480, y0: 360, y1: 480, kind: 'risk', purpose: 'risk/reward route beneath the isles', connections: ['black-sun-road'] },
+    { id: 'throne-approach', name: { fa: 'آستانهٔ تخت', en: 'Throne Approach' }, x0: 4480, x1: 5240, y0: 60, y1: 420, kind: 'heavy', purpose: 'heavy approach and mini-boss', connections: ['black-sun-road', 'sovereign-throne'] },
+    { id: 'sovereign-throne', name: { fa: 'تخت فرمانروا', en: "Sovereign's Throne" }, x0: 5240, x1: 6000, y0: 40, y1: 420, kind: 'boss', purpose: 'boss arena and throne gate', connections: ['throne-approach'] },
   ],
-  gate: { id: 'abyss-throne-gate', x: 5700, kind: 'boss', boss: 'abyss-sovereign' },
+  gate: { id: 'abyss-throne-gate', x: 5700, y: GY, kind: 'boss', boss: 'abyss-sovereign' },
   sealedGates: [
-    { id: 'abyss-void-seal', x: 3550, kind: 'seal', reward: 'item:soul_shard' },
+    { id: 'abyss-void-seal', x: 3500, y: GY, kind: 'seal', reward: 'item:soul_shard' },
   ],
   mainBoss: { id: 'abyss-sovereign', x: 5560, arena: [5400, 5740] },
   exit: { x: 5890, to: 'ending' },
   landmarks: [
-    { kind: 'void-rift', x: 1500 }, { kind: 'floating-isle', x: 3000 },
-    { kind: 'black-sun', x: 4700 }, { kind: 'throne', x: 5620 },
+    { kind: 'void-rift', x: 1500, y: GY }, { kind: 'floating-isle', x: 3000, y: GY },
+    { kind: 'black-sun', x: 4700, y: GY }, { kind: 'throne', x: 5620, y: GY },
   ],
   decor: [
     { kind: 'crystal', x: 120, y: GY }, { kind: 'bone', x: 780, y: GY },
-    { kind: 'chain', x: 1330, y: 302 }, { kind: 'crystal', x: 1900, y: 334 },
+    { kind: 'chain', x: 1280, y: 302 }, { kind: 'crystal', x: 1900, y: 334 },
     { kind: 'candle', x: 2780, y: GY }, { kind: 'statue', x: 3460, y: GY },
     { kind: 'crystal', x: 3880, y: 302 }, { kind: 'bone', x: 4100, y: 438 },
     { kind: 'chain', x: 4280, y: 302 }, { kind: 'candle', x: 5240, y: GY },
@@ -168,7 +168,7 @@ export default {
     { id: 'sovereign-throne', name: { fa: 'تخت فرمانروا', en: "Sovereign's Throne" }, epithet: { fa: 'تاجِ زیرِ همهٔ پایان‌ها', en: 'Crown Beneath Every Ending' }, x0: 5240, x1: 6000, kind: 'boss' },
   ],
   shortcuts: [
-    { id: 'abyss-door', name: { fa: 'درِ مغاک', en: 'Void Door' }, nearX: 340, farX: 5180, kind: 'locked-door' },
+    { id: 'abyss-door', name: { fa: 'درِ مغاک', en: 'Void Door' }, nearX: 340, farX: 5180, nearY: GY, farY: GY, kind: 'locked-door' },
   ],
   destructibles: [
     { id: 'abyss-crate-1', kind: 'crate', x: 700, y: GY, w: 38, h: 38, loot: 'souls:160', name: { fa: 'صندوق استخوان', en: 'Bone Crate' } },
@@ -179,6 +179,13 @@ export default {
   backtracks: [
     { id: 'abyss-seal-cache', kind: 'seal', x: 640, y: 210, reward: 'item:grave_salt', bonusSouls: 300, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ مغاک', en: 'Sealed Void Cache' } },
     { id: 'abyss-dash-cache', kind: 'dash', x: 5695, y: 204, reward: 'souls:700', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف تخت', en: 'Throne Rift Cache' } },
+  ],
+  buildings: [
+    { id: 'under-isle', kind: 'void-isle', x0: 3720, x1: 4280,
+      floors: [438], roofY: 302 },
+  ],
+  stairs: [
+    { x: 3900, y: 438, w: 100, topY: 302, dir: -1 },  // under-isle ledge
   ],
   story: {
     intro: {

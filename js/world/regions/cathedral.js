@@ -36,7 +36,7 @@ export default {
     S(2380, 150, 220, 14), L(2620, 188, 110), S(2440, 82, 240, 14),
     L(2560, 116, 110),
     // D. Bell loft + crypt basement (hole 3060-3200, elevator back up)
-    S(2800, GY, 260, 16), S(3200, GY, 260, 16), S(3570, GY, 50, 16), L(3080, 368, 84), L(3120, 404, 84),
+    S(2800, GY, 260, 16), S(3060, GY, 140, 16), S(3200, GY, 260, 16), S(3570, GY, 50, 16), L(3080, 368, 84), L(3120, 404, 84),
     G(2920, 438, 700), L(3100, 244, 170), L(3380, 200, 150),
     // E. Sealed choir: raised floor, balcony bell, captain's ground
     ...cliff(3620, 302, 860), L(3800, 238, 180), L(4080, 196, 160),
@@ -45,14 +45,14 @@ export default {
     G(4480, GY, 720), L(4700, 244, 150), L(4920, 200, 150),
   ],
   walls: [
-    { x: 1180, y: 190, w: 26, h: 144 },           // nave pillar
-    { x: 1560, y: 174, w: 26, h: 144 },           // nave pillar
-    { x: 2356, y: 82, w: 24, h: 160 },            // tower west (door below)
-    { x: 2680, y: 82, w: 24, h: 160 },            // tower east
+    { x: 1180, y: 190, w: 26, h: 144, role: 'pillar' },           // nave pillar
+    { x: 1560, y: 174, w: 26, h: 144, role: 'pillar' },           // nave pillar
+    { x: 2356, y: 82, w: 24, h: 160, role: 'lintel' },            // tower west (door below)
+    { x: 2680, y: 82, w: 24, h: 160, role: 'lintel' },            // tower east
     { x: 2920, y: 318, w: 24, h: 120 },           // crypt west
     { x: 3596, y: 318, w: 24, h: 120 },           // crypt east
-    { x: 4760, y: 206, w: 24, h: 112 },           // arena pillar
-    { x: 4980, y: 206, w: 24, h: 112 },           // arena pillar
+    { x: 4760, y: 206, w: 24, h: 112, role: 'pillar' },           // arena pillar
+    { x: 4980, y: 206, w: 24, h: 112, role: 'pillar' },           // arena pillar
   ],
   enemies: [
     { type: 'acolyte', x: 1250, y: 294 },                          // nave floor dip
@@ -62,14 +62,14 @@ export default {
     { type: 'husk', x: 2520, y: 186 },                             // tower mid floor
     { type: 'wraith', x: 3300, y: 180, elite: true },              // loft (elite)
     { type: 'husk', x: 3260, y: 398, patrol: [3120, 3480] },       // crypt
-    { type: 'cultist', x: 3520, y: 398 },                          // crypt caster
+    { type: 'cultist', x: 3440, y: 398 },                          // crypt caster
     { type: 'acolyte', x: 4660, y: GY - 40 },                      // throne approach
-    { type: 'husk', x: 1050, y: GY - 40, patrol: [940, 1180] },    // narthex patrol
+    { type: 'husk', x: 1050, y: 294, patrol: [940, 1180] },    // narthex patrol
     { type: 'acolyte', x: 3900, y: 262, patrol: [3760, 4040] }, // choir patrol
   ],
   shrines: [240, 2860, 4620],
-  npcs: [{ id: 'confessor', x: 480 }, { id: 'pilgrim', x: 1500 },
-    { id: 'bell-ringer', x: 2950 }, { id: 'confessor', x: 4560 }],
+  npcs: [{ id: 'confessor', x: 480, y: GY }, { id: 'pilgrim', x: 1500, y: GY },
+    { id: 'bell-ringer', x: 2950, y: GY }, { id: 'confessor', x: 4560, y: GY }],
   pickups: [
     { id: 'cathedral-souls-1', kind: 'souls', x: 675, y: 184 },
     { id: 'cathedral-flask-1', kind: 'flask', x: 1440, y: 180 },
@@ -117,7 +117,7 @@ export default {
       name: { fa: 'مرده‌های سرداب', en: 'THE CRYPT DEAD' },
       x0: 3000, x1: 3560, y0: 350, y1: 480,
       waves: [[{ type: 'husk', x: 3100, y: 398 },
-               { type: 'husk', x: 3500, y: 398 }]],
+               { type: 'husk', x: 3420, y: 398 }]],
       reward: 'item:holy_blood_flask', bonusSouls: 150 },
     { id: 'cathedral-choir-combo',
       name: { fa: 'سپر و سرود', en: 'SHIELD AND HYMN' },
@@ -144,24 +144,24 @@ export default {
       clue: { x: 3200, y: 438, text: { fa: 'تابوت غربی توخالی است…', en: 'The west coffin is hollow…' } } },
   ],
   rooms: [
-    { id: 'narthex', name: { fa: 'رواق ورودی', en: 'Narthex' }, x0: 0, x1: 900, y0: 80, y1: 420, kind: 'quiet', connections: ['nave'] },
-    { id: 'nave', name: { fa: 'شبستان', en: 'Nave' }, x0: 900, x1: 1960, y0: 80, y1: 420, kind: 'fight', connections: ['narthex', 'bell-tower'] },
-    { id: 'bell-tower', name: { fa: 'برج زنگ', en: 'Bell Tower' }, x0: 1960, x1: 2800, y0: 0, y1: 420, kind: 'explore', connections: ['nave', 'bell-loft'] },
-    { id: 'bell-loft', name: { fa: 'طاق زنگ', en: 'Bell Loft' }, x0: 2800, x1: 3620, y0: 80, y1: 360, kind: 'rest', connections: ['bell-tower', 'crypt', 'sealed-choir'] },
-    { id: 'crypt', name: { fa: 'سرداب', en: 'The Crypt' }, x0: 2800, x1: 3620, y0: 360, y1: 480, kind: 'puzzle', connections: ['bell-loft'] },
-    { id: 'sealed-choir', name: { fa: 'محراب مهرشده', en: 'Sealed Choir' }, x0: 3620, x1: 4480, y0: 80, y1: 420, kind: 'heavy', connections: ['bell-loft', 'bishop-throne'] },
-    { id: 'bishop-throne', name: { fa: 'تخت اسقف', en: "Bishop's Throne" }, x0: 4480, x1: 5200, y0: 80, y1: 420, kind: 'boss', connections: ['sealed-choir'] },
+    { id: 'narthex', name: { fa: 'رواق ورودی', en: 'Narthex' }, x0: 0, x1: 900, y0: 80, y1: 420, kind: 'quiet', purpose: 'quiet entry: confessor, balconies', connections: ['nave'] },
+    { id: 'nave', name: { fa: 'شبستان', en: 'Nave' }, x0: 900, x1: 1960, y0: 80, y1: 420, kind: 'fight', purpose: 'first cathedral fights between pillars', connections: ['narthex', 'bell-tower'] },
+    { id: 'bell-tower', name: { fa: 'برج زنگ', en: 'Bell Tower' }, x0: 1960, x1: 2800, y0: 0, y1: 420, kind: 'explore', purpose: 'vertical climb to the tower bell', connections: ['nave', 'bell-loft'] },
+    { id: 'bell-loft', name: { fa: 'طاق زنگ', en: 'Bell Loft' }, x0: 2800, x1: 3620, y0: 80, y1: 360, kind: 'rest', purpose: 'rest: shrine and bell-ringer above the crypt', connections: ['bell-tower', 'crypt', 'sealed-choir'] },
+    { id: 'crypt', name: { fa: 'سرداب', en: 'The Crypt' }, x0: 2800, x1: 3620, y0: 360, y1: 480, kind: 'puzzle', purpose: 'puzzle: crypt bell and coffin cache', connections: ['bell-loft'] },
+    { id: 'sealed-choir', name: { fa: 'محراب مهرشده', en: 'Sealed Choir' }, x0: 3620, x1: 4480, y0: 80, y1: 420, kind: 'heavy', purpose: 'heavy lock-in on the choir strata', connections: ['bell-loft', 'bishop-throne'] },
+    { id: 'bishop-throne', name: { fa: 'تخت اسقف', en: "Bishop's Throne" }, x0: 4480, x1: 5200, y0: 80, y1: 420, kind: 'boss', purpose: 'boss arena and seal gate', connections: ['sealed-choir'] },
   ],
-  gate: { id: 'cathedral-seal-gate', x: 4920, kind: 'seal' },
+  gate: { id: 'cathedral-seal-gate', x: 4920, y: GY, kind: 'seal' },
   sealedGates: [
-    { id: 'cathedral-seal-gate', x: 4920, kind: 'seal' },
-    { id: 'cathedral-choir-seal', x: 4050, kind: 'seal', reward: 'souls:350' },
+    { id: 'cathedral-seal-gate', x: 4920, y: GY, kind: 'seal' },
+    { id: 'cathedral-choir-seal', x: 4050, y: 302, kind: 'seal', reward: 'souls:350' },
   ],
   mainBoss: { id: 'pale-bishop', x: 4860, arena: [4720, 5040] },
   exit: { x: 5060, to: 'crimson' },
   landmarks: [
-    { kind: 'bell-tower', x: 700 }, { kind: 'rose-window', x: 1500 },
-    { kind: 'organ', x: 3200 }, { kind: 'altar', x: 4850 },
+    { kind: 'bell-tower', x: 700, y: GY }, { kind: 'rose-window', x: 1500, y: GY },
+    { kind: 'organ', x: 3200, y: GY }, { kind: 'altar', x: 4850, y: GY },
   ],
   decor: [
     { kind: 'pillar', x: 140, y: GY }, { kind: 'candle', x: 240, y: GY },
@@ -184,7 +184,7 @@ export default {
     { id: 'bishop-throne', name: { fa: 'تخت اسقف', en: "Bishop's Throne" }, epithet: { fa: 'زنگِ بی‌مؤمن اینجاست', en: 'The faithless bell waits' }, x0: 4480, x1: 5200, kind: 'boss' },
   ],
   shortcuts: [
-    { id: 'cathedral-door', name: { fa: 'درِ محراب', en: 'Choir Door' }, nearX: 360, farX: 4180, farY: 302, kind: 'locked-door' },
+    { id: 'cathedral-door', name: { fa: 'درِ محراب', en: 'Choir Door' }, nearX: 360, farX: 4180, nearY: GY, farY: 302, kind: 'locked-door' },
   ],
   destructibles: [
     { id: 'cathedral-crate-1', kind: 'crate', x: 720, y: GY, w: 38, h: 38, loot: 'souls:90', name: { fa: 'صندوق نذری', en: 'Offering Crate' } },
@@ -194,9 +194,19 @@ export default {
     { id: 'cathedral-crate-4', kind: 'crate', x: 2560, y: 150, w: 38, h: 38, loot: 'souls:160', name: { fa: 'صندوق برج', en: 'Tower Crate' } },
   ],
   backtracks: [
-    { id: 'cathedral-seal-cache', kind: 'seal', x: 1530, y: 202, reward: 'souls:400', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ کلیسا', en: 'Sealed Cathedral Cache' } },
+    { id: 'cathedral-seal-cache', kind: 'seal', x: 1500, y: 202, reward: 'souls:400', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ کلیسا', en: 'Sealed Cathedral Cache' } },
     { id: 'cathedral-dash-cache', kind: 'dash', x: 690, y: 206, reward: 'item:holy_blood_flask', bonusSouls: 250, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف سایه', en: 'Shadow Rift Cache' } },
     { id: 'cathedral-crypt-cache', kind: 'seal', x: 3540, y: 438, reward: 'souls:500', barrier: { dx: -40, w: 20, h: 120 }, name: { fa: 'گنجینهٔ سرداب', en: 'Crypt Cache' } },
+  ],
+  buildings: [
+    { id: 'bell-tower', kind: 'stone-tower', x0: 2356, x1: 2704,
+      floors: [226, 150], roofY: 82 },
+    { id: 'crypt', kind: 'stone-crypt', x0: 2920, x1: 3620,
+      floors: [438], roofY: 318 },
+  ],
+  stairs: [
+    { x: 2280, y: 318, w: 100, topY: 226, dir: 1 },   // tower stair ledge
+    { x: 3080, y: 438, w: 120, topY: 318, dir: -1 },  // crypt ledges
   ],
   story: {
     intro: {

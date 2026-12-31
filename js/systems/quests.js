@@ -14,7 +14,7 @@
 // pollQuests(progress, ctx) re-checks state-based objectives (items held,
 // bosses dead, decisions made, current region/x) so progress can never
 // soft-lock if an event was missed.
-import { QUESTS } from './narrative.js';
+import { QUESTS, FROSTFALL_BEATS } from './narrative.js';
 import { ITEMS, RELICS, grantItem, canGrantItem } from './progression.js';
 
 export const QUEST_BY_ID = Object.fromEntries(QUESTS.map(q => [q.id, q]));
@@ -321,4 +321,24 @@ export function questObjectiveHud(progress, lang = 'en') {
       status: st.status };
   }).sort((a, b) => (a.status === 'ready' ? -1 : 0) -
     (b.status === 'ready' ? -1 : 0));
+}
+
+// Frostfall story beats with live completion (v9 C): each beat in
+// narrative.FROSTFALL_BEATS is done when its decision was made, its
+// quest claimed, or its boss killed; arrival/gate bookend the slice
+// (gate = guardian dead). Pure progress read for journal/story UI.
+export function frostfallStoryBeats(progress) {
+  const decisions = new Set((progress?.decisions || [])
+    .map(d => (typeof d === 'string' ? d : d?.id)));
+  const bosses = new Set(progress?.bossesDead || []);
+  return FROSTFALL_BEATS.map(beat => {
+    let done = false;
+    if (beat.id === 'arrival') done = true;
+    else if (beat.id === 'gate') done = bosses.has('frost-guardian');
+    else if (beat.boss) done = bosses.has(beat.boss);
+    else if (beat.decision && decisions.has(beat.decision)) done = true;
+    else if (beat.quest)
+      done = progress?.questState?.[beat.quest]?.status === 'claimed';
+    return { ...beat, done };
+  });
 }

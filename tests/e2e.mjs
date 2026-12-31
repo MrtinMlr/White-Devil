@@ -409,6 +409,9 @@ try {
       state: WD.state, pdead: !!WD.P.dead })`);
     if (s.dead) { bossDead = true; break; }
     await evaluate('WD.P.hp = WD.P.maxhp; WD.P.ifr = Math.max(WD.P.ifr, 0.2)');
+    if (s.state === 'story') { // v9 boss pre-dialogue card: real click
+      await evaluate(`document.getElementById('storyOk')?.click()`);
+      await sleep(400); continue; }
     if (s.pdead || s.state !== 'play') { await sleep(500); continue; }
     const dx = s.bx - s.px;
     if (Math.abs(dx) > 52) {

@@ -15,6 +15,7 @@ import { defaultProgress, flushSave } from './systems/save.js';
 import { toast } from './ui/hud.js';
 import { STEP, stepSim, startLoop } from './engine/loop.js';
 import { draw } from './render.js';
+import { preloadSprites } from './art/sprites.js';
 
 G.ui = { show, pause: pauseGame, resume: resumeGame, openPanel, talkNpc,
   showLoading, hideLoading, storyCard, showEnding, showBossBar, cycleWeapon,
@@ -29,7 +30,7 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pagehide', () => { pauseIfPlaying(); flushSave(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) flushSave(); });
-initViewport(); initInput(); initMenu(); applyLang(); reset(true);
+preloadSprites(); initViewport(); initInput(); initMenu(); applyLang(); reset(true);
 fit(); checkRotate(); showLoading('frostfall', 0); // audit4 #15: 0 real stages done
 /* QA deep links (localhost or add &debug=1): ?demo=1&region=cathedral&x=300&mor=-60&souls=100&boss=1&touch=1&menu=1&settings=1&panel=map */
 const Q = new URLSearchParams(location.search);

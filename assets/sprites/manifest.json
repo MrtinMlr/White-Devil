@@ -1,0 +1,1287 @@
+{
+ "bosses": {
+  "anchor": [
+   70,
+   112
+  ],
+  "anims": {
+   "abyss-sovereign": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "cast": {
+     "fps": 10,
+     "frames": 6,
+     "loop": false,
+     "start": 41
+    },
+    "charge": {
+     "fps": 14,
+     "frames": 6,
+     "loop": false,
+     "start": 47
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "phase": {
+     "fps": 10,
+     "frames": 8,
+     "loop": false,
+     "start": 53
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "ashen-warden": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "cast": {
+     "fps": 10,
+     "frames": 6,
+     "loop": false,
+     "start": 41
+    },
+    "charge": {
+     "fps": 14,
+     "frames": 6,
+     "loop": false,
+     "start": 47
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "phase": {
+     "fps": 10,
+     "frames": 8,
+     "loop": false,
+     "start": 53
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "frost-guardian": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "cast": {
+     "fps": 10,
+     "frames": 6,
+     "loop": false,
+     "start": 41
+    },
+    "charge": {
+     "fps": 14,
+     "frames": 6,
+     "loop": false,
+     "start": 47
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "phase": {
+     "fps": 10,
+     "frames": 8,
+     "loop": false,
+     "start": 53
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "pale-bishop": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "cast": {
+     "fps": 10,
+     "frames": 6,
+     "loop": false,
+     "start": 41
+    },
+    "charge": {
+     "fps": 14,
+     "frames": 6,
+     "loop": false,
+     "start": 47
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "phase": {
+     "fps": 10,
+     "frames": 8,
+     "loop": false,
+     "start": 53
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   }
+  },
+  "cell": [
+   144,
+   128
+  ],
+  "cols": 8,
+  "scale": 0.85,
+  "sheets": {
+   "abyss-sovereign": "assets/sprites/boss-abyss-sovereign.png",
+   "ashen-warden": "assets/sprites/boss-ashen-warden.png",
+   "frost-guardian": "assets/sprites/boss-frost-guardian.png",
+   "pale-bishop": "assets/sprites/boss-pale-bishop.png"
+  }
+ },
+ "enemies": {
+  "anchor": [
+   54,
+   90
+  ],
+  "anims": {
+   "acolyte": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "brute": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "cultist": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "dummy": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "ember": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "husk": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "shade": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "shieldbearer": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "thorn": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   },
+   "wraith": {
+    "attack": {
+     "fps": 20,
+     "frames": 6,
+     "impact": 2,
+     "loop": false,
+     "seg": [
+      0,
+      0.34
+     ],
+     "start": 16,
+     "trailHook": [
+      0,
+      0.34
+     ]
+    },
+    "death": {
+     "fps": 9,
+     "frames": 8,
+     "loop": false,
+     "start": 33
+    },
+    "hurt": {
+     "fps": 16,
+     "frames": 3,
+     "loop": false,
+     "start": 26
+    },
+    "idle": {
+     "fps": 6,
+     "frames": 4,
+     "loop": true,
+     "start": 0
+    },
+    "move": {
+     "fps": 10,
+     "frames": 6,
+     "loop": true,
+     "start": 4
+    },
+    "recover": {
+     "fps": 8,
+     "frames": 4,
+     "loop": false,
+     "start": 22
+    },
+    "stagger": {
+     "fps": 9,
+     "frames": 4,
+     "loop": false,
+     "start": 29
+    },
+    "telegraph": {
+     "fps": 9,
+     "frames": 6,
+     "impact": 5,
+     "loop": false,
+     "seg": [
+      0,
+      1
+     ],
+     "start": 10
+    }
+   }
+  },
+  "cell": [
+   112,
+   104
+  ],
+  "cols": 8,
+  "scale": 0.92,
+  "sheets": {
+   "acolyte": "assets/sprites/enemy-acolyte.png",
+   "brute": "assets/sprites/enemy-brute.png",
+   "cultist": "assets/sprites/enemy-cultist.png",
+   "dummy": "assets/sprites/enemy-dummy.png",
+   "ember": "assets/sprites/enemy-ember.png",
+   "husk": "assets/sprites/enemy-husk.png",
+   "shade": "assets/sprites/enemy-shade.png",
+   "shieldbearer": "assets/sprites/enemy-shieldbearer.png",
+   "thorn": "assets/sprites/enemy-thorn.png",
+   "wraith": "assets/sprites/enemy-wraith.png"
+  }
+ },
+ "generatedBy": "tools/gen-sprites.py",
+ "hero": {
+  "anchor": [
+   54,
+   90
+  ],
+  "anims": {
+   "air": {
+    "fps": 24,
+    "frames": 8,
+    "impact": 4,
+    "loop": false,
+    "seg": [
+     0.26,
+     0.56
+    ],
+    "start": 113,
+    "trailHook": [
+     0.26,
+     0.56
+    ]
+   },
+   "block": {
+    "fps": 8,
+    "frames": 4,
+    "loop": true,
+    "start": 142
+   },
+   "dash": {
+    "fps": 22,
+    "frames": 5,
+    "loop": false,
+    "start": 137
+   },
+   "death": {
+    "fps": 9,
+    "frames": 12,
+    "loop": false,
+    "start": 183
+   },
+   "fall": {
+    "fps": 10,
+    "frames": 4,
+    "loop": true,
+    "start": 45
+   },
+   "heal": {
+    "fps": 11,
+    "frames": 10,
+    "loop": false,
+    "start": 173
+   },
+   "heavy": {
+    "fps": 20,
+    "frames": 12,
+    "impact": 7,
+    "loop": false,
+    "seg": [
+     0.36,
+     0.6
+    ],
+    "start": 101,
+    "trailHook": [
+     0.36,
+     0.6
+    ]
+   },
+   "hit": {
+    "fps": 18,
+    "frames": 5,
+    "loop": false,
+    "start": 160
+   },
+   "idle": {
+    "fps": 7,
+    "frames": 8,
+    "loop": true,
+    "start": 0
+   },
+   "jumpApex": {
+    "fps": 8,
+    "frames": 3,
+    "loop": false,
+    "start": 42
+   },
+   "jumpRise": {
+    "fps": 10,
+    "frames": 3,
+    "loop": false,
+    "start": 39
+   },
+   "jumpStart": {
+    "fps": 18,
+    "frames": 3,
+    "loop": false,
+    "start": 36
+   },
+   "land": {
+    "fps": 16,
+    "frames": 4,
+    "loop": false,
+    "start": 49
+   },
+   "landHeavy": {
+    "fps": 13,
+    "frames": 6,
+    "loop": false,
+    "start": 53
+   },
+   "light1": {
+    "fps": 24,
+    "frames": 8,
+    "impact": 4,
+    "loop": false,
+    "seg": [
+     0.28,
+     0.58
+    ],
+    "start": 67,
+    "trailHook": [
+     0.28,
+     0.58
+    ]
+   },
+   "light2": {
+    "fps": 24,
+    "frames": 8,
+    "impact": 4,
+    "loop": false,
+    "seg": [
+     0.28,
+     0.58
+    ],
+    "start": 75,
+    "trailHook": [
+     0.28,
+     0.58
+    ]
+   },
+   "light3": {
+    "fps": 22,
+    "frames": 10,
+    "impact": 5,
+    "loop": false,
+    "seg": [
+     0.32,
+     0.6
+    ],
+    "start": 83,
+    "trailHook": [
+     0.32,
+     0.6
+    ]
+   },
+   "light4": {
+    "fps": 26,
+    "frames": 8,
+    "impact": 4,
+    "loop": false,
+    "seg": [
+     0.26,
+     0.56
+    ],
+    "start": 93,
+    "trailHook": [
+     0.26,
+     0.56
+    ]
+   },
+   "parry": {
+    "fps": 20,
+    "frames": 6,
+    "loop": false,
+    "start": 146
+   },
+   "parryPerfect": {
+    "fps": 18,
+    "frames": 8,
+    "loop": false,
+    "start": 152
+   },
+   "plunge": {
+    "fps": 20,
+    "frames": 8,
+    "impact": 6,
+    "loop": false,
+    "seg": [
+     0.18,
+     0.82
+    ],
+    "start": 121,
+    "trailHook": [
+     0.18,
+     0.7
+    ]
+   },
+   "roll": {
+    "fps": 24,
+    "frames": 8,
+    "loop": false,
+    "start": 129
+   },
+   "run": {
+    "fps": 13,
+    "frames": 8,
+    "loop": true,
+    "start": 16
+   },
+   "runStart": {
+    "fps": 14,
+    "frames": 4,
+    "loop": false,
+    "start": 24
+   },
+   "runStop": {
+    "fps": 12,
+    "frames": 4,
+    "loop": false,
+    "start": 28
+   },
+   "stagger": {
+    "fps": 11,
+    "frames": 8,
+    "loop": false,
+    "start": 165
+   },
+   "turn": {
+    "fps": 16,
+    "frames": 4,
+    "loop": false,
+    "start": 32
+   },
+   "victory": {
+    "fps": 10,
+    "frames": 12,
+    "loop": false,
+    "start": 195
+   },
+   "walk": {
+    "fps": 9,
+    "frames": 8,
+    "loop": true,
+    "start": 8
+   },
+   "wallJump": {
+    "fps": 16,
+    "frames": 4,
+    "loop": false,
+    "start": 63
+   },
+   "wallSlide": {
+    "fps": 11,
+    "frames": 4,
+    "loop": true,
+    "start": 59
+   }
+  },
+  "cell": [
+   112,
+   104
+  ],
+  "cols": 12,
+  "scale": 0.95,
+  "sheets": {
+   "daggers": "assets/sprites/hero-daggers.png",
+   "greatsword": "assets/sprites/hero-greatsword.png",
+   "longsword": "assets/sprites/hero-longsword.png",
+   "none": "assets/sprites/hero-none.png"
+  }
+ },
+ "version": 9
+}

@@ -35,7 +35,7 @@ export function detectLang(stored, navLang) {
   if (stored === 'fa' || stored === 'en') return stored;
   return /^fa\b/i.test(String(navLang || '')) ? 'fa' : 'en';
 }
-export const VERSION = '8.3'; // single source: menu badge, SW cache, docs
+export const VERSION = '9.0'; // single source: menu badge, SW cache, docs
 // Reduced motion (audit9 #90/#113): the setting OR the OS preference.
 // Every animation/particle/camera/flash consumer gates on this.
 export const reducedMotion = () => !!G.S?.reduced ||

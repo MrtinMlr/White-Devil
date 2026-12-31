@@ -1,4 +1,4 @@
-# White Devil — status (v8.3, 2026-12-30)
+# White Devil — status (v9.0, 2026-12-31)
 
 Single version source: `VERSION` in `js/core/state.js` (menu badge,
 service-worker cache name and docs follow it).
@@ -19,6 +19,6 @@ service-worker cache name and docs follow it).
 - FA settings screen + text-size slider at 140%.
 
 ## Known limits
-- Art is procedural pixel work baked at runtime.
+- Art: own frame sprite sheets (tools/gen-sprites.py) + procedural architecture; not hand-drawn Aseprite.
 - Balance tuned by headless QA, not a full human playthrough.
 - Debug/QA tools exist only on localhost or `?debug=1`, never on Pages.

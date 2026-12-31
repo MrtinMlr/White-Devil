@@ -303,7 +303,9 @@ const groundCache = new Map();
 export function drawRegionGround(g, id, pal, x, y, w, opts = {}) {
   if (id === 'frostfall') return drawGroundSegment(g, x, y, w, opts);
   const depth = opts.depth || 120;
-  const key = id + '|' + (opts.worldX || 0) + '|' + w + '|' + depth + '|' + (opts.ledge ? 1 : 0);
+  const key = id + '|' + (opts.worldX || 0) + '|' + w + '|' + depth + '|' +
+    (opts.ledge ? 1 : 0) + (opts.slab ? 2 : 0) + (opts.edgeL ? 4 : 0) +
+    (opts.edgeR ? 8 : 0);
   let spr = groundCache.get(key);
   if (!spr) {
     const [c, cg] = mkCanvas(Math.max(1, Math.ceil(w)), depth + 48);
@@ -339,8 +341,23 @@ function drawRegionGroundRaw(g, id, pal, x, y, w, opts = {}) {
       R(g, x + cx + 6, y + 2, 3, 3, '#c4a6ff');
     }
   }
-  // side caps + underside teeth for floating ledges
-  R(g, x, y, 5, Math.min(depth, 42), mat.hi); R(g, x + w - 5, y, 5, Math.min(depth, 42), mat.dark);
+  // connected floors: corner tiles only at exposed ends; joined ends
+  // (neighbour slab/wall at same level) get no cap, so floors read as
+  // one connected surface. Slab = roof/floor thickness: fascia beam +
+  // joists under the real physics thickness.
+  if (opts.edgeL !== false) { R(g, x, y, 7, Math.min(depth, 46), mat.hi);
+    R(g, x, y, 7, 5, mat.top); R(g, x + 7, y + 5, 3, Math.min(depth - 5, 30), mat.dark); }
+  if (opts.edgeR !== false) { R(g, x + w - 7, y, 7, Math.min(depth, 46), mat.dark);
+    R(g, x + w - 7, y, 7, 5, mat.top); }
+  if (opts.slab) {
+    R(g, x - 4, y + depth - 7, w + 8, 5, mat.dark); // fascia / eave ledge
+    R(g, x - 4, y + depth - 7, w + 8, 2, mat.hi);
+    for (let cx = 14; cx < w - 8; cx += 46) // joist ends under slab
+      R(g, x + cx, y + depth - 2, 9, 5, mat.dark);
+  }
+  if (ledge) for (let cx = 18; cx < w - 14; cx += 92) // support brackets
+    poly(g, [[x + cx, y + depth], [x + cx + 26, y + depth],
+             [x + cx + 26, y + depth + 24]], mat.dark);
   if (ledge) {
     for (let cx = 4; cx < w - 8; cx += 18) {
       const len = 7 + hashN(wx + cx) * 13;
@@ -491,15 +508,252 @@ function landmarkRaw(g, kind, x, y, t, pal, id, seed = 0) {
   } else if (kind === 'dead-tree') deadTree(g, x, y, 210, x | 0);
   else decorItem(g, kind, x, y, t, pal, id);
 }
-export function drawRegionDecor(g, data, camX, camY, t, GY) {
+export function drawRegionDecor(g, data, camX, camY, t) {
   if (!data) return;
   for (const l of data.landmarks || []) {
     const x = l.x - camX; // world-anchored: no slide against the ground
-    if (x > -440 && x < 1080) landmark(g, l.kind, x, GY - camY, t, data.palette, data.id, l.x);
+    if (x > -440 && x < 1080)
+      landmark(g, l.kind, x, (l.y ?? 318) - camY, t, data.palette, data.id, l.x);
   }
   for (const d of data.decor || []) {
-    const x = d.x - camX, y = (d.y ?? GY) - camY;
+    const x = d.x - camX, y = (d.y ?? 318) - camY;
     if (x > -170 && x < 810) decorItem(g, d.kind, x, y, t, data.palette, data.id, d.x);
+  }
+}
+
+
+/* ---- modular architecture (v9 A): building facades + stairs ----
+   Facades are baked per building from authored buildings[] data aligned
+   to real slabs/walls: interior back wall, inset windows, timber/stone/
+   root/iron/void identity, roof eave with thickness. Drawn behind the
+   play layer (render.js calls before plats), culled offscreen. */
+const archCache = new Map();
+function bakeArch(key, w, h, fn) {
+  let spr = archCache.get(key);
+  if (!spr) {
+    const [c, cg] = mkCanvas(Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h)));
+    fn(cg);
+    spr = c;
+    if (archCache.size > 40) archCache.delete(archCache.keys().next().value);
+    archCache.set(key, spr);
+  }
+  return spr;
+}
+const ARCH_MAT = {
+  'timber-house': { wall: '#38303c', wall2: '#2c2633', frame: '#4c3b2e',
+    frameLit: '#6e5942', win: '#f2c979', winDim: '#8a6a3a', trim: '#eef4fc' },
+  'stone-tower': { wall: '#232e44', wall2: '#1a2336', frame: '#39445a',
+    frameLit: '#667892', win: '#e8c96a', winDim: '#7d92c9', trim: '#c49a3f' },
+  'stone-crypt': { wall: '#1c2436', wall2: '#141b2c', frame: '#2c364c',
+    frameLit: '#46586e', win: '#c9a44a', winDim: '#46586e', trim: '#8a6420' },
+  'root-hollow': { wall: '#2a141c', wall2: '#1e0e14', frame: '#3d1c26',
+    frameLit: '#571f2a', win: '#ff9a7a', winDim: '#a84a3a', trim: '#7d2434' },
+  'iron-forge': { wall: '#2e201b', wall2: '#211612', frame: '#40302a',
+    frameLit: '#6b4c3c', win: '#ffb066', winDim: '#c8501e', trim: '#8a6a58' },
+  'void-isle': { wall: '#150c26', wall2: '#0d0716', frame: '#241638',
+    frameLit: '#45306e', win: '#c4a6ff', winDim: '#7a52c9', trim: '#a678ff' },
+};
+function insetWindow(g, x, y, w, h, mat, kind, lit) {
+  // recessed opening: dark reveal, frame, mullions, sill with trim
+  R(g, x - 3, y - 3, w + 6, h + 6, mat.frame);
+  R(g, x - 3, y - 3, w + 6, 3, mat.frameLit);
+  R(g, x, y, w, h, '#0d0a14');
+  const cols = kind === 'stone-tower'
+    ? [mat.win, '#7d92c9', '#a84a52', '#5d7a6e'] : [mat.win, mat.winDim];
+  for (let py = 0; py < h; py += 6) for (let px2 = 0; px2 < w; px2 += 6)
+    if (lit || hashN(x * 3 + px2 + py * 7) > .45)
+      R(g, x + px2, y + py, 5, 5,
+        cols[Math.abs(((px2 / 6) | 0) + ((py / 6) | 0) * 2) % cols.length]);
+  R(g, x + w / 2 - 1, y, 3, h, mat.frame);
+  R(g, x, y + h / 2 - 1, w, 3, mat.frame);
+  if (kind === 'stone-tower') { // lancet point
+    poly(g, [[x - 3, y], [x + w / 2, y - 16], [x + w + 3, y]], mat.frame);
+    poly(g, [[x + 2, y], [x + w / 2, y - 11], [x + w - 2, y]],
+      lit ? mat.win : mat.winDim);
+  }
+  R(g, x - 5, y + h + 3, w + 10, 4, mat.frameLit); // sill
+  R(g, x - 5, y + h + 3, w + 10, 2, mat.trim);
+}
+function bakeBuilding(b, data) {
+  const floors = [...(b.floors || [])].sort((a, c) => a - c);
+  const top = (b.roofY ?? floors[0] - 80) - 10;
+  let bottom = Math.max(...floors);
+  // interior continues below the ground floor when a basement floor
+  // exists inside the footprint (Pilgrim House / hollow / forge)
+  const basement = (data.plats || []).some(p => p.y > bottom + 60 &&
+    p.x < b.x1 && p.x + p.w > b.x0 && p.h >= 60);
+  if (basement) bottom += 120;
+  const w = b.x1 - b.x0, h = bottom - top;
+  return { spr: bakeArch('bld|' + data.id + '|' + b.id, w, h, g => {
+    const mat = ARCH_MAT[b.kind] || ARCH_MAT['timber-house'];
+    const rnd = makeRnd(b.x0 * 7 + 31);
+    R(g, 0, 0, w, h, mat.wall);
+    dither(g, w * .55, 0, w * .45, h, mat.wall2, 6);
+    // material courses / panels
+    if (b.kind === 'timber-house') {
+      for (let x = 0; x < w; x += 72) { // timber posts + braces
+        R(g, x, 0, 9, h, mat.frame); R(g, x, 0, 3, h, mat.frameLit);
+        linePx(g, x + 9, h * .72, x + 62, h * .72 - 44, 6, mat.frame);
+      }
+      for (const fy of floors) R(g, 0, fy - top - 8, w, 9, mat.frame);
+    } else if (b.kind === 'root-hollow') {
+      for (let x = -20; x < w + 40; x += 54) { // root ribs
+        linePx(g, x, h, x + 34, 0, 11, mat.frame);
+        linePx(g, x + 3, h, x + 37, 0, 3, mat.frameLit);
+      }
+    } else if (b.kind === 'iron-forge') {
+      for (let y = 0; y < h; y += 42) for (let x = 0; x < w; x += 64) {
+        R(g, x + 1, y + 1, 62, 40, hashN(x + y) > .5 ? mat.wall : mat.wall2);
+        R(g, x + 4, y + 4, 4, 4, '#17100d'); R(g, x + 54, y + 4, 4, 4, '#17100d');
+        R(g, x + 4, y + 32, 4, 4, '#17100d'); R(g, x + 54, y + 32, 4, 4, '#17100d');
+      }
+    } else if (b.kind === 'void-isle') {
+      for (let i = 0; i < 26; i++) // impossible offset seams + runes
+        R(g, rnd() * w, rnd() * h, 3, 14 + rnd() * 30, mat.trim);
+      for (let x = 0; x < w; x += 88) R(g, x, 0, 5, h, mat.frame);
+    } else { // stone courses
+      for (let y = 0; y < h; y += 26) {
+        R(g, 0, y, w, 2, mat.wall2);
+        for (let x = (y / 26 % 2) * 34; x < w; x += 68)
+          R(g, x, y, 2, 26, mat.wall2);
+      }
+      for (let x = 0; x < w; x += 132) { // buttress strips
+        R(g, x, 0, 16, h, mat.frame); R(g, x, 0, 4, h, mat.frameLit);
+      }
+    }
+    // inset windows per floor band
+    const bands = floors.map((fy, i) => [i === 0 ? (b.roofY ?? fy - 80) : floors[i - 1], fy]);
+    if (basement) bands.push([floors[floors.length - 1], bottom]);
+    for (const [ceilY, floorY] of bands) {
+      const bandH = floorY - ceilY;
+      if (bandH < 56) continue;
+      const winH = b.kind === 'stone-tower' ? Math.min(64, bandH - 34)
+        : Math.min(40, bandH - 40);
+      const winY = floorY - top - winH - 26;
+      for (let x = 44; x < w - 60; x += 104) {
+        const lit = hashN(b.x0 + x * 3 + floorY) > .38;
+        insetWindow(g, x, winY, b.kind === 'stone-tower' ? 26 : 30,
+          winH, mat, b.kind, lit);
+        if (lit) glowDither(g, x + 15, winY + winH / 2, 30,
+          b.kind === 'iron-forge' ? '255,150,80'
+            : b.kind === 'root-hollow' ? '255,120,100'
+            : b.kind === 'void-isle' ? '170,130,255' : '255,205,120', .22);
+      }
+    }
+    // roof eave: thickness, ledge, identity cap (above the walkable slab
+    // line, fascia only — never covers the standable top)
+    R(g, -6, 4, w + 12, 9, mat.frame);
+    R(g, -6, 4, w + 12, 3, mat.trim);
+    R(g, -6, 13, w + 12, 4, mat.wall2);
+    for (let x = 12; x < w; x += 72) // eave brackets
+      poly(g, [[x, 17], [x + 14, 17], [x, 32]], mat.frame);
+    if (b.kind === 'timber-house')
+      for (let x = 8; x < w; x += 46) { // icicles
+        const il = 6 + hashN(x * 7) * 10;
+        poly(g, [[x, 17], [x + 4, 17], [x + 2, 17 + il]], '#cfe4f4');
+      }
+    // foundation plinth at the lowest floor
+    R(g, 0, h - 12, w, 12, mat.frame);
+    R(g, 0, h - 12, w, 3, mat.frameLit);
+  }), top, bottom };
+}
+function bakeStair(st, regionId) {
+  const w = st.w, rise = st.y - st.topY, h = Math.abs(rise) + 26;
+  const mat = ARCH_MAT[regionId === 'cathedral' ? 'stone-tower'
+    : regionId === 'crimson' ? 'root-hollow'
+    : regionId === 'ashen' ? 'iron-forge'
+    : regionId === 'abyss' ? 'void-isle' : 'timber-house'];
+  return bakeArch(`stair|${regionId}|${st.x}|${st.y}|${st.w}|${st.topY}`,
+    w + 16, h, g => {
+      const dir = st.dir || 1, n = Math.max(3, Math.round(Math.abs(rise) / 16));
+      const sw = w / n, sh = rise / n;
+      // stringer under the treads
+      linePx(g, dir > 0 ? 4 : w + 12, h - 8,
+        dir > 0 ? w + 12 : 4, h - 8 - rise, 7, mat.frame);
+      for (let i = 0; i < n; i++) {
+        const sx = dir > 0 ? 4 + i * sw : 4 + w - (i + 1) * sw;
+        const sy = h - 14 - sh * i - Math.abs(sh);
+        R(g, sx, sy, sw + 3, 6, mat.frameLit); // tread (top = step line)
+        R(g, sx, sy + 6, sw + 3, 3, mat.frame);
+        R(g, sx + (dir > 0 ? 0 : sw - 3), sy + 6, 4, Math.abs(sh), mat.frame);
+        if (i % 2 === 0) R(g, sx + sw / 2 - 2, sy - 30, 4, 30, mat.frame);
+      }
+      linePx(g, dir > 0 ? 8 : w + 8, h - 48,
+        dir > 0 ? w + 8 : 8, h - 48 - rise, 4, mat.frameLit); // handrail
+    });
+}
+export function drawArchitecture(g, data, camX, camY, t) {
+  if (!data) return;
+  for (const b of data.buildings || []) {
+    const x = b.x0 - camX;
+    if (x + (b.x1 - b.x0) < -40 || x > 680) continue; // cull offscreen
+    const { spr, top } = bakeBuilding(b, data);
+    g.drawImage(spr, Math.round(x), Math.round(top - camY));
+  }
+  for (const st of data.stairs || []) {
+    const x = st.x - camX;
+    if (x + st.w < -40 || x > 680) continue;
+    const spr = bakeStair(st, data.id);
+    const topY = Math.min(st.y, st.topY) - 26;
+    g.drawImage(spr, Math.round(x - 4), Math.round(topY - camY));
+  }
+}
+
+/* ---- foreground silhouettes + fog (parallax depth, v9 A) ----
+   Baked per-region silhouette, drawn in front at 1.16x parallax with
+   occlusion fade when the hero passes behind one. */
+const fgCache = new Map();
+function foregroundSprite(id, pal) {
+  let spr = fgCache.get(id);
+  if (spr) return spr;
+  const [c, g] = mkCanvas(120, 360);
+  const dark = 'rgba(12,10,20,.92)', lit = pal?.accent || '#e8c877';
+  if (id === 'cathedral') { // column + capital + base
+    R(g, 44, 0, 32, 360, dark); R(g, 44, 0, 6, 360, 'rgba(70,88,110,.5)');
+    R(g, 34, 0, 52, 26, dark); R(g, 34, 326, 52, 34, dark);
+    R(g, 58, 120, 4, 60, lit);
+  } else if (id === 'crimson') { // root trunk
+    for (let y = 0; y < 360; y += 8)
+      R(g, 46 + Math.sin(y * .03) * 9, y, 30 - Math.sin(y * .05) * 5, 9, dark);
+    linePx(g, 58, 90, 8, 20, 9, dark); linePx(g, 66, 150, 114, 84, 8, dark);
+    R(g, 52, 200, 4, 4, '#c93a34'); R(g, 70, 262, 4, 4, '#c93a34');
+  } else if (id === 'ashen') { // chimney stack
+    R(g, 40, 60, 40, 300, dark); R(g, 32, 44, 56, 20, dark);
+    R(g, 52, 120, 16, 26, 'rgba(255,138,60,.75)');
+    R(g, 40, 60, 6, 300, 'rgba(140,100,80,.45)');
+  } else if (id === 'abyss') { // floating shard
+    poly(g, [[60, 30], [92, 150], [74, 330], [44, 210], [30, 110]], dark);
+    poly(g, [[60, 30], [92, 150], [60, 190]], 'rgba(90,60,160,.4)');
+    R(g, 58, 150, 4, 44, lit);
+  } else { // frostfall pine/arch post with snow cap
+    R(g, 52, 0, 16, 360, dark); R(g, 44, 0, 32, 18, dark);
+    R(g, 44, 0, 32, 4, 'rgba(238,244,252,.8)');
+    R(g, 44, 338, 32, 22, dark);
+    linePx(g, 60, 70, 16, 26, 7, dark); linePx(g, 60, 110, 106, 66, 6, dark);
+  }
+  spr = c; fgCache.set(id, spr);
+  return spr;
+}
+export function drawForeground(g, id, pal, camX, playerSx) {
+  const spr = foregroundSprite(id, pal);
+  const span = 1180, count = 6;
+  for (let i = 0; i < count; i++) {
+    const x = Math.round(i * span - ((camX * 1.16) % (span * count)) + span);
+    if (x < -140 || x > 700) continue;
+    // occlusion fade: hero behind a silhouette stays readable
+    const d = Math.abs((x + 60) - playerSx);
+    const a = d < 90 ? 0.07 + 0.23 * (d / 90) : 0.30;
+    g.globalAlpha = a;
+    g.drawImage(spr, x, 0);
+  }
+  g.globalAlpha = 1;
+}
+export function drawFogLayer(g, id, camX, t, alpha = 0.10) {
+  const strip = fogStrip(alpha);
+  for (let i = 0; i < 2; i++) {
+    const y = 292 + i * 24;
+    const o = -(((camX * (0.55 + i * 0.2) + t * (4 + i * 3)) % 180) + 180) % 180;
+    for (let x = o - 180; x < 700; x += 180) g.drawImage(strip, Math.round(x), y);
   }
 }
 

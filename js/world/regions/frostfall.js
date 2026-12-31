@@ -21,8 +21,8 @@ export default {
   name: { fa: 'گذرگاه یخبندان', en: 'Frostfall Pass' },
   subtitle: { fa: 'سپیده‌دم برف و خاکستر', en: 'Dawn of Snow and Ash' },
   palette: {
-    sky: ['#aebfbc', '#c3cec4', '#d5dcc9', '#e6e4d0', '#f0ecd8'],
-    far: '#a9bfc9', mid: '#7d97a6', near: '#5a6c78', ground: '#4c3b2e',
+    sky: ['#5d6d78', '#75868a', '#8d9a93', '#a8ad9c', '#c2bda6'],
+    far: '#7e97a5', mid: '#5d7684', near: '#43545f', ground: '#4c3b2e',
     accent: '#eccb7c', fog: 'rgba(233,238,233,0.55)', particle: '#f2f5f1',
   },
   music: { root: 146.83, mode: 'harmonic-minor', tempo: 62 }, // D3
@@ -54,13 +54,13 @@ export default {
     L(4320, 282, 110),
   ],
   walls: [ // building shell + arena pillar (indestructible stone)
-    { x: 2700, y: 146, w: 24, h: 96 },            // west wall above door
-    { x: 3400, y: 146, w: 24, h: 96 },            // east wall above door
+    { x: 2700, y: 146, w: 24, h: 96, role: 'lintel' },            // west wall above door
+    { x: 3400, y: 146, w: 24, h: 96, role: 'lintel' },            // east wall above door
     { x: 2700, y: 318, w: 24, h: 120 },           // basement west
     { x: 3400, y: 318, w: 24, h: 120 },           // basement east
-    { x: 3000, y: 86, w: 18, h: 60 },             // roof secret-room gable
-    { x: 4520, y: 226, w: 22, h: 92 },            // arena pillar by the gate
-    { x: 4196, y: 252, w: 20, h: 66 },            // arena entrance stub
+    { x: 3000, y: 86, w: 18, h: 60, role: 'gable' },             // roof secret-room gable
+    { x: 4520, y: 226, w: 22, h: 92, role: 'pillar' },            // arena pillar by the gate
+    { x: 4196, y: 252, w: 20, h: 66, role: 'pillar' },            // arena entrance stub
   ],
   enemies: [
     { type: 'husk', x: 1350, y: GY - 40, patrol: [1240, 1440] }, // first fight
@@ -78,8 +78,8 @@ export default {
     { type: 'acolyte', x: 4420, y: GY - 40, elite: true },
   ],
   shrines: [260, 2760, 4300],
-  training: { x: 1140 },
-  npcs: [{ id: 'wounded-knight', x: 560 }, { id: 'pilgrim', x: 2860 }],
+  training: { x: 1140, y: GY },
+  npcs: [{ id: 'wounded-knight', x: 560, y: GY }, { id: 'pilgrim', x: 2860, y: GY }],
   pickups: [
     { id: 'frostfall-souls-1', kind: 'souls', x: 670, y: 184 },
     { id: 'frostfall-flask-1', kind: 'flask', x: 1535, y: 192 },
@@ -124,7 +124,7 @@ export default {
       name: { fa: 'خانه خالی نیست', en: 'THE HOUSE IS NOT EMPTY' },
       x0: 2900, x1: 3420, y0: 150, y1: 330,
       waves: [[{ type: 'husk', x: 3320, y: GY - 40 }],
-              [{ type: 'cultist', x: 2960, y: 186 },
+              [{ type: 'cultist', x: 3100, y: 186 },
                { type: 'husk', x: 2760, y: GY - 40 }]],
       reward: 'item:stamina_tonic', bonusSouls: 120 },
     { id: 'frostfall-graveyard-combo',
@@ -154,21 +154,21 @@ export default {
       clue: { x: 3060, y: 438, text: { fa: 'دیوار زیرزمین ترک دارد…', en: 'The basement wall is cracked…' } } },
   ],
   rooms: [
-    { id: 'pass-mouth', name: { fa: 'دهانهٔ گذرگاه', en: 'Pass Mouth' }, x0: 0, x1: 900, y0: 120, y1: 420, kind: 'quiet', connections: ['training-ledge'] },
-    { id: 'training-ledge', name: { fa: 'سکوی تمرین', en: 'Training Ledge' }, x0: 900, x1: 2050, y0: 120, y1: 420, kind: 'fight', connections: ['pass-mouth', 'snow-bridges'] },
-    { id: 'snow-bridges', name: { fa: 'پل‌های برفی', en: 'Snow Bridges' }, x0: 2050, x1: 2620, y0: 120, y1: 360, kind: 'explore', connections: ['training-ledge', 'pilgrim-house', 'ravine'] },
-    { id: 'ravine', name: { fa: 'درهٔ زیر پل', en: 'The Ravine Below' }, x0: 2050, x1: 2620, y0: 360, y1: 480, kind: 'risk', connections: ['snow-bridges'] },
-    { id: 'pilgrim-house', name: { fa: 'خانهٔ زائر', en: 'Pilgrim House' }, x0: 2620, x1: 3520, y0: 60, y1: 360, kind: 'explore', connections: ['snow-bridges', 'house-basement', 'bell-shrine'] },
-    { id: 'house-basement', name: { fa: 'زیرزمین خانه', en: 'House Basement' }, x0: 2620, x1: 3520, y0: 360, y1: 480, kind: 'puzzle', connections: ['pilgrim-house'] },
-    { id: 'bell-shrine', name: { fa: 'زیارتگاه زنگ', en: 'Bell Shrine' }, x0: 3520, x1: 4180, y0: 120, y1: 420, kind: 'heavy', connections: ['pilgrim-house', 'guardian-gate'] },
-    { id: 'guardian-gate', name: { fa: 'دروازهٔ نگهبان', en: 'Guardian Gate' }, x0: 4180, x1: 4800, y0: 80, y1: 420, kind: 'boss', connections: ['bell-shrine'] },
+    { id: 'pass-mouth', name: { fa: 'دهانهٔ گذرگاه', en: 'Pass Mouth' }, x0: 0, x1: 900, y0: 120, y1: 420, kind: 'quiet', purpose: 'quiet intro: movement, shrine, wounded knight', connections: ['training-ledge'] },
+    { id: 'training-ledge', name: { fa: 'سکوی تمرین', en: 'Training Ledge' }, x0: 900, x1: 2050, y0: 120, y1: 420, kind: 'fight', purpose: 'teach combat: dummy, first fights, terraces', connections: ['pass-mouth', 'snow-bridges'] },
+    { id: 'snow-bridges', name: { fa: 'پل‌های برفی', en: 'Snow Bridges' }, x0: 2050, x1: 2620, y0: 120, y1: 360, kind: 'explore', purpose: 'platforming set piece over the ravine', connections: ['training-ledge', 'pilgrim-house', 'ravine'] },
+    { id: 'ravine', name: { fa: 'درهٔ زیر پل', en: 'The Ravine Below' }, x0: 2050, x1: 2620, y0: 360, y1: 480, kind: 'risk', purpose: 'risk/reward low route under the bridges', connections: ['snow-bridges'] },
+    { id: 'pilgrim-house', name: { fa: 'خانهٔ زائر', en: 'Pilgrim House' }, x0: 2620, x1: 3520, y0: 60, y1: 360, kind: 'explore', purpose: 'explorable house: floors, roof, lever route', connections: ['snow-bridges', 'house-basement', 'bell-shrine'] },
+    { id: 'house-basement', name: { fa: 'زیرزمین خانه', en: 'House Basement' }, x0: 2620, x1: 3520, y0: 360, y1: 480, kind: 'puzzle', purpose: 'puzzle: bridge lever under the house', connections: ['pilgrim-house'] },
+    { id: 'bell-shrine', name: { fa: 'زیارتگاه زنگ', en: 'Bell Shrine' }, x0: 3520, x1: 4180, y0: 120, y1: 420, kind: 'heavy', purpose: 'heavy fights and graveyard mini-boss', connections: ['pilgrim-house', 'guardian-gate'] },
+    { id: 'guardian-gate', name: { fa: 'دروازهٔ نگهبان', en: 'Guardian Gate' }, x0: 4180, x1: 4800, y0: 80, y1: 420, kind: 'boss', purpose: 'boss arena and region gate', connections: ['bell-shrine'] },
   ],
-  gate: { id: 'frostfall-gate', x: 4580, kind: 'boss', boss: 'frost-guardian' },
+  gate: { id: 'frostfall-gate', x: 4580, y: GY, kind: 'boss', boss: 'frost-guardian' },
   mainBoss: { id: 'frost-guardian', x: 4440, arena: [4320, 4560] },
   exit: { x: 4730, to: 'cathedral' },
   landmarks: [
-    { kind: 'dead-tree', x: 760 }, { kind: 'cathedral-spire', x: 2400 },
-    { kind: 'broken-arch', x: 4250 },
+    { kind: 'dead-tree', x: 760, y: GY }, { kind: 'cathedral-spire', x: 2400, y: GY },
+    { kind: 'broken-arch', x: 4250, y: GY },
   ],
   decor: [
     { kind: 'pine', x: 120, y: GY }, { kind: 'candle', x: 260, y: GY },
@@ -194,7 +194,7 @@ export default {
     { id: 'guardian-gate', name: { fa: 'دروازهٔ نگهبان', en: 'Guardian Gate' }, epithet: { fa: 'سپرِ سپیده‌دم اینجاست', en: 'The Shield of Dawn waits' }, x0: 4180, x1: 4800, kind: 'boss' },
   ],
   shortcuts: [
-    { id: 'frostfall-door', name: { fa: 'درِ یخ‌زدهٔ گذرگاه', en: 'Frozen Pass Door' }, nearX: 340, farX: 3880, kind: 'locked-door' },
+    { id: 'frostfall-door', name: { fa: 'درِ یخ‌زدهٔ گذرگاه', en: 'Frozen Pass Door' }, nearX: 340, farX: 3880, nearY: 334, farY: GY, kind: 'locked-door' },
   ],
   destructibles: [
     { id: 'frostfall-crate-1', kind: 'crate', x: 1020, y: GY, w: 38, h: 38, loot: 'souls:70', name: { fa: 'صندوق یخ‌زده', en: 'Frozen Crate' } },
@@ -206,6 +206,14 @@ export default {
   backtracks: [
     { id: 'frostfall-seal-cache', kind: 'seal', x: 700, y: 206, reward: 'item:frost_crystal', bonusSouls: 200, barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ مهرشدهٔ برف', en: 'Sealed Snow Cache' } },
     { id: 'frostfall-dash-cache', kind: 'dash', x: 4050, y: 196, reward: 'souls:450', barrier: { dx: -40, w: 20, h: 130 }, name: { fa: 'گنجینهٔ شکاف تاریک', en: 'Dark Rift Cache' } },
+  ],
+  buildings: [
+    { id: 'pilgrim-house', kind: 'timber-house', x0: 2700, x1: 3424,
+      floors: [318, 226], roofY: 146 },
+  ],
+  stairs: [
+    { x: 2740, y: 318, w: 280, topY: 226, dir: 1 },   // house stair ledges
+    { x: 2940, y: 318, w: 120, topY: 438, dir: 1 },   // basement ladder ledges
   ],
   story: {
     intro: {

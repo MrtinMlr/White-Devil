@@ -1181,6 +1181,14 @@ export const CODEX = {
       },
     },
     {
+      id: 'crimson',
+      title: { fa: 'جنگلِ سرخ', en: 'The Crimson Forest' },
+      text: {
+        fa: 'جنگلی که ریشه‌هایش دروازه را از زیر نگه داشته‌اند و نامِ هر رهگذر را از پیش می‌داند. خارها نگهبان نیستند؛ شاهدند و شاهد، فراموش نمی‌کند.',
+        en: 'A forest whose roots hold the Gate shut from below, and which knows every traveller’s name in advance. The thorns are not guards; they are witnesses, and a witness does not forget.',
+      },
+    },
+    {
       id: 'ashen',
       title: { fa: 'شهرِ خاکستر', en: 'The Ashen City' },
       text: {
@@ -1236,6 +1244,22 @@ export const CODEX = {
       text: {
         fa: 'هر مرگی در دره روحی جا می‌گذارد و روح، پولِ این سرزمین است. سوداگران می‌خرند، آهنگرها آب می‌دهند و مغاک، حسابشان را نگه می‌دارد.',
         en: 'Every death in the valley leaves a soul behind, and souls are this land’s coin. Merchants buy them, smiths quench with them, and the Abyss keeps the ledger.',
+      },
+    },
+    {
+      id: 'five_kingdoms_pact',
+      title: { fa: 'پیمانِ پنج پادشاهی', en: 'The Pact of the Five Kingdoms' },
+      text: {
+        fa: 'پنج سرزمین دروازه را بستند و هر کدام چیزی دادند: گذرگاه نگهبانش را، کلیسا اعترافش را، جنگل ریشه‌هایش را، شهرِ خاکستر خودش را و مغاک صبرش را. پیمان پیروزی نبود؛ تعویق بود و بهایش را کسانی پرداختند که رأی نداشتند.',
+        en: 'Five lands shut the Gate and each gave something: the Pass its Guardian, the Cathedral its confession, the Forest its roots, the Ashen City itself, and the Abyss its patience. The pact was not a victory; it was a postponement, and its price was paid by those who had no vote.',
+      },
+    },
+    {
+      id: 'truth_vs_peace',
+      title: { fa: 'حقیقت یا آرامش', en: 'Truth or Peace' },
+      text: {
+        fa: 'هر سرزمین میانِ دانستن و خوابیدن یکی را انتخاب کرد و اسمش را نجات گذاشت. دروازه از همین انتخاب تغذیه می‌کند: نور از رحمت، مغاک از خشم و هر دو از فراموشی.',
+        en: 'Every land chose between knowing and sleeping, and called it salvation. The Gate feeds on that choice: the Light on mercy, the Abyss on wrath, and both on forgetting.',
       },
     },
   ],
@@ -1396,9 +1420,10 @@ export const CODEX_UNLOCKS = {
   boss: { 'frost-guardian': 'gate_guardian', 'pale-bishop': 'the_pact',
     'ashen-warden': 'ashen', 'abyss-sovereign': 'abyss' },
   region: { frostfall: 'frostfall', cathedral: 'cathedral',
-    crimson: 'horns_and_halo', ashen: 'ashen', abyss: 'abyss' },
+    crimson: 'crimson', ashen: 'ashen', abyss: 'abyss' },
   lore: { firstKill: 'souls', moralityForm: 'horns_and_halo',
-    flask: 'holy_blood', ending: 'white_devil' },
+    flask: 'holy_blood', ending: 'white_devil',
+    pact: 'five_kingdoms_pact', truth: 'truth_vs_peace' },
 };
 export function discoverCodexFor(progress, kind, key) {
   const id = CODEX_UNLOCKS[kind]?.[key];
@@ -1672,3 +1697,250 @@ for (const [npcId, [quest, fa, en]] of Object.entries(POST_QUEST_NODES)) {
       text: { fa, en },
       choices: [{ text: { fa: 'خداحافظ.', en: 'Farewell.' }, next: null }] });
 }
+
+// ------------------------------------------------- v9 story bible (data)
+// Consolidates existing canon (NPC dialogue, decisions, codex, factions,
+// region intros) into one authored source: docs/STORY-BIBLE.md is the
+// prose twin of this block. No new mechanics: loop.js surfaces
+// BOSS_DIALOGUE at wake/phase/death, FROSTFALL_BEATS order the slice,
+// and codex unlocks above carry the pact/truth entries.
+export const CENTRAL_QUESTION = {
+  question: { fa: 'حقیقت را بگو و آرامش را بشکن، یا آرامش را نگه دار و با نیم‌حقیقت زندگی کن؟',
+    en: 'Tell the truth and break the peace, or keep the peace and live inside a half-truth?' },
+  truth: { fa: 'حقیقت شهر را بیدار می‌کند و محفل را رسوا؛ بیداری درد دارد، اما انتخاب را به آدم‌ها برمی‌گرداند.',
+    en: 'Truth wakes the city and shames the Order; waking hurts, but it returns the choice to people.' },
+  peace: { fa: 'آرامش دروازه را بسته نگه می‌دارد؛ خواب امن است، اما بهایش را همیشه کسی دیگر می‌پردازد.',
+    en: 'Peace keeps the Gate shut; sleep is safe, but someone else always pays for it.' },
+};
+// The five lands of the pact = the five regions. Each gave one thing
+// to shut the Gate and keeps one lie to live with it.
+export const FIVE_KINGDOMS = [
+  { id: 'frostfall', region: 'frostfall',
+    name: { fa: 'نگهبانانِ گذرگاهِ یخبندان', en: 'Wardens of Frostfall Pass' },
+    gave: { fa: 'نگهبان دروازه و خونِ مقدسِ اولین نگهبان', en: 'The Gate Guardian, and the first Guardian’s holy blood' },
+    lie: { fa: '«نگهبان از ما محافظت می‌کند.»', en: '“The Guardian protects us.”' },
+    truth: { fa: 'نگهبان از پیمان محافظت می‌کند، نه از آدم‌ها؛ هر که قلبش را نخواند، از او نمی‌گذرد.',
+      en: 'The Guardian protects the pact, not people; none pass whose heart it cannot read.' } },
+  { id: 'cathedral', region: 'cathedral',
+    name: { fa: 'محفلِ نورِ کلیسای توخالی', en: 'Order of Light of the Hollow Cathedral' },
+    gave: { fa: 'اعترافِ اسقف و نامِ شهرِ قربانی‌شده', en: 'The bishop’s confession, and the sacrificed city’s name' },
+    lie: { fa: '«دروازه بسته می‌ماند، به هر قیمت؛ اسمش نجات است.»', en: '“The Gate stays shut, at any price; it is called salvation.”' },
+    truth: { fa: 'زیارتگاه خالی بود و محفل می‌دانست؛ نیم‌حقیقت را با نماز و شمشیر نگه داشت.',
+      en: 'The shrine was empty and the Order knew; it guarded the half-truth with prayer and sword.' } },
+  { id: 'crimson', region: 'crimson',
+    name: { fa: 'دربارِ خارِ جنگلِ سرخ', en: 'Thorn Court of the Crimson Forest' },
+    gave: { fa: 'ریشه‌هایی که دروازه را از زیر نگه می‌دارند', en: 'Roots that hold the Gate shut from below' },
+    lie: { fa: '«جنگل بی‌طرف است.»', en: '“The forest is neutral.”' },
+    truth: { fa: 'جنگل شاهد پیمان بود و نام‌ها را نگه می‌دارد؛ شاهد بی‌طرف نیست، فقط صبور است.',
+      en: 'The forest witnessed the pact and keeps the names; a witness is not neutral, only patient.' } },
+  { id: 'ashen', region: 'ashen',
+    name: { fa: 'شهرِ خاکستر', en: 'The Ashen City' },
+    gave: { fa: 'خودش؛ خانه‌ها، کوره و کودکیِ نیلوفر', en: 'Itself: its homes, its forge, and Niloofar’s childhood' },
+    lie: { fa: '«قربانی، انتخابِ شهر بود.»', en: '“The sacrifice was the city’s choice.”' },
+    truth: { fa: 'شهر رأی نداشت. بازماندگانش رهاشدگان‌اند؛ نه نور آن‌ها را می‌خواهد، نه مغاک.',
+      en: 'The city had no vote. Its survivors are the Forsaken; neither Light nor Abyss wants them.' } },
+  { id: 'abyss', region: 'abyss',
+    name: { fa: 'دربارِ مغاک', en: 'The Abyss Court' },
+    gave: { fa: 'صبرش؛ و دفترِ حسابِ روح‌ها را نگه داشت', en: 'Its patience; and it kept the ledger of souls' },
+    lie: { fa: '«ما فقط قیمت را می‌گوییم، انتخاب با توست.»', en: '“We only name the price; the choice is yours.”' },
+    truth: { fa: 'مغاک از خشم سیر می‌شود و برای روحِ شیطان سپید از پیش قیمت گذاشته است.',
+      en: 'The Abyss feeds on wrath and named its price for the White Devil’s soul long ago.' } },
+];
+export const REGION_TRUTHS = {
+  frostfall: { truth: { fa: 'برف ردّ پا را می‌پوشاند، اما انتخاب را نه؛ اولین رحم یا اولین خشم همین‌جا شاخ یا هاله را شروع می‌کند.',
+      en: 'Snow covers footprints, not choices; the first mercy or first wrath here starts the horns or the halo.' },
+    hook: 'wounded_man' },
+  cathedral: { truth: { fa: 'خدا خانه نبود؛ زنگ هنوز می‌زند چون آدم‌ها به صدایش نیاز دارند، نه چون کسی جواب می‌دهد.',
+      en: 'God was not home; the bell still rings because people need its sound, not because anyone answers.' },
+    hook: 'pilgrim_truth' },
+  crimson: { truth: { fa: 'جنگل نامت را می‌داند، چون ریشه‌هایش زیر دروازه شاهد پیمان بوده‌اند.',
+      en: 'The forest knows your name because its roots witnessed the pact beneath the Gate.' },
+    hook: 'childs_doll' },
+  ashen: { truth: { fa: 'شهر قربانی شد و اسمش را نجات گذاشتند؛ اعتراف اسقف این‌جا یا شهر را بیدار می‌کند یا دوباره می‌خواباند.',
+      en: 'The city was sacrificed and called salvation; here the bishop’s confession either wakes it or puts it back to sleep.' },
+    hook: 'bishops_confession_choice' },
+  abyss: { truth: { fa: 'دروازه به بهشت یا جهنم باز نمی‌شود؛ به انتخاب باز می‌شود و هر دو تاج از انتخابت سیر می‌شوند.',
+      en: 'The Gate opens neither to heaven nor hell; it opens to choice, and both crowns feed on yours.' },
+    hook: 'last_gate' },
+};
+export const HERO = {
+  name: { fa: 'شیطان سپید (نامی که مردم بر او گذاشتند)', en: 'The White Devil (a name men gave him)' },
+  motive: { fa: 'به دروازه می‌رود چون هر دو طرف روحش را از پیش فروخته‌اند؛ می‌خواهد انتخاب، مالِ خودش باشد و نامش را پس بگیرد.',
+    en: 'He walks to the Gate because both sides have already sold his soul; he wants the choice to be his own, and his name back.' },
+  wound: { fa: 'بدنش انتخاب‌هایش را لو می‌دهد: بی‌رحمی شاخ می‌رویاند و رحم هاله، پیش از آن‌که خودش بداند.',
+    en: 'His body betrays his choices: mercilessness grows horns, mercy a halo, before he knows them himself.' },
+  fear: { fa: 'این‌که در پایان، دیگر آدم نباشد و کسی نماند که دستش را در برف به طرفش دراز کند.',
+    en: 'That at the end he will no longer be a man, and no one will be left to reach a hand toward him in the snow.' },
+};
+export const CHARACTERS = {
+  knight: { npcId: 'wounded_knight',
+    name: { fa: 'کاوه، شوالیهٔ زخمی', en: 'Kaveh, the Wounded Knight' },
+    want: { fa: 'سوگندش را به کسی بسپارد که قیمت را بپرسد، نه فقط بپردازد.',
+      en: 'To leave his oath with someone who asks the price, not only pays it.' },
+    truth: { fa: 'برادرانِ خودش زخمی‌اش کردند؛ نیم‌حقیقت از دروغ خطرناک‌تر است، چون می‌شود رویش نماز خواند.',
+      en: 'His own brothers wounded him; a half-truth is more dangerous than a lie, because you can pray upon it.' } },
+  priest: { npcId: 'bishop_ghost',
+    name: { fa: 'یونس، اسقفِ بی‌گور', en: 'Yunes, the Unburied Bishop' },
+    want: { fa: 'اعترافش به شهر برسد تا گورش را پیدا کند و بخوابد.',
+      en: 'For his confession to reach the city, so he can find his grave and sleep.' },
+    truth: { fa: 'دروازه را بست و اسمش را نجات گذاشت؛ بخششش مرده است، اعترافش نه.',
+      en: 'He shut the Gate and called it salvation; his absolution is dead, his confession is not.' } },
+  blacksmith: { npcId: 'blacksmith',
+    name: { fa: 'بهرام، آهنگرِ سوخته', en: 'Bahram, the Ashen Smith' },
+    want: { fa: 'کوره‌اش گرم بماند؛ وفاداری‌اش به آدم‌هاست، نه به تاج‌ها.',
+      en: 'For his forge to stay warm; his loyalty is to people, not to crowns.' },
+    truth: { fa: 'وقتی جایی برای رفتن نداشت، اسمش را گذاشت وفاداری. شمشیرِ پاک، صاحبِ پاک نمی‌سازد.',
+      en: 'When he had nowhere to go, he called it loyalty. A clean sword does not make a clean man.' } },
+  child: { npcId: 'forsaken_child',
+    name: { fa: 'نیلوفر، کودکِ رهاشده', en: 'Niloofar, the Forsaken Child' },
+    want: { fa: 'عروسکش و دستی که در تاریکی رهایش نکند.',
+      en: 'Her doll, and a hand that does not let go in the dark.' },
+    truth: { fa: 'بهایش را او پرداخت، بی‌آن‌که رأی داشته باشد؛ سایهٔ مادرش هنوز در نمی‌زند.',
+      en: 'She paid the price without ever having a vote; her mother’s shadow still does not knock.' } },
+  companion: { npcId: 'pilgrim',
+    name: { fa: 'پیرمردِ زائر، همراهِ چراغ', en: 'The Old Pilgrim, companion of the lantern' },
+    want: { fa: 'ایمانی را که جایی جا گذاشته پیدا کند؛ تا آن روز، راه خودش مقصد است.',
+      en: 'To find the faith he left somewhere; until then, the road itself is the destination.' },
+    truth: { fa: 'به زیارتگاه رسید و خدا خانه نبود؛ با این همه چراغش را خاموش نمی‌کند.',
+      en: 'He reached the shrine and God was not home; even so, he will not douse his lantern.' } },
+  merchant: { npcId: 'merchant',
+    name: { fa: 'لیلا، سوداگرِ خاکستر', en: 'Layla, the Ash Merchant' },
+    want: { fa: 'واسطه بماند و زنده بماند؛ اسم‌ها ارزان‌اند، جان‌ها گران.',
+      en: 'To stay a broker and stay alive; names are cheap, lives are dear.' },
+    truth: { fa: 'هر دو طرف برای روحت قیمت و دعا دارند؛ او فقط خاکستر می‌خرد و خاکستر می‌فروشد.',
+      en: 'Both sides have a price and a prayer for your soul; she only buys ash and sells ash.' } },
+};
+export const BOSS_MOTIVES = {
+  'frost-guardian': {
+    want: { fa: 'پیمان را نگه دارد و قلبِ هر رهگذر را بخواند.', en: 'To keep the pact and read every traveller’s heart.' },
+    fear: { fa: 'رهگذری که نه شاخ داشته باشد نه هاله؛ پیمان برای او قانونی ندارد.',
+      en: 'A traveller with neither horns nor halo; the pact has no law for him.' },
+    truth: { fa: 'نه فرشته است نه شیطان؛ پیمانی است که تن گرفته و خونش فلاسک‌ها را پر می‌کند.',
+      en: 'Neither angel nor devil; a pact given flesh, whose blood fills the flasks.' } },
+  'pale-bishop': {
+    want: { fa: 'زنگ را زنده نگه دارد تا شهر نپرسد چرا زیارتگاه خالی بود.',
+      en: 'To keep the bell alive so the city never asks why the shrine was empty.' },
+    fear: { fa: 'سکوتِ زنگ و اعترافی که در میدان خوانده شود.',
+      en: 'The bell’s silence, and a confession read aloud in the square.' },
+    truth: { fa: 'صدای زنگِ بی‌مؤمن است؛ ایمانش را با صدا جایگزین کرد.',
+      en: 'The voice of the faithless bell; he replaced faith with sound.' } },
+  'ashen-warden': {
+    want: { fa: 'کوره را سیر نگه دارد تا شهرِ سوخته دوباره نخوابد و بیدار نشود.',
+      en: 'To keep the forge fed, so the burned city neither sleeps nor wakes again.' },
+    fear: { fa: 'کوره‌ای خاموش و شهری که اسمِ قربانی‌اش را به یاد بیاورد.',
+      en: 'A cold forge, and a city that remembers the name of its sacrifice.' },
+    truth: { fa: 'آتشِ کوره‌ای است که خاموش نشد؛ نگهبان شهر نیست، نگهبان فراموشی است.',
+      en: 'The flame of the undying forge; not the city’s keeper, but forgetting’s.' } },
+  'abyss-sovereign': {
+    want: { fa: 'تخت را به شیطان سپید بسپارد و دفترِ روح‌ها را ببندد.',
+      en: 'To yield the throne to the White Devil and close the ledger of souls.' },
+    fear: { fa: 'انتخابی که نه نور را سیر کند نه مغاک را: انسان ماندن.',
+      en: 'A choice that feeds neither Light nor Abyss: staying human.' },
+    truth: { fa: 'تاجِ زیرِ همهٔ پایان‌ها؛ از خشم سیر می‌شود و صبرش بهای پیمان بود.',
+      en: 'The crown beneath every ending; it feeds on wrath, and its patience was the pact’s price.' } },
+};
+// Boss dialogue: pre (wake, story card), mid (phase 2+, toast),
+// post (death, toast). Frostfall is fully written; the rest are hooks
+// in the same voice for their region slices.
+export const BOSS_DIALOGUE = {
+  'frost-guardian': {
+    pre: [
+      { fa: 'نگهبان دروازه: «بایست. برف ردّ پایت را پوشانده، اما قلبت را نه.»',
+        en: 'Gate Guardian: “Stand. The snow has covered your footprints, but not your heart.”' },
+      { fa: '«پنج سرزمین مرا ساختند تا نپرسند. تو چرا می‌پرسی، شیطان سپید؟»',
+        en: '“Five lands made me so they would not have to ask. Why do you ask, White Devil?”' },
+      { fa: '«اگر شاخ می‌خواهی، بزن. اگر هاله می‌خواهی، بزن. اگر انسان ماندن می‌خواهی… ثابت کن.»',
+        en: '“If you want horns, strike. If you want a halo, strike. If you want to stay a man… prove it.”' },
+    ],
+    mid: [
+      { fa: 'نگهبان دروازه: «زره‌ام ترک خورد. پیمان هم همین‌طور ترک می‌خورد: از جایی که قیمت را پرسیدند.»',
+        en: 'Gate Guardian: “My armor cracks. So does the pact: at the place where someone asked the price.”' },
+      { fa: '«هنوز نه شاخی، نه هاله‌ای. برای تو در پیمان قانونی نیست. همین مرا می‌ترساند.»',
+        en: '“Still no horns, no halo. The pact has no law for you. That is what frightens me.”' },
+    ],
+    post: [
+      { fa: 'نگهبان دروازه افتاد: «مهر را بگیر. دروازه‌های مهرشده با آن باز می‌شوند؛ دروازهٔ آخر نه.»',
+        en: 'The Gate Guardian falls: “Take the seal. Sealed gates open with it; the Last Gate does not.”' },
+      { fa: '«به کاوه بگو… قیمت را پرسیدن، گناه نبود.»',
+        en: '“Tell Kaveh… asking the price was not the sin.”' },
+      { fa: 'باد راه کلیسا را نشان داد. زنگ‌ها از دور صدا می‌زنند.',
+        en: 'The wind showed the road to the cathedral. Bells are ringing, far away.' },
+    ],
+  },
+  'pale-bishop': {
+    pre: [{ fa: 'اسقف سپید: «زانو بزن. زنگ برای تو می‌زند، حتی اگر خدا خانه نباشد.»',
+      en: 'The Pale Bishop: “Kneel. The bell rings for you, even if God is not home.”' }],
+    mid: [{ fa: 'اسقف سپید: «صدا را نشنوی، سؤال را می‌شنوی. برای همین زنگ را زنده نگه داشتم.»',
+      en: 'The Pale Bishop: “If you do not hear the sound, you will hear the question. That is why I kept the bell alive.”' }],
+    post: [{ fa: 'اسقف سپید افتاد و گام سایه در دست توست؛ سکوت، از زنگ بلندتر است.',
+      en: 'The Pale Bishop falls and Shadow Dash is yours; the silence is louder than the bell.' }],
+  },
+  'ashen-warden': {
+    pre: [{ fa: 'نگهبان خاکستر: «کوره گرسنه است و شهر، خواب. بیدارش نکن.»',
+      en: 'Ashen Warden: “The forge is hungry and the city asleep. Do not wake it.”' }],
+    mid: [{ fa: 'نگهبان خاکستر: «آتش، اسم‌ها را می‌سوزاند. برای همین شهر هنوز آرام است.»',
+      en: 'Ashen Warden: “Fire burns names. That is why the city is still at peace.”' }],
+    post: [{ fa: 'نگهبان دژ در آتش خودش سوخت. زیر دژ، تاریکیِ بی‌انتها دهان باز کرد.',
+      en: 'The Warden burned in his own fire. Beneath the fortress, endless dark opened its mouth.' }],
+  },
+  'abyss-sovereign': {
+    pre: [{ fa: 'فرمانروای مغاک: «قیمتت را از پیش نوشته‌ام، شیطان سپید. فقط امضا کن.»',
+      en: 'Abyss Sovereign: “I wrote your price long ago, White Devil. Only sign.”' }],
+    mid: [{ fa: 'فرمانروای مغاک: «از خشمت سیر شدم و از رحمتت هم. انسان ماندنت را نمی‌فهمم.»',
+      en: 'Abyss Sovereign: “I fed on your wrath, and on your mercy too. Your staying human, I do not understand.”' }],
+    post: [{ fa: 'فرمانروا افتاد. حالا فقط تو مانده‌ای و آنچه انتخاب کردی.',
+      en: 'The Sovereign falls. Now only you remain, and what you chose.' }],
+  },
+};
+export const bossDialogueFor = (bossId, phase) =>
+  BOSS_DIALOGUE[bossId]?.[phase] || [];
+// Frostfall vertical slice beats, in play order, each tied to the
+// decision/quest/boss that already implements it.
+export const FROSTFALL_BEATS = [
+  { id: 'arrival', title: { fa: 'ورود به گذرگاه', en: 'Arrival at the Pass' },
+    text: { fa: 'برف، ردّ پاهای پیش از تو را پوشانده است. فقط زیارتگاه‌ها هنوز بیدارند.',
+      en: 'Snow has covered every footprint before yours. Only the shrines are still awake.' } },
+  { id: 'wounded', decision: 'wounded_man',
+    title: { fa: 'زخمیِ روی برف', en: 'The Wounded Man in the Snow' },
+    text: { fa: 'اولین انتخاب: رحم شاخ را عقب می‌اندازد و خشم هاله را؛ بدن، انتخاب را لو می‌دهد.',
+      en: 'The first choice: mercy delays the horns, wrath the halo; the body betrays the choice.' } },
+  { id: 'chest', decision: 'merchant_chest', quest: 'price_of_ash',
+    title: { fa: 'صدای صندوق', en: 'The Voice in the Chest' },
+    text: { fa: 'لیلا هشدار داد بازش نکنی. صدا نامت را می‌داند و قدرت وعده می‌دهد.',
+      en: 'Layla warned you not to open it. The voice knows your name and promises power.' } },
+  { id: 'pilgrims', quest: 'pilgrims_road',
+    title: { fa: 'چراغِ زائران', en: 'The Pilgrims’ Lantern' },
+    text: { fa: 'پیرمرد راه را نشان می‌دهد و چراغش را خاموش نمی‌کند؛ همراهی، همین است.',
+      en: 'The old man shows the road and will not douse his lantern; that is companionship.' } },
+  { id: 'knight', decision: 'knights_fate', quest: 'knights_oath',
+    title: { fa: 'سرنوشتِ کاوه', en: "Kaveh's Fate" },
+    text: { fa: 'شوالیه‌ای که قیمت را پرسید و برادرانش جوابش را با زخم دادند. سوگندش حالا با توست.',
+      en: 'The knight who asked the price and whose brothers answered with a wound. His oath is yours now.' } },
+  { id: 'guardian', boss: 'frost-guardian',
+    title: { fa: 'نگهبان دروازه', en: 'The Gate Guardian' },
+    text: { fa: 'پیمانِ پنج سرزمین تن گرفته است و قلبت را می‌خواند. مهر، جایزهٔ گذشتن است.',
+      en: 'The pact of five lands, given flesh, reads your heart. The seal is the prize for passing.' } },
+  { id: 'gate', title: { fa: 'راه کلیسا', en: 'The Cathedral Road' },
+    text: { fa: 'نگهبان افتاد و باد، راه کلیسا را نشان داد. زنگ‌ها از دور صدا می‌زنند.',
+      en: 'The Guardian fell and the wind showed the cathedral road. Bells ring, far away.' } },
+];
+// Distinct closing scene + epilogue per ending (ENDINGS holds the
+// main text; these are the playable-image hooks for the ending card).
+export const ENDING_SCENES = {
+  ascension: { scene: { fa: 'برف، ردّ پایت را با نور پر می‌کند و چراغ پیرمرد برای اولین بار لازم نیست.',
+      en: 'Snow fills your footprints with light, and the pilgrim’s lantern is, for once, not needed.' },
+    epilogue: { fa: 'فرشته شدن یعنی دیگر حقِّ اشتباه نداری؛ شهر هنوز خواب است، اما امن.',
+      en: 'To become an angel is to lose the right to err; the city still sleeps, but safe.' } },
+  damnation: { scene: { fa: 'شهر خاکستر از دور چراغ‌هایش را خاموش می‌کند و دفتر روح‌ها بسته می‌شود.',
+      en: 'Far away the Ashen City puts out its lights, and the ledger of souls closes.' },
+    epilogue: { fa: 'قدرت همه‌چیز را داد، جز دستی که در برف به طرفت دراز شده بود.',
+      en: 'Power gave everything, except the hand that once reached toward you in the snow.' } },
+  humanity: { scene: { fa: 'برف، ردّ پایت را مثل ردّ پای هر آدمی می‌پوشاند و چراغی در گذرگاه روشن می‌ماند.',
+      en: 'Snow covers your footprints as it covers any man’s, and a lantern stays lit in the pass.' },
+    epilogue: { fa: 'انسان ماندن، هر روز از نو؛ سخت‌ترین پایان، و تنها پایانِ مالِ خودت.',
+      en: 'Staying human, every day anew; the hardest ending, and the only one that is yours.' } },
+  balance: { scene: { fa: 'هر دو تاج می‌شکنند و سکوت، برای اولین بار، فقط سکوت است.',
+      en: 'Both crowns shatter and the silence, for the first time, is only silence.' },
+    epilogue: { fa: 'نگهبان آستانه شدی تا هیچ‌کس دیگری مجبور نباشد انتخاب کند.',
+      en: 'You became keeper of the threshold, so no one else would have to choose.' } },
+};

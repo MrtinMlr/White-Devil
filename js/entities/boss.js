@@ -237,7 +237,7 @@ export function updateBoss(e, dt) {
       P.x > (e.arena?.[1] ?? e.home + 280) + 320) { // symmetric leash
     resetBoss(e); return;
   }
-  e._musT = (e._musT || 0) - dt;
+  e._musT = (e._musT || 0) - dt; if(e.phaseT>0)e.phaseT-=dt;
   if (e._musT <= 0) { e._musT = 0.6; setMusicIntensity(2); }
   if (e.state === 'stagger') { e.st += dt; e.vx = approach(e.vx, 0, 2400 * dt);
     e.finisherT = Math.max(e.finisherT || 0, 1.9 - e.st); // #5 window
@@ -245,7 +245,7 @@ export function updateBoss(e, dt) {
     if (e.st >= 1.9) { setSt('idle'); e.poise = e.maxPoise; e.cd = 0.7 * sc.cooldownMul;
       e.finisherT = 0; } return; }
   const newPhase = e.hp < e.maxhp * 0.35 ? 3 : e.hp < e.maxhp * 0.65 ? 2 : 1;
-  if (newPhase !== e.phase) { e.phase = newPhase; audioEvent('boss.phase.changed', { id: e.id });
+  if (newPhase !== e.phase) { e.phase = newPhase; e.phaseT = 0.9; audioEvent('boss.phase.changed', { id: e.id });
     sfx.boss(e.id); addShake(0.65);
     G.hitstop = Math.max(G.hitstop, 0.12);
     burst(e.x, e.y + 26, 46, e.phase === 3 ? '#ff5a8a' : '#e8c9ff', 230, 1.0, 40, 3);

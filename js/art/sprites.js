@@ -1,4 +1,7 @@
-// Characters v4 — articulated pixel figures (sprite-animation / game-visuals).
+// Characters v9 — baked frame-by-frame sprite sheets (assets/sprites/*,
+// generated offline by tools/gen-sprites.py, own art) with the v4
+// articulated figures kept as the never-blank fallback while a sheet
+// loads or if it fails. Sheet runtime is at the bottom of this file.
 // Hero ~56px tall: hood, shadowed face + glowing eyes, layered cloak with
 // wave secondary motion, pauldron, sash, belt, boots, big shining sword.
 // Guard stance: sword held UP in ready position (Martin's order).
@@ -28,33 +31,82 @@ function robePoly(g, x, topY, halfW, hemX, hemDx, hemN, hemY, amp, t, freq, phas
 }
 
 const _pose = {};
+// v9: heroPose also selects the sprite-sheet animation (o.anim) and its
+// one-shot progress (o.animP, 0..1; null for looping anims). o.mode keeps
+// the legacy articulated-pose names so the fallback renderer is unchanged.
+// Attack animP is mapped through the anim's anticipation/impact/recovery
+// segment fractions (manifest seg), so sheet frames stay synced to the
+// combat timings of the SNAPSHOT atkDef, whatever weapon is equipped.
 export function heroPose(P, T) {
   const o = _pose;
   o.vx = P.vx; o.vy = P.vy; o.runPh = P.runPh; o.landT = P.landT;
   o.landV = P.landV || 0; o.hurt = P.hurt; o.block = !!P.block;
-  o.healT = P.healT; o.deadT = P.deadT || 0;
-  o.rollP = 0; o.combo = 0; o.seg = null; o.p = 0; o.healP = 0; o.kind = null;
-  if (P.dead) o.mode = 'dead';
-  else if (P.rollT !== undefined) { o.mode = 'roll'; o.rollP = clamp01(P.rollT / T.rollTime); }
+  o.healT = P.healT; o.deadT = P.deadT || 0; o.dir = P.dir || 1;
+  o.rollP = 0; o.combo = 0; o.seg = null; o.p = 0; o.healP = 0;
+  o.kind = null; o.anim = 'idle'; o.animP = null;
+  const set = (mode, anim, animP = null) => {
+    o.mode = mode; o.anim = anim; o.animP = animP; };
+  if (P.dead) set('dead', 'death', clamp01((P.deadT || 0) / 1.35));
+  else if (P.rollT !== undefined) {
+    o.rollP = clamp01(P.rollT / T.rollTime); set('roll', 'roll', o.rollP); }
+  else if (P.dashT !== undefined)
+    set('run', 'dash', clamp01(P.dashT / 0.24));
   else if (P.atkT !== undefined) {
-    // Anim/hitbox sync (audit9 #20): key from the SNAPSHOT atkDef of
-    // the equipped weapon, not global longsword timings.
     const snap = P._atkDef;
     const a = snap ? { ant: snap.ant, act: snap.act, rec: snap.rec }
       : P.atkKind==='heavy'?T.heavy:P.atkKind==='air'?T.air
       :P.atkKind==='plunge'?T.plunge:T.atk[P.combo % T.atk.length];
-    o.mode = 'attack'; o.combo = P.combo; o.kind = P.atkKind || 'combo';
+    o.combo = P.combo; o.kind = P.atkKind || 'combo';
     o.seg = P.atkT < a.ant ? 'ant' : P.atkT < a.ant + a.act ? 'act' : 'rec';
     o.p = clamp01(o.seg === 'ant' ? P.atkT / a.ant
             : o.seg === 'act' ? (P.atkT - a.ant) / a.act
             : clamp01((P.atkT - a.ant - a.act) / a.rec));
+    const anim = o.kind === 'heavy' ? 'heavy' : o.kind === 'air' ? 'air'
+      : o.kind === 'plunge' ? 'plunge' : 'light' + ((P.combo % 4) + 1);
+    const seg = SPRITE_MANIFEST.hero.anims[anim]?.seg || [0.28, 0.58];
+    const animP = o.seg === 'ant' ? o.p * seg[0]
+      : o.seg === 'act' ? seg[0] + o.p * (seg[1] - seg[0])
+      : seg[1] + o.p * (1 - seg[1]);
+    set('attack', anim, clamp01(animP));
   }
-  else if (P.healT > 0) { o.mode = 'heal'; o.healP = 1 - P.healT / 0.75; }
-  else if (P.hurt > 0.10) o.mode = 'hurt';
-  else if (P.block) o.mode = 'block';
-  else if (!P.onG) o.mode = P.vy < -60 ? 'jump' : P.vy > 140 ? 'fall' : 'apex';
-  else if (Math.abs(P.vx) > 36) o.mode = 'run';
-  else o.mode = 'idle';
+  else if (P.healT > 0) { o.healP = 1 - P.healT / 0.75;
+    set('heal', 'heal', clamp01(o.healP)); }
+  else if (P._staggerT > 0)
+    set('hurt', 'stagger', clamp01(1 - P._staggerT / 0.8));
+  else if (P._parryT > 0)
+    set('block', P._parryGrade === 'perfect' ? 'parryPerfect' : 'parry',
+        clamp01(1 - P._parryT / 0.42));
+  else if (P.hurt > 0.10) set('hurt', 'hit', clamp01(1 - P.hurt / 0.25));
+  else if (P._victoryT > 0 && P.onG)
+    set('idle', 'victory', clamp01(1 - P._victoryT / 1.8));
+  else if (P.block) set('block', 'block');
+  else if (!P.onG && P.wall && Math.sign(P.vy) > 0 && P._wallJumpT > 0)
+    set('jump', 'wallJump', clamp01(1 - P._wallJumpT / 0.28));
+  else if (!P.onG && P.wall && P.vy > 0) set('fall', 'wallSlide');
+  else if (P._wallJumpT > 0)
+    set('jump', 'wallJump', clamp01(1 - P._wallJumpT / 0.28));
+  else if (!P.onG) {
+    if (P.vy < -500) set('jump', 'jumpStart',
+      clamp01((-500 - P.vy) / 220 + 0.45));
+    else if (P.vy < -60) set('jump', 'jumpRise',
+      clamp01((-60 - P.vy) / 440));
+    else if (P.vy <= 140) set('apex', 'jumpApex',
+      clamp01((P.vy + 60) / 200));
+    else set('fall', 'fall');
+  }
+  else if (P._landHeavyT > 0)
+    set('idle', 'landHeavy', clamp01(1 - P._landHeavyT / 0.45));
+  else if (P.landT > 0 && P.landV > 300)
+    set('idle', 'land', clamp01(1 - P.landT / 0.16));
+  else if (P._turnT > 0 || (P.vx * (P.dir || 1) < -55 && Math.abs(P.vx) > 55))
+    set('run', 'turn', P._turnT > 0 ? clamp01(1 - P._turnT / 0.22) : 0.5);
+  else if (P._runStartT > 0)
+    set('run', 'runStart', clamp01(1 - P._runStartT / 0.26));
+  else if (P._runStopT > 0)
+    set('run', 'runStop', clamp01(1 - P._runStopT / 0.3));
+  else if (Math.abs(P.vx) > 165) set('run', 'run');
+  else if (Math.abs(P.vx) > 36) set('run', 'walk');
+  else set('idle', 'idle');
   return o;
 }
 
@@ -149,7 +201,7 @@ function drawSword(g, hx, hy, dir, ang, len, mor, trail, vis) {
   return [tipx, tipy];
 }
 
-export function drawHero(g, x, y, dir, pose, t, mor, flash, weapon) {
+export function drawHeroArticulated(g, x, y, dir, pose, t, mor, flash, weapon) {
   if (typeof pose === 'string') pose = { mode: pose, vx: 0, vy: 0, runPh: 0,
     landT: 0, landV: 0, hurt: 0, block: false, healT: 0, deadT: 0 };
   const VIS = resolveWeaponSprite(weapon); // audit3 #20 distinct weapons
@@ -387,7 +439,7 @@ function drawDead(g, x, y, dir, deadT, t, C, mor) {
 }
 
 /* ---------------- enemies ---------------- */
-export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
+export function drawEnemySpriteArticulated(g, type, x, y, dir, t, flash, e) {
   const st = e ? e.state : 'idle', stT = e ? e.st : 0;
   const X = dx => x + dir * dx;
   dither(g, x - 14, y - 2, 28, 4, 'rgba(20,24,36,.35)', 3);
@@ -915,5 +967,240 @@ export function drawNpcSprite(g, npcId, x, y, dir, t, flash) {
       px(g, x, hy - 4, 5, 11, F('#241638'));
       px(g, x + dir * 1, hy, 2, 2, '#a678ff');
       glowDither(g, x, shY + 14, 22, '140,90,255', 0.3); break;
+  }
+}
+
+/* ================= v9 sprite-sheet runtime =================
+   Sheets are baked PNGs (tools/gen-sprites.py). Loading is lazy on
+   first draw; preloadSprites() warms every sheet (boot may call it).
+   Until a sheet is ready — or if it errors — the articulated figure
+   above draws instead, so a character is never blank. Frame anchor
+   is the foot baseline centre; dest size = cell * manifest scale. */
+// <generated-manifest> tools/gen-sprites.py — do not edit
+export const SPRITE_MANIFEST = {"bosses": {"anchor": [70, 112], "anims": {"abyss-sovereign": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "cast": {"fps": 10, "frames": 6, "loop": false, "start": 41}, "charge": {"fps": 14, "frames": 6, "loop": false, "start": 47}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "phase": {"fps": 10, "frames": 8, "loop": false, "start": 53}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "ashen-warden": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "cast": {"fps": 10, "frames": 6, "loop": false, "start": 41}, "charge": {"fps": 14, "frames": 6, "loop": false, "start": 47}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "phase": {"fps": 10, "frames": 8, "loop": false, "start": 53}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "frost-guardian": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "cast": {"fps": 10, "frames": 6, "loop": false, "start": 41}, "charge": {"fps": 14, "frames": 6, "loop": false, "start": 47}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "phase": {"fps": 10, "frames": 8, "loop": false, "start": 53}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "pale-bishop": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "cast": {"fps": 10, "frames": 6, "loop": false, "start": 41}, "charge": {"fps": 14, "frames": 6, "loop": false, "start": 47}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "phase": {"fps": 10, "frames": 8, "loop": false, "start": 53}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}}, "cell": [144, 128], "cols": 8, "scale": 0.85, "sheets": {"abyss-sovereign": "assets/sprites/boss-abyss-sovereign.png", "ashen-warden": "assets/sprites/boss-ashen-warden.png", "frost-guardian": "assets/sprites/boss-frost-guardian.png", "pale-bishop": "assets/sprites/boss-pale-bishop.png"}}, "enemies": {"anchor": [54, 90], "anims": {"acolyte": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "brute": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "cultist": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "dummy": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "ember": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "husk": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "shade": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "shieldbearer": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "thorn": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}, "wraith": {"attack": {"fps": 20, "frames": 6, "impact": 2, "loop": false, "seg": [0, 0.34], "start": 16, "trailHook": [0, 0.34]}, "death": {"fps": 9, "frames": 8, "loop": false, "start": 33}, "hurt": {"fps": 16, "frames": 3, "loop": false, "start": 26}, "idle": {"fps": 6, "frames": 4, "loop": true, "start": 0}, "move": {"fps": 10, "frames": 6, "loop": true, "start": 4}, "recover": {"fps": 8, "frames": 4, "loop": false, "start": 22}, "stagger": {"fps": 9, "frames": 4, "loop": false, "start": 29}, "telegraph": {"fps": 9, "frames": 6, "impact": 5, "loop": false, "seg": [0, 1], "start": 10}}}, "cell": [112, 104], "cols": 8, "scale": 0.92, "sheets": {"acolyte": "assets/sprites/enemy-acolyte.png", "brute": "assets/sprites/enemy-brute.png", "cultist": "assets/sprites/enemy-cultist.png", "dummy": "assets/sprites/enemy-dummy.png", "ember": "assets/sprites/enemy-ember.png", "husk": "assets/sprites/enemy-husk.png", "shade": "assets/sprites/enemy-shade.png", "shieldbearer": "assets/sprites/enemy-shieldbearer.png", "thorn": "assets/sprites/enemy-thorn.png", "wraith": "assets/sprites/enemy-wraith.png"}}, "generatedBy": "tools/gen-sprites.py", "hero": {"anchor": [54, 90], "anims": {"air": {"fps": 24, "frames": 8, "impact": 4, "loop": false, "seg": [0.26, 0.56], "start": 113, "trailHook": [0.26, 0.56]}, "block": {"fps": 8, "frames": 4, "loop": true, "start": 142}, "dash": {"fps": 22, "frames": 5, "loop": false, "start": 137}, "death": {"fps": 9, "frames": 12, "loop": false, "start": 183}, "fall": {"fps": 10, "frames": 4, "loop": true, "start": 45}, "heal": {"fps": 11, "frames": 10, "loop": false, "start": 173}, "heavy": {"fps": 20, "frames": 12, "impact": 7, "loop": false, "seg": [0.36, 0.6], "start": 101, "trailHook": [0.36, 0.6]}, "hit": {"fps": 18, "frames": 5, "loop": false, "start": 160}, "idle": {"fps": 7, "frames": 8, "loop": true, "start": 0}, "jumpApex": {"fps": 8, "frames": 3, "loop": false, "start": 42}, "jumpRise": {"fps": 10, "frames": 3, "loop": false, "start": 39}, "jumpStart": {"fps": 18, "frames": 3, "loop": false, "start": 36}, "land": {"fps": 16, "frames": 4, "loop": false, "start": 49}, "landHeavy": {"fps": 13, "frames": 6, "loop": false, "start": 53}, "light1": {"fps": 24, "frames": 8, "impact": 4, "loop": false, "seg": [0.28, 0.58], "start": 67, "trailHook": [0.28, 0.58]}, "light2": {"fps": 24, "frames": 8, "impact": 4, "loop": false, "seg": [0.28, 0.58], "start": 75, "trailHook": [0.28, 0.58]}, "light3": {"fps": 22, "frames": 10, "impact": 5, "loop": false, "seg": [0.32, 0.6], "start": 83, "trailHook": [0.32, 0.6]}, "light4": {"fps": 26, "frames": 8, "impact": 4, "loop": false, "seg": [0.26, 0.56], "start": 93, "trailHook": [0.26, 0.56]}, "parry": {"fps": 20, "frames": 6, "loop": false, "start": 146}, "parryPerfect": {"fps": 18, "frames": 8, "loop": false, "start": 152}, "plunge": {"fps": 20, "frames": 8, "impact": 6, "loop": false, "seg": [0.18, 0.82], "start": 121, "trailHook": [0.18, 0.7]}, "roll": {"fps": 24, "frames": 8, "loop": false, "start": 129}, "run": {"fps": 13, "frames": 8, "loop": true, "start": 16}, "runStart": {"fps": 14, "frames": 4, "loop": false, "start": 24}, "runStop": {"fps": 12, "frames": 4, "loop": false, "start": 28}, "stagger": {"fps": 11, "frames": 8, "loop": false, "start": 165}, "turn": {"fps": 16, "frames": 4, "loop": false, "start": 32}, "victory": {"fps": 10, "frames": 12, "loop": false, "start": 195}, "walk": {"fps": 9, "frames": 8, "loop": true, "start": 8}, "wallJump": {"fps": 16, "frames": 4, "loop": false, "start": 63}, "wallSlide": {"fps": 11, "frames": 4, "loop": true, "start": 59}}, "cell": [112, 104], "cols": 12, "scale": 0.95, "sheets": {"daggers": "assets/sprites/hero-daggers.png", "greatsword": "assets/sprites/hero-greatsword.png", "longsword": "assets/sprites/hero-longsword.png", "none": "assets/sprites/hero-none.png"}}, "version": 9};
+// </generated-manifest>
+
+const _sheets = new Map(); // path -> {img, state: loading|ready|failed}
+function loadSheet(path) {
+  if (!path || typeof Image === 'undefined') return null;
+  let rec = _sheets.get(path);
+  if (rec) return rec.state === 'ready' ? rec : null;
+  rec = { img: new Image(), state: 'loading' };
+  _sheets.set(path, rec);
+  rec.img.onload = () => { rec.state = 'ready'; };
+  rec.img.onerror = () => { rec.state = 'failed'; };
+  try {
+    rec.img.src = (typeof document !== 'undefined' && document.baseURI)
+      ? new URL(path, document.baseURI).href : path;
+  } catch { rec.img.src = path; }
+  return null;
+}
+export function preloadSprites() {
+  const M = SPRITE_MANIFEST;
+  const paths = [...Object.values(M.hero?.sheets || {}),
+    ...Object.values(M.enemies?.sheets || {}),
+    ...Object.values(M.bosses?.sheets || {})];
+  for (const p of paths) loadSheet(p);
+  return paths.length;
+}
+export function spriteSheetState() {
+  const out = {};
+  for (const [p, r] of _sheets) out[p] = r.state;
+  return out;
+}
+// Tinted sheet variants (hurt flash / morality / infusion), cached.
+const _tints = new Map();
+function tintedSheet(rec, key, rgba) {
+  if (!rgba || typeof document === 'undefined') return rec.img;
+  const ck = rec.img.src + '|' + key;
+  let c = _tints.get(ck);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = rec.img.naturalWidth; c.height = rec.img.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(rec.img, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = rgba; g.fillRect(0, 0, c.width, c.height);
+  _tints.set(ck, c);
+  return c;
+}
+export function spriteFrameIndex(meta, animP, t, runPh) {
+  if (!meta) return 0;
+  let i;
+  if (animP != null) i = Math.floor(clamp01(animP) * meta.frames);
+  else if (runPh != null && meta.loop)
+    i = Math.floor(Math.abs(runPh) * meta.frames);
+  else i = Math.floor((t || 0) * (meta.fps || 8));
+  i = meta.loop ? ((i % meta.frames) + meta.frames) % meta.frames
+                : Math.min(meta.frames - 1, Math.max(0, i));
+  return meta.start + i;
+}
+function drawSheetFrame(g, img, spec, meta, idx, x, y, dir) {
+  const [cw, ch] = spec.cell, [ax, ay] = spec.anchor, sc = spec.scale;
+  const sx = (idx % spec.cols) * cw, sy = Math.floor(idx / spec.cols) * ch;
+  const prevSmooth = g.imageSmoothingEnabled;
+  g.imageSmoothingEnabled = false;
+  g.save();
+  g.translate(Math.round(x), Math.round(y));
+  g.scale(dir < 0 ? -1 : 1, 1);
+  g.drawImage(img, sx, sy, cw, ch,
+    -Math.round(ax * sc), -Math.round(ay * sc),
+    Math.round(cw * sc), Math.round(ch * sc));
+  g.restore();
+  g.imageSmoothingEnabled = prevSmooth;
+}
+const INFUSION_RGBA = { frost: 'rgba(120,190,255,.30)',
+  ember: 'rgba(255,120,50,.30)', holy: 'rgba(255,220,140,.30)',
+  abyssal: 'rgba(170,120,255,.32)' };
+// Trail hook: metadata + live state for the active swing segment.
+// Baked trail is in the sheet; this drives the infusion/morality arc
+// overlay and lets VFX sync to anticipation -> impact -> recovery.
+export function heroTrailHook(pose, weapon) {
+  const meta = SPRITE_MANIFEST.hero?.anims?.[pose?.anim];
+  const vis = resolveWeaponSprite(weapon);
+  const active = !!(meta?.trailHook && pose.seg === 'act');
+  return { active, anim: pose?.anim || null, seg: pose?.seg || null,
+    impactFrame: meta?.impact ?? null,
+    window: meta?.trailHook || null,
+    color: vis.tint || vis.trail || '#cfe4ff',
+    alpha: active ? 0.10 + 0.22 * Math.sin(clamp01(pose.p) * Math.PI) : 0 };
+}
+const STRING_POSE_ANIM = { idle: 'idle', run: 'run', walk: 'walk',
+  jump: 'jumpRise', apex: 'jumpApex', fall: 'fall', block: 'block',
+  hurt: 'hit', heal: 'heal', roll: 'roll', dead: 'death',
+  dash: 'dash', victory: 'victory' };
+export function drawHero(g, x, y, dir, pose, t, mor, flash, weapon) {
+  if (typeof pose === 'string') pose = { mode: pose, anim:
+    STRING_POSE_ANIM[pose] || 'idle', animP: pose === 'roll' ? 0.3 : null,
+    vx: 0, vy: 0, runPh: 0, landT: 0, landV: 0, hurt: 0, block: false,
+    healT: 0, deadT: 0 };
+  const M = SPRITE_MANIFEST.hero;
+  const wid = typeof weapon === 'string' ? weapon
+    : weapon?.weaponId || weapon?.id || 'longsword';
+  const rec = M && loadSheet(M.sheets[wid] || M.sheets.longsword);
+  if (!rec) return drawHeroArticulated(g, x, y, dir, pose, t, mor, flash,
+                                       weapon);
+  const anim = pose.anim || STRING_POSE_ANIM[pose.mode] || 'idle';
+  const meta = M.anims[anim] || M.anims.idle;
+  const idx = spriteFrameIndex(meta, pose.animP, t,
+    (anim === 'run' || anim === 'walk') ? pose.runPh : null);
+  dither(g, x - 15, y - 2, 30, 4, 'rgba(20,24,36,.35)', 3);
+  const inf = weapon && typeof weapon === 'object' ? weapon.infusion : null;
+  let img = rec.img;
+  if (flash) img = tintedSheet(rec, 'flash', 'rgba(255,255,255,1)');
+  else if (mor < -25) img = tintedSheet(rec, 'devil', 'rgba(140,20,36,.36)');
+  else if (mor > 25) img = tintedSheet(rec, 'angel', 'rgba(255,242,205,.30)');
+  else if (inf && INFUSION_RGBA[inf])
+    img = tintedSheet(rec, 'inf-' + inf, INFUSION_RGBA[inf]);
+  drawSheetFrame(g, img, M, meta, idx, x, y, dir);
+  // morality identity overlays (sheet is the human form)
+  const headY = y - 60;
+  if (!flash && mor > 18) { // halo
+    const s = clamp01((mor - 18) / 70), hyy = headY - 8 + Math.sin(t * 2.4) * 1.4;
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2;
+      px(g, x + Math.cos(a) * (8 + 3 * s), hyy + Math.sin(a) * 3, 2, 2, '#f0d48a'); }
+    glowDither(g, x, hyy, 14, '255,224,150', 0.22);
+  } else if (!flash && mor < -18) { // horns
+    const s = clamp01((-mor - 18) / 70), hl = 5 + 8 * s;
+    for (const sgn of [1, -1]) {
+      const bx = x + dir * sgn * 3, by = headY + 2;
+      poly(g, [[bx - 2, by + 2], [bx + dir * (2 + hl * 0.5), by - hl],
+               [bx + 3, by + 2]], '#d8cbb2');
+    }
+  }
+  const hook = heroTrailHook(pose, weapon);
+  if (hook.active) { // infusion/morality arc over the baked trail
+    g.globalAlpha = hook.alpha;
+    const r = (resolveWeaponSprite(weapon).len || 43) * 0.95;
+    for (let i = 0; i < 5; i++) {
+      const a = -0.9 + i * 0.42 + clamp01(pose.p) * 0.8;
+      px(g, x + dir * Math.cos(a) * r - 2, y - 36 + Math.sin(a) * r * 0.8 - 2,
+         4, 4, hook.color);
+    }
+    g.globalAlpha = 1;
+  }
+}
+/* Enemy/boss sheet selection. Telegraph = windup pose set, attack =
+   active, plus recover/hurt/stagger/death; bosses add cast/charge/
+   phase sets and phase aura hooks through the same API. */
+const BOSS_CAST = ['volley', 'gravity', 'spellCircle', 'emberRain',
+                   'arenaShift', 'voidRift'];
+const BOSS_CHARGE = ['charge', 'shieldBash', 'teleport', 'wave',
+                     'flameWave'];
+export function bossPhaseHook(e) {
+  const phase = e?.phase || 1;
+  return { phase, aura: phase >= 3 ? '255,48,80'
+      : phase === 2 ? '176,96,255' : null,
+    auraAlpha: phase >= 3 ? 0.30 : phase === 2 ? 0.20 : 0,
+    transition: (e?.phaseT > 0 || e?.state === 'phase') };
+}
+export function enemyAnimForState(type, e, t) {
+  const st = e?.state || 'idle', stT = e?.st || 0;
+  if (e?.dead || st === 'dead' || st === 'death')
+    return { anim: 'death',
+      animP: e?.deadT != null ? clamp01(e.deadT / 0.9) : 0.65 };
+  if (type === 'boss' && bossPhaseHook(e).transition)
+    return { anim: 'phase',
+      animP: e.phaseT > 0 ? clamp01(1 - e.phaseT / 0.9) : clamp01(stT / 0.9) };
+  if (st === 'stagger') return { anim: 'stagger', animP: null, stT };
+  if (st === 'windup' || st === 'active') {
+    const atk = e?.atkName;
+    if (type === 'boss' && BOSS_CAST.includes(atk))
+      return { anim: 'cast', animP: null, stT };
+    if (type === 'boss' && BOSS_CHARGE.includes(atk))
+      return { anim: 'charge', animP: null, stT };
+    return { anim: st === 'windup' ? 'telegraph' : 'attack',
+             animP: null, stT };
+  }
+  if (st === 'recover') return { anim: 'recover', animP: null, stT };
+  if (e?.hurt > 0.08 && type !== 'dummy')
+    return { anim: 'hurt', animP: clamp01(1 - e.hurt / 0.22) };
+  if (type !== 'dummy' && Math.abs(e?.vx || 0) > 24)
+    return { anim: 'move', animP: null };
+  return { anim: 'idle', animP: null };
+}
+export function drawEnemySprite(g, type, x, y, dir, t, flash, e) {
+  const M = SPRITE_MANIFEST;
+  const isBoss = type === 'boss';
+  const key = isBoss ? e?.id : (type === 'cult' ? 'cultist' : type);
+  const spec = isBoss ? M.bosses : M.enemies;
+  const path = spec?.sheets?.[key];
+  const rec = path && loadSheet(path);
+  if (!rec) return drawEnemySpriteArticulated(g, type, x, y, dir, t, flash, e);
+  const anims = spec.anims[key] || {};
+  const sel = enemyAnimForState(type, e, t);
+  const meta = anims[sel.anim] || anims.idle;
+  // one-shot enemy sets advance by state time and hold the last frame
+  const idx = sel.animP != null
+    ? spriteFrameIndex(meta, sel.animP, t)
+    : sel.stT != null
+      ? meta.start + Math.min(meta.frames - 1,
+                              Math.floor(sel.stT * meta.fps))
+      : spriteFrameIndex(meta, null, t + (Math.abs(x) % 7) * 0.13);
+  dither(g, x - 14, y - 2, 28, 4, 'rgba(20,24,36,.35)', 3);
+  if (isBoss) {
+    const hook = bossPhaseHook(e);
+    if (hook.aura && e?.awake !== false)
+      glowDither(g, x, y - 42, 54, hook.aura,
+                 hook.auraAlpha * (0.85 + 0.15 * Math.sin(t * 4)));
+  }
+  const img = flash ? tintedSheet(rec, 'flash', 'rgba(255,255,255,1)')
+                    : rec.img;
+  drawSheetFrame(g, img, spec, meta, idx, x, y, dir);
+  if (isBoss && e?.weakT > 0) { // exposed weak point stays dynamic
+    glowDither(g, x + dir * 2, y - 50, 28, '255,233,168', 0.7);
+    px(g, x + dir * 2 - 4, y - 54, 8, 8, '#ffe9a8');
+    px(g, x + dir * 2 - 2, y - 52, 4, 4, '#ffffff');
+  }
+  if (isBoss && e?.finisherT > 0) {
+    const bob = Math.sin(t * 8) * 2;
+    poly(g, [[x - 6, y - 96 + bob], [x + 6, y - 96 + bob],
+             [x, y - 84 + bob]], '#ffe9a8');
+    px(g, x - 1, y - 94 + bob, 3, 6, '#241a12');
+  }
+  if (key === 'shieldbearer' && e?.guard !== undefined && e.guard < 65) {
+    const sx = x + dir * 20;
+    linePx(g, sx - 6, y - 44, sx + 2, y - 32, 2, '#141a24');
+    if (e.guard < 35) linePx(g, sx - 7, y - 22, sx + 7, y - 36, 2, '#0e121a');
   }
 }

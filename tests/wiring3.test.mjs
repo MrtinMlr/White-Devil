@@ -22,11 +22,11 @@ const level = await import('../js/world/level.js');
 const root = new URL('..', import.meta.url).pathname;
 const read = p => readFileSync(root + p, 'utf8');
 
-t('version single source is 8.3 everywhere', () => {
-  assert.equal(state.VERSION, '8.3');
-  assert.ok(read('sw.js').includes("VERSION = '8.3'"));
-  assert.ok(read('index.html').includes('v8.3 · FULL'));
-  assert.ok(read('README.md').includes('v8.3'));
+t('version single source is 9.0 everywhere', () => {
+  assert.equal(state.VERSION, '9.0');
+  assert.ok(read('sw.js').includes("VERSION = '9.0'"));
+  assert.ok(read('index.html').includes('v9.0 · FULL'));
+  assert.ok(read('README.md').includes('v9.0'));
 });
 
 t('remap: full actions, conflict detection, reserved Esc', () => {

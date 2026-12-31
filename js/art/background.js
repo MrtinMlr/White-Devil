@@ -207,13 +207,14 @@ export function drawBackground(g,bg,camX,t){
 const groundCache=new Map();
 export function drawGroundSegment(g,x,y,w,opts){
   opts=opts||{}; const depth=opts.depth||150;
-  const key=(opts.worldX||0)+'|'+w+'|'+depth+'|'+(opts.supports===false?0:1);
+  const key=(opts.worldX||0)+'|'+w+'|'+depth+'|'+(opts.supports===false?0:1)
+    +'|'+(opts.ledge?1:0)+(opts.slab?2:0)+(opts.edgeL?4:0)+(opts.edgeR?8:0);
   let spr=groundCache.get(key);
-  if(!spr){ const [c,cg]=mkCanvas(Math.max(1,Math.ceil(w)),depth+20);
-    drawGroundRaw(cg,0,20,w,opts); spr=c;
+  if(!spr){ const [c,cg]=mkCanvas(Math.max(1,Math.ceil(w)),depth+52);
+    drawGroundRaw(cg,0,24,w,opts); spr=c;
     if(groundCache.size>72)groundCache.delete(groundCache.keys().next().value);
     groundCache.set(key,spr); }
-  g.drawImage(spr,Math.round(x),Math.round(y)-20);
+  g.drawImage(spr,Math.round(x),Math.round(y)-24);
 }
 function drawGroundRaw(g,x,y,w,opts){
   opts=opts||{};const wx0=opts.worldX||0,depth=opts.depth||150;
@@ -265,6 +266,18 @@ function drawGroundRaw(g,x,y,w,opts){
       linePx(g,bx,y+2,bx+(H1(cx*b+2)-.5)*5,y+2-bh,2,b%2?PAL.grass:PAL.grassLit)} // tuft
       px(g,x+cx-3,y-2,7,2,PAL.snow)}
     else if(r>.2){px(g,x+cx,y-3,8,4,PAL.rockMid);px(g,x+cx+1,y-4,6,2,PAL.snow)}} // stone
+  // connected floors: corner stones only at exposed ends; slab =
+  // timber floor/roof thickness (fascia + joists); ledge = brackets
+  if(opts.edgeL!==false){px(g,x,y+4,8,Math.min(depth,48),PAL.rockLit);
+    px(g,x,y-4,8,6,PAL.snow);px(g,x+8,y+8,3,Math.min(depth-8,32),PAL.rockDeep)}
+  if(opts.edgeR!==false){px(g,x+w-8,y+4,8,Math.min(depth,48),PAL.rockDeep);
+    px(g,x+w-8,y-4,8,6,PAL.snow)}
+  if(opts.slab){px(g,x-4,y+depth-8,w+8,6,PAL.woodSh);
+    px(g,x-4,y+depth-8,w+8,2,PAL.woodLit);px(g,x-4,y+depth-10,w+8,2,PAL.snow);
+    for(let cx=14;cx<w-8;cx+=46)px(g,x+cx,y+depth-2,10,6,PAL.wood)}
+  if(opts.ledge)for(let cx=18;cx<w-14;cx+=92){
+    linePx(g,x+cx,y+depth+22,x+cx+28,y+depth,6,PAL.woodSh);
+    px(g,x+cx+24,y+depth,6,22,PAL.wood)}
   // depth falloff: dark bands toward the abyss
   for(let i=0;i<4;i++)dither(g,x,y+depth-34+i*9,w,9,"rgba(10,8,14,"+(0.22+i*0.2)+")",4);
   px(g,x,y+depth-3,w,3,"#0d0a12");

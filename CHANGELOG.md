@@ -1,5 +1,8 @@
 # Changelog
 
+## v9.0 — Foundation & Visual Overhaul (2026-12-31)
+World x,y+support placement (fixed-GY killed), geometry validator, modular architecture/parallax/foreground, hero/enemy/boss frame sprite sheets per weapon, movement/combat feel tuning, spatial hash + adaptive quality, story bible + Frostfall narrative. No new systems.
+
 ## v8.3 — audit9 full pass (2026-12-30)
 Three passes over the 116-item ninth audit.
 
